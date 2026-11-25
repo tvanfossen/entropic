@@ -113,18 +113,24 @@ private:
      * duration of the call. Falls back to plain `inference_.generate`
      * for backends without the cancellable field.
      *
+     * v2.14.7 (gh#245): prefers `inference_.generate_ex`, which also
+     * reports the finish reason.
+     *
      * @param msgs_json Serialized messages.
      * @param params_json Serialized params.
      * @param[out] result_json Backend-allocated result (caller frees).
+     * @param[out] finish_reason Backend-allocated finish reason (caller
+     *        frees), left NULL when the backend has no generate_ex.
      * @return Backend return code (0 ok, ENTROPIC_ERROR_CANCELLED on
      *         interrupt, other error codes otherwise).
      * @req REQ-LOOP-006
-     * @version 2.4.2
+     * @version 2.14.7
      */
     int dispatch_batch_generate(
         const std::string& msgs_json,
         const std::string& params_json,
-        char** result_json);
+        char** result_json,
+        char** finish_reason);
 
     /**
      * @brief Start the poller that mirrors the stop flags into the C int.

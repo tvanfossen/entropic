@@ -428,6 +428,37 @@ SCENARIO("tier_requires_explicit_completion honours tier resolver",
 
 // ── gh#209 / gh#212 (v2.14.5): a failed turn is reported, not hidden ─
 
+// gh#245 (v2.14.7, option (c)): the interface carried content only, so the
+// loop never saw "length", and its "[DECISION] length, continuing" branch
+// was unreachable. The v2.14.6 length-loop model test had 8 backend length
+// finishes and 0 observed by the engine, and both turns burnt the nudge
+// ladder on forced calls that could not fit. A cut turn now fails, typed.
+SCENARIO("v2.14.7: a turn cut at max_output_tokens fails as "
+         "output_budget_exhausted", "[engine][2.14.7][REQ-LOOP-003]") {
+    for (bool streaming : {false, true}) {
+        DYNAMIC_SECTION((streaming ? "streaming" : "batch")) {
+            MockInference mock;
+            mock.response = "The first of six paragraphs, cut off mid-";
+            mock.tier = "lead";
+            mock.finish_reason = "length";
+            mock.is_complete = false;
+            mock.wire_ex = true;
+            auto iface = make_mock_interface(mock);
+            LoopConfig lc;
+            lc.max_iterations = 8;
+            lc.stream_output = streaming;
+            CompactionConfig cc;
+            AgentEngine engine(iface, lc, cc);
+            engine.run(make_messages());
+            auto why = engine.last_turn_failure();
+            INFO("failure: " << why);
+            CHECK(why.find("output_budget_exhausted") != std::string::npos);
+            CHECK(why.find("max_output_tokens") != std::string::npos);
+            CHECK(mock.generate_call_count == 1);  // no retry of a cut reply
+        }
+    }
+}
+
 SCENARIO("gh#209/#212: a turn that ends in ERROR records why, for the caller",
          "[engine][gh209][gh212][2.14.5]")
 {

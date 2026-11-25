@@ -19,8 +19,9 @@ namespace entropic {
  * @brief The sentence a caller can act on, for each known failure reason.
  * @param reason failure_reason recorded by the loop.
  * @return The explanation, or "" for a reason with none (reported by name).
+ * v2.14.7: output_budget_exhausted (gh#245).
  * @utility
- * @version 2.14.6
+ * @version 2.14.7
  */
 inline std::string failure_explanation(const std::string& reason) {
     static const std::unordered_map<std::string, std::string> kWhy = {
@@ -33,6 +34,10 @@ inline std::string failure_explanation(const std::string& reason) {
         {"generation_failed",
          ": generation failed on every retry — see the inference log for "
          "the backend error"},
+        {"output_budget_exhausted",
+         ": the reply reached the tier's max_output_tokens before it "
+         "finished and was cut off; raise max_output_tokens for the tier or "
+         "ask for a shorter answer"},
         {"empty_response",
          ": the model replied with nothing — no answer and no tool call — "
          "through every retry"},

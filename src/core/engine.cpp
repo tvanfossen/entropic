@@ -1118,12 +1118,14 @@ void AgentEngine::evaluate_no_tool_decision(
  * operator after a model that was never given a chance to answer. The
  * single-exit shape is what keeps this at one return.
  *
+ * v2.14.7 (gh#245): "length" fails the turn as output_budget_exhausted.
+ *
  * @param ctx Loop context.
  * @param finish_reason Generation finish reason.
  * @return true if a terminal reason was handled (caller returns).
  * @req REQ-LOOP-006
  * @req REQ-INFER-026
- * @version 2.13.0
+ * @version 2.14.7
  */
 bool AgentEngine::handle_terminal_finish_reasons(
     LoopContext& ctx, const std::string& finish_reason) {
@@ -1140,7 +1142,18 @@ bool AgentEngine::handle_terminal_finish_reasons(
                       ctx.locked_tier);
         set_state(ctx, AgentState::ERROR);
     } else if (finish_reason == "length") {
-        logger->info("[DECISION] length, continuing");
+        // gh#245 (v2.14.7, option (c)): the turn was cut at max_output_tokens.
+        // "continuing" was unreachable (the interface carried no finish
+        // reason) and would only have re-generated; a forced call cut the
+        // same way can never parse, so the nudge ladder would burn every
+        // retry on calls that cannot fit. Fail it, typed and loud.
+        ctx.metadata["failure_reason"] = "output_budget_exhausted";
+        ctx.metadata["failure_tier"] = ctx.locked_tier;
+        logger->error("[DECISION] tier '{}' reply hit max_output_tokens "
+                      "before it finished — failing the turn "
+                      "(output_budget_exhausted) instead of retrying a "
+                      "reply that cannot fit", ctx.locked_tier);
+        set_state(ctx, AgentState::ERROR);
     } else {
         handled = false;
     }

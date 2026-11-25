@@ -348,6 +348,33 @@ static void stream_token_callback(
 }
 
 /**
+ * @brief The backend's reported finish reason, or "stop" (gh#245).
+ * @param finish Backend-allocated reason, possibly NULL or empty.
+ * @return The reason.
+ * @utility
+ * @version 2.14.7
+ */
+static std::string reported_finish(const char* finish) {
+    return (finish != nullptr && *finish != '\0') ? std::string(finish)
+                                                   : std::string("stop");
+}
+
+/**
+ * @brief Free up to two inference-allocated strings.
+ * @param free_fn The interface's free function (may be NULL).
+ * @param a First string (may be NULL).
+ * @param b Second string (may be NULL).
+ * @utility
+ * @version 2.14.7
+ */
+static void free_inference_strings(entropic_inference_free_fn free_fn,
+                                   char* a, char* b) {
+    if (free_fn == nullptr) { return; }
+    if (a != nullptr) { free_fn(a); }
+    if (b != nullptr) { free_fn(b); }
+}
+
+/**
  * @brief Resolve a stream's finish_reason from rc + content size.
  *
  * gh#20 (v2.1.5) resolution order: CANCELLED → "interrupted";
@@ -422,11 +449,14 @@ std::pair<std::string, std::string> ResponseGenerator::prepare_prompts(
 
 /**
  * @brief Generate via streaming.
+ * v2.14.7 (gh#245): prefers generate_stream_ex, which reports the finish
+ * reason.
+ *
  * @param ctx Loop context.
  * @return Generation result.
  * @req REQ-LOOP-006
  * @req REQ-LOOP-008
- * @version 2.3.7
+ * @version 2.14.7
  */
 GenerateResult ResponseGenerator::generate_streaming(LoopContext& ctx) {
     if (inference_.generate_stream == nullptr) {
@@ -452,14 +482,24 @@ GenerateResult ResponseGenerator::generate_streaming(LoopContext& ctx) {
     acc.observer = stream_observer_;
     acc.observer_data = stream_observer_data_;
 
-    int rc = inference_.generate_stream(
-        msgs_json.c_str(), params_json.c_str(),
-        stream_token_callback, &acc,
-        &cancel_flag, inference_.backend_data);
+    char* finish = nullptr;
+    int rc = inference_.generate_stream_ex != nullptr
+        ? inference_.generate_stream_ex(msgs_json.c_str(), params_json.c_str(),
+                                        stream_token_callback, &acc,
+                                        &cancel_flag, &finish,
+                                        inference_.backend_data)
+        : inference_.generate_stream(msgs_json.c_str(), params_json.c_str(),
+                                     stream_token_callback, &acc,
+                                     &cancel_flag, inference_.backend_data);
 
     GenerateResult result;
     result.finish_reason = resolve_stream_finish_reason(rc,
                                                         acc.content.size());
+    // gh#245 (v2.14.7): a clean stream takes the backend's reason.
+    if (result.finish_reason == "stop") {
+        result.finish_reason = reported_finish(finish);
+    }
+    free_inference_strings(inference_.free_fn, finish, nullptr);
     // Issue #3 (v2.1.1): inbound boundary from llama_cpp. Models can emit
     // malformed UTF-8 mid-stream (partial multi-byte runs under XML-tool-call
     // pressure, decoder desyncs). Sanitize ONCE at message-finalization,
@@ -532,15 +572,20 @@ std::thread ResponseGenerator::spawn_cancel_poller(
  * gh#158 (v2.13.0): the cancel poller now watches this RUN's token as well
  * as the handle-wide flag — see `generation_cancelled`.
  *
+ * v2.14.7 (gh#245): prefers generate_ex, which also reports the finish
+ * reason; NULL cancel keeps the speculative dispatch, as plain generate.
+ *
  * @return Status code from the selected generate entry point, 0 on
  *         success.
  * @req REQ-LOOP-006
- * @version 2.13.0
+ * @version 2.14.7
  */
 int ResponseGenerator::dispatch_batch_generate(
     const std::string& msgs_json,
     const std::string& params_json,
-    char** result_json) {
+    char** result_json,
+    char** finish_reason) {
+    const bool has_ex = inference_.generate_ex != nullptr;
     // Fall back to the no-cancel entry for backends that predate the
     // generate_cancellable ABI field.
     //
@@ -552,11 +597,14 @@ int ResponseGenerator::dispatch_batch_generate(
     // point runs run_generate_dispatch and is therefore the only
     // batch path that can reach MTP. v1 tradeoff: a speculative batch
     // turn is not cancellable mid-decode (documented, not silent).
-    if (inference_.generate_cancellable == nullptr
+    if ((!has_ex && inference_.generate_cancellable == nullptr)
         || loop_config_.speculative_enabled) {
-        return inference_.generate(
-            msgs_json.c_str(), params_json.c_str(),
-            result_json, inference_.backend_data);
+        return has_ex
+            ? inference_.generate_ex(msgs_json.c_str(), params_json.c_str(),
+                                     result_json, finish_reason, nullptr,
+                                     inference_.backend_data)
+            : inference_.generate(msgs_json.c_str(), params_json.c_str(),
+                                  result_json, inference_.backend_data);
     }
 
     // The C-ABI side bridges this int → atomic<bool> for the backend
@@ -568,9 +616,14 @@ int ResponseGenerator::dispatch_batch_generate(
     std::atomic<bool> observer_done(false);
     std::thread observer = spawn_cancel_poller(cancel_int, observer_done);
 
-    int rc = inference_.generate_cancellable(
-        msgs_json.c_str(), params_json.c_str(),
-        result_json, &cancel_int, inference_.backend_data);
+    int rc = has_ex
+        ? inference_.generate_ex(msgs_json.c_str(), params_json.c_str(),
+                                 result_json, finish_reason, &cancel_int,
+                                 inference_.backend_data)
+        : inference_.generate_cancellable(msgs_json.c_str(),
+                                          params_json.c_str(), result_json,
+                                          &cancel_int,
+                                          inference_.backend_data);
 
     observer_done.store(true, std::memory_order_release);
     if (observer.joinable()) { observer.join(); }
@@ -621,26 +674,31 @@ static bool apply_terminal_batch_rc(int rc, const char* result_json,
 
 /**
  * @brief Generate via batch (non-streaming). (gh#81 cancel-aware, v2.4.2)
+ * v2.14.7 (gh#245): finish_reason is the backend's when it reports one.
+ *
  * @param ctx Loop context.
  * @return Generation result; finish_reason "context_overflow" when the
  *         backend refused the prompt (v2.13.0).
  * @req REQ-LOOP-003
  * @req REQ-INFER-026
- * @version 2.13.0
+ * @version 2.14.7
  */
 GenerateResult ResponseGenerator::generate_batch(LoopContext& ctx) {
     if (inference_.generate == nullptr
-        && inference_.generate_cancellable == nullptr) {
+        && inference_.generate_cancellable == nullptr
+        && inference_.generate_ex == nullptr) {
         logger->error("No generate function available");
         return {"", "[]", "error"};
     }
 
     auto [msgs_json, params_json] = prepare_prompts(ctx, "batch");
     char* result_json = nullptr;
+    char* finish = nullptr;
 
     // gh#81 (v2.4.2): prefer the cancellable dispatch so an interrupt
     // is honored mid-decode (was ~60s lag pre-fix).
-    int rc = dispatch_batch_generate(msgs_json, params_json, &result_json);
+    int rc = dispatch_batch_generate(msgs_json, params_json, &result_json,
+                                     &finish);
 
     GenerateResult result;
     // Cancellation and the v2.13.0 context refusal are both terminal and
@@ -650,7 +708,9 @@ GenerateResult ResponseGenerator::generate_batch(LoopContext& ctx) {
             // Issue #3 (v2.1.1): inbound boundary, batch path. See the
             // streaming branch above for rationale; same policy applies.
             result.content = mcp::sanitize_utf8(result_json);
-            result.finish_reason = "stop";
+            // gh#245 (v2.14.7): the backend's reason ("length" when the
+            // output budget cut the turn); "stop" when it reports none.
+            result.finish_reason = reported_finish(finish);
             result.tool_calls_json = "[]";
             // Fire observer once with full content so the non-streaming
             // fallback still reaches registered observers. (2.0.6-rc16)
@@ -664,9 +724,7 @@ GenerateResult ResponseGenerator::generate_batch(LoopContext& ctx) {
             logger->error("Generate failed (rc={})", rc);
         }
     }
-    if (result_json != nullptr && inference_.free_fn != nullptr) {
-        inference_.free_fn(result_json);
-    }
+    free_inference_strings(inference_.free_fn, result_json, finish);
     logger->info("Generate complete (batch): finish={}, {} chars",
                  result.finish_reason, result.content.size());
     return result;

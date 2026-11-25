@@ -935,6 +935,57 @@ SCENARIO("is_delegation_cycle flags ancestor reuse",
     }
 }
 
+// ── gh#187 (v2.14.7): the same (target, task) failing again is refused ──
+// gh#64 counts consecutive failures per target, so a lead alternating
+// between two delegations reset it and could re-run a failing one without
+// bound. The pair counter survives that, and the refusal names why.
+SCENARIO("v2.14.7: a delegation that keeps failing is refused with its "
+         "earlier reason, even when the lead alternates targets",
+         "[engine][delegation][2.14.7][REQ-DELEG-001]") {
+    MockInference mock;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;  // max_consecutive_failed_delegations = 2
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    LoopContext ctx{};
+    DelegationResult fail;
+    fail.success = false;
+    fail.summary = "the delegate's turn failed: notes.md is outside the root";
+    DelegationResult other_fail;
+    other_fail.success = false;
+    other_fail.summary = "the delegate's turn failed: something else";
+
+    GIVEN("eng failed 'read notes', then research failed, then eng failed "
+          "'read notes' again") {
+        engine.record_delegation_outcome(ctx, "eng", "read notes", fail);
+        engine.record_delegation_outcome(ctx, "research", "find x", other_fail);
+        engine.record_delegation_outcome(ctx, "eng", "read notes", fail);
+        THEN("gh#64 alone would allow it (the target alternated)") {
+            CHECK_FALSE(engine.is_delegation_repeat_blocked(ctx, "eng"));
+        }
+        THEN("the pair is refused, naming the earlier failure") {
+            auto why = engine.delegation_pair_block_reason(ctx, "eng",
+                                                           "read notes");
+            CHECK(why.find("outside the root") != std::string::npos);
+        }
+        THEN("a different task to the same tier is still allowed") {
+            CHECK(engine.delegation_pair_block_reason(ctx, "eng", "write x")
+                      .empty());
+        }
+    }
+    GIVEN("the pair failed once and then succeeded") {
+        DelegationResult ok;
+        ok.success = true;
+        engine.record_delegation_outcome(ctx, "eng", "read notes", fail);
+        engine.record_delegation_outcome(ctx, "eng", "read notes", ok);
+        engine.record_delegation_outcome(ctx, "eng", "read notes", fail);
+        THEN("one failure since the success is under the cap") {
+            CHECK(engine.delegation_pair_block_reason(ctx, "eng", "read notes")
+                      .empty());
+        }
+    }
+}
+
 // ── gh#64: max_consecutive_failed_delegations guard ──────
 
 SCENARIO("is_delegation_repeat_blocked enforces consecutive cap",

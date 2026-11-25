@@ -2,13 +2,33 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-COMPACT-002",
-      "req_name": "Fill-gated tool-result pruning and persistent context anchors",
+      "req_id": "REQ-DELEG-001",
+      "req_name": "Delegation admission guards reject before a child loop runs",
       "functions": [
         {
-          "name": "remove_anchor_messages",
+          "name": "delegation_pair_block_reason",
           "file": "src/core/engine.cpp",
-          "version": "1.8.4"
+          "version": "2.14.7"
+        },
+        {
+          "name": "record_delegation_outcome",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "push_delegation_pair_blocked",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "reject_delegation_if_guarded",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "reject_repeated_delegation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
         }
       ]
     },
@@ -17,36 +37,9 @@
       "req_name": "Delegation lifecycle from preconditions to result fold-back",
       "functions": [
         {
-          "name": "build_child_result",
-          "file": "src/core/delegation.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-DELEG-003",
-      "req_name": "Relay-single-delegate promotion with coverage-gap suppression",
-      "functions": [
-        {
-          "name": "build_child_result",
-          "file": "src/core/delegation.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "set_relay_single_delegate",
+          "name": "execute_pending_delegation",
           "file": "src/core/engine.cpp",
-          "version": "2.0.11"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-HOOK-002",
-      "req_name": "Engine fires hooks at every lifecycle boundary, including a vetoable completion",
-      "functions": [
-        {
-          "name": "fire_pre_hook",
-          "file": "src/core/engine.cpp",
-          "version": "1.9.1"
+          "version": "2.14.7"
         }
       ]
     },
@@ -55,66 +48,46 @@
       "req_name": "Tier resolution contract and per-tier loop overrides",
       "functions": [
         {
-          "name": "tier_system_prompt",
+          "name": "run_turn_as",
+          "file": "src/core/engine.cpp",
+          "version": "2.12.0"
+        },
+        {
+          "name": "set_tier_info",
           "file": "src/core/engine.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "set_handoff_rules",
+          "name": "get_tier_allowed_tools",
           "file": "src/core/engine.cpp",
-          "version": "2.0.2"
+          "version": "2.14.7"
         },
         {
           "name": "tri_resolve_tier",
           "file": "src/core/engine.cpp",
           "version": "2.14.7"
-        },
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-002",
+      "req_name": "Identity lifecycle separates immutable static from dynamic identities",
+      "functions": [
         {
-          "name": "tri_get_handoff_targets",
-          "file": "src/core/engine.cpp",
-          "version": "2.0.2"
-        },
-        {
-          "name": "tri_get_tier_param",
+          "name": "remove_tier_info",
           "file": "src/core/engine.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-IDEN-003",
-      "req_name": "Handoff rules and auto-chain continuation",
+      "req_id": "REQ-LOOP-001",
+      "req_name": "Agent state machine with observable, dual-channel transitions",
       "functions": [
         {
-          "name": "set_handoff_rules",
+          "name": "set_state_observer",
           "file": "src/core/engine.cpp",
-          "version": "2.0.2"
-        },
-        {
-          "name": "tri_get_handoff_targets",
-          "file": "src/core/engine.cpp",
-          "version": "2.0.2"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-010",
-      "req_name": "One template-first / adapter-second rule parses every raw emission",
-      "functions": [
-        {
-          "name": "try_template_parse",
-          "file": "src/inference/response_parse.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "prefer_complete_calls",
-          "file": "src/inference/response_parse.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "parse_model_response",
-          "file": "src/inference/response_parse.cpp",
-          "version": "2.14.7"
+          "version": "2.1.10"
         }
       ]
     },
@@ -123,14 +96,25 @@
       "req_name": "Fixed per-iteration pipeline with pre-generate cancellation",
       "functions": [
         {
-          "name": "process_tool_results",
+          "name": "parse_tool_calls",
           "file": "src/core/engine.cpp",
-          "version": "2.14.7"
+          "version": "2.9.8"
         },
         {
-          "name": "fire_pre_hook",
+          "name": "execute_pending_delegation",
           "file": "src/core/engine.cpp",
-          "version": "1.9.1"
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-004",
+      "req_name": "Empty-turn allowance and tool-call correction nudge",
+      "functions": [
+        {
+          "name": "get_tier_allowed_tools",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
         }
       ]
     },
@@ -139,31 +123,20 @@
       "req_name": "Engine-authored transcript shaping keeps the system prompt bit-stable",
       "functions": [
         {
-          "name": "process_tool_results",
+          "name": "defang_meta_action_envelope",
           "file": "src/core/engine.cpp",
-          "version": "2.14.7"
+          "version": "2.7.1"
         }
       ]
     },
     {
-      "req_id": "REQ-MCP-008",
-      "req_name": "Plugin tools are argument-validated on the same terms as built-ins",
+      "req_id": "REQ-MCP-027",
+      "req_name": "Named workspaces bind a session to its own tool root and servers",
       "functions": [
         {
-          "name": "check_schema",
-          "file": "src/mcp/tool_executor.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-MCP-013",
-      "req_name": "Tool arguments are validated against the declared JSON schema before dispatch",
-      "functions": [
-        {
-          "name": "check_schema",
-          "file": "src/mcp/tool_executor.cpp",
-          "version": "2.14.7"
+          "name": "set_workspace_prompts",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.0"
         }
       ]
     }

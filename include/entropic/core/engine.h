@@ -53,6 +53,8 @@
 
 namespace entropic {
 
+struct DelegationResult;  // core/delegation.h (gh#187 record_delegation_outcome)
+
 /**
  * @brief Core agent execution engine.
  *
@@ -1267,6 +1269,40 @@ public:
         const LoopContext& ctx, const std::string& target) const;
 
     /**
+     * @brief The earlier failure, when this exact delegation keeps failing.
+     *
+     * gh#187 (v2.14.7): bounds re-running the same (target, task) at the
+     * lead. Each child keeps its own budget, since its permissions or root
+     * may differ. Exposed for tests, like is_delegation_repeat_blocked.
+     *
+     * @param ctx Active loop context.
+     * @param target Proposed delegation target tier.
+     * @param task Proposed task text.
+     * @return The latest failure summary when the pair has failed
+     *         max_consecutive_failed_delegations times or more; "" otherwise.
+     * @version 2.14.7
+     */
+    std::string delegation_pair_block_reason(const LoopContext& ctx,
+                                             const std::string& target,
+                                             const std::string& task) const;
+
+    /**
+     * @brief Record a finished delegation for both repeat guards.
+     *
+     * gh#64 counts consecutive failures per target; gh#187 (v2.14.7)
+     * counts failures per (target, task) pair and keeps the latest reason.
+     *
+     * @param ctx Loop context (counters mutated).
+     * @param target Delegation target tier.
+     * @param task Task text.
+     * @param result The delegation's result.
+     * @version 2.14.7
+     */
+    void record_delegation_outcome(LoopContext& ctx, const std::string& target,
+                                   const std::string& task,
+                                   const DelegationResult& result) const;
+
+    /**
      * @brief Predicate: should this delegation be blocked because the
      *        same target has just failed too many times? (gh#64)
      *
@@ -1691,6 +1727,16 @@ private:
      */
     bool reject_delegation_if_guarded(LoopContext& ctx,
                                       const PendingDelegation& pending);
+
+    /**
+     * @brief The gh#64 and gh#187 repeat guards.
+     * @param ctx Loop context.
+     * @param pending Pending delegation.
+     * @return true when the delegation was refused.
+     * @version 2.14.7
+     */
+    bool reject_repeated_delegation(LoopContext& ctx,
+                                    const PendingDelegation& pending);
 
     /**
      * @brief Apply the pre-run pipeline guards (depth, isolation reach).

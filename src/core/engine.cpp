@@ -1313,6 +1313,62 @@ bool AgentEngine::is_delegation_repeat_blocked(
 }
 
 /**
+ * @brief Key for the gh#187 per-pair counters.
+ * @param target Target tier.
+ * @param task Task text.
+ * @return "target\ntask".
+ * @utility
+ * @version 2.14.7
+ */
+static std::string delegation_pair_key(const std::string& target,
+                                       const std::string& task) {
+    return target + "\n" + task;
+}
+
+/**
+ * @brief gh#187: the earlier failure when this exact delegation keeps failing.
+ * @return The latest failure summary at or past the cap; "" otherwise.
+ * @req REQ-DELEG-001
+ * @version 2.14.7
+ */
+std::string AgentEngine::delegation_pair_block_reason(
+    const LoopContext& ctx, const std::string& target,
+    const std::string& task) const {
+    const auto key = delegation_pair_key(target, task);
+    auto it = ctx.delegation_pair_failures.find(key);
+    const bool blocked = it != ctx.delegation_pair_failures.end()
+        && it->second >= loop_config_.max_consecutive_failed_delegations;
+    auto why = ctx.delegation_pair_reasons.find(key);
+    return (!blocked || why == ctx.delegation_pair_reasons.end())
+        ? std::string{} : why->second;
+}
+
+/**
+ * @brief Record a finished delegation for the gh#64 and gh#187 guards.
+ * @req REQ-DELEG-001
+ * @version 2.14.7
+ */
+void AgentEngine::record_delegation_outcome(
+    LoopContext& ctx, const std::string& target, const std::string& task,
+    const DelegationResult& result) const {
+    const auto key = delegation_pair_key(target, task);
+    if (result.success) {
+        ctx.last_failed_delegation_target.clear();
+        ctx.consecutive_failed_delegations = 0;
+        ctx.delegation_pair_failures.erase(key);
+        ctx.delegation_pair_reasons.erase(key);
+        return;
+    }
+    ctx.consecutive_failed_delegations =
+        target == ctx.last_failed_delegation_target
+            ? ctx.consecutive_failed_delegations + 1 : 1;
+    ctx.last_failed_delegation_target = target;
+    ++ctx.delegation_pair_failures[key];
+    ctx.delegation_pair_reasons[key] =
+        result.summary.empty() ? std::string("(no summary)") : result.summary;
+}
+
+/**
  * @brief gh#68 fold logic — see header.
  * @return true when the completion summary was folded into a trailing
  *         empty assistant message; false when the tool result was not
@@ -2750,6 +2806,28 @@ static void push_delegation_repeat_blocked(
 }
 
 /**
+ * @brief Append the "this exact task keeps failing" reject (gh#187).
+ * @param ctx Loop context.
+ * @param target Target tier.
+ * @param why The latest failure summary.
+ * @req REQ-DELEG-001
+ * @version 2.14.7
+ */
+static void push_delegation_pair_blocked(LoopContext& ctx,
+                                         const std::string& target,
+                                         const std::string& why) {
+    Message reject;
+    reject.role = "user";
+    reject.content = "[DELEGATION REJECTED] This exact task has already "
+        "failed on '" + target + "' and was not run again. Last time: "
+        + why + "\nDo not delegate it again unchanged. Change the task, "
+        "delegate to a different tier, or answer with what you have.";
+    ctx.metadata["failure_reason"] = "delegation_pair_repeat_blocked";
+    ctx.metadata["failure_target"] = target;
+    ctx.messages.push_back(std::move(reject));
+}
+
+/**
  * @brief Append the "isolation cannot be honoured" reject message (gh#160).
  *
  * An external MCP server is a separate process with its own cwd; the
@@ -2791,11 +2869,13 @@ static void push_delegation_isolation_unsafe(
 
 /**
  * @brief Apply the pre-run delegation guards (depth/cycle/repeat/isolation).
+ * v2.14.7 (gh#187): also refuses a (target, task) pair that keeps failing.
+ *
  * @param ctx Loop context.
  * @param pending The delegation about to run.
  * @return true if rejected (rejection message already pushed).
  * @req REQ-DELEG-001
- * @version 2.13.0
+ * @version 2.14.7
  */
 bool AgentEngine::reject_delegation_if_guarded(
     LoopContext& ctx, const PendingDelegation& pending) {
@@ -2816,7 +2896,27 @@ bool AgentEngine::reject_delegation_if_guarded(
                       "reach {} non-read-only external tool(s)",
                       pending.target, unsafe.size());
         push_delegation_isolation_unsafe(ctx, pending.target, unsafe);
-    } else if (is_delegation_repeat_blocked(ctx, pending.target)) {
+    } else {
+        rejected = reject_repeated_delegation(ctx, pending);
+    }
+    return rejected;
+}
+
+/**
+ * @brief The gh#64 and gh#187 repeat guards, split out for the nesting gate.
+ * @param ctx Loop context (reject message + failure metadata land here).
+ * @param pending Pending delegation.
+ * @return true when the delegation was refused.
+ * @req REQ-DELEG-001
+ * @version 2.14.7
+ */
+bool AgentEngine::reject_repeated_delegation(
+    LoopContext& ctx, const PendingDelegation& pending) {
+    const auto why = delegation_pair_block_reason(ctx, pending.target,
+                                                  pending.task);
+    const bool target_blocked =
+        is_delegation_repeat_blocked(ctx, pending.target);
+    if (target_blocked) {
         // gh#64: refuse re-delegation to a target that has just failed
         // N times in a row. Pre-fix, a lead retrying a Q4 specialist
         // that couldn't emit a tool call would burn 30+ identical
@@ -2828,10 +2928,13 @@ bool AgentEngine::reject_delegation_if_guarded(
                      loop_config_.max_consecutive_failed_delegations);
         push_delegation_repeat_blocked(
             ctx, pending.target, ctx.consecutive_failed_delegations);
-    } else {
-        rejected = false;
+    } else if (!why.empty()) {
+        logger->warn("Delegation rejected: the same task to '{}' already "
+                     "failed {}x (gh#187)", pending.target,
+                     loop_config_.max_consecutive_failed_delegations);
+        push_delegation_pair_blocked(ctx, pending.target, why);
     }
-    return rejected;
+    return target_blocked || !why.empty();
 }
 
 /**
@@ -2842,10 +2945,12 @@ bool AgentEngine::reject_delegation_if_guarded(
  * returns to EXECUTING so the parent loop continues.  On failure or
  * rejection the state is always EXECUTING.
  *
+ * v2.14.7 (gh#187): outcomes go through record_delegation_outcome.
+ *
  * @param ctx Loop context with pending delegation.
  * @req REQ-DELEG-002
  * @req REQ-LOOP-003
- * @version 2.13.0
+ * @version 2.14.7
  */
 void AgentEngine::execute_pending_delegation(LoopContext& ctx) {
     auto pending = std::move(*ctx.pending_delegation);
@@ -2884,17 +2989,7 @@ void AgentEngine::execute_pending_delegation(LoopContext& ctx) {
     auto result = run_pending_delegation(
         ctx, pending, std::move(resume_history));
     push_delegation_result(ctx, pending.target, result);
-
-    // gh#64: track consecutive failures against the same target.
-    if (result.success) {
-        ctx.last_failed_delegation_target.clear();
-        ctx.consecutive_failed_delegations = 0;
-    } else if (pending.target == ctx.last_failed_delegation_target) {
-        ++ctx.consecutive_failed_delegations;
-    } else {
-        ctx.last_failed_delegation_target = pending.target;
-        ctx.consecutive_failed_delegations = 1;
-    }
+    record_delegation_outcome(ctx, pending.target, pending.task, result);
 
     fire_delegation_complete(ctx, pending.target, result);
     fire_delegate_complete_hook(pending.target, result.success,

@@ -100,8 +100,12 @@ SCENARIO("v2.14.7: the todo list reaches the model as an anchor across turns",
                 "cables' and 'inspect the towers', each with status pending, "
                 "then complete with a one-line summary of the plan.");
             auto after_turn1 = engine.run(std::move(messages));
+            // "Updated anchor" is dir_anchor's own line, so it counts
+            // deliveries. The prompt log prints a message's text only on
+            // first sight, which made a "[TODO STATE]" count measure log
+            // de-duplication instead (first v2.14.7 run).
             const int anchors_turn1 =
-                count_log_lines(log_name, "[TODO STATE]");
+                count_log_lines(log_name, "Updated anchor: todo_state");
             Message follow;
             follow.role = "user";
             follow.content = "The cables are done: update item 0 to "
@@ -113,13 +117,15 @@ SCENARIO("v2.14.7: the todo list reaches the model as an anchor across turns",
             THEN("the todo anchor reached the model in both turns") {
                 const int todo_calls =
                     count_log_lines(log_name, "[EXECUTE] entropic.todo");
-                const int anchors = count_log_lines(log_name, "[TODO STATE]");
+                const int anchors =
+                    count_log_lines(log_name, "Updated anchor: todo_state");
                 INFO("todo calls=" << todo_calls << " anchor lines turn1="
                      << anchors_turn1 << " total=" << anchors << " last=["
                      << after_turn2.back().content << "]");
                 REQUIRE(todo_calls >= 2);  // engagement: the tool was used
                 CHECK(anchors_turn1 >= 1);
-                CHECK(anchors > anchors_turn1);
+                CHECK(anchors > anchors_turn1);  // delivered in turn 2 too
+                CHECK(test_log_contains(log_name, "[TODO STATE]"));
                 CHECK_FALSE(test_log_contains(log_name, "unknown directive"));
                 CHECK(engine.last_turn_failure().empty());
                 end_test_log();

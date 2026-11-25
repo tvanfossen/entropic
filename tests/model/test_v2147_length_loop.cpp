@@ -52,6 +52,12 @@ protected:
     void adjust_config(ModelTestContext& ctx) override {
         auto& tier = ctx.config.models.tiers[ctx.config.models.default_tier];
         tier.max_output_tokens = kOutputBudget;
+        // Turn 2 asks for one word and must fit. With thinking on, the model
+        // spends all 64 tokens in an unclosed <|channel>thought block even
+        // for that (first v2.14.7 run: both turns cut), so no reply could
+        // ever fit and the premise of turn 2 would be false. Turn 1 still
+        // overflows on its answer alone.
+        tier.enable_thinking = false;
         spdlog::info("length_loop: tier '{}' max_output_tokens -> {}",
                      ctx.config.models.default_tier, kOutputBudget);
     }

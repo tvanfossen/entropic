@@ -270,8 +270,13 @@ struct ModelConfig {
     /// llama.cpp's default — KQV runs on GPU for max throughput.
     /// Set `false` to keep KQV on the CPU side; saves VRAM at a
     /// throughput cost. Useful for tight-VRAM single-GPU setups.
-    /// @version 2.3.20
+    /// v2.14.7 (gh#235): a tier with `gpu_layers: 0` is CPU-only, so it
+    /// keeps the KV cache and host-tensor ops off the GPU unless the config
+    /// sets offload_kqv explicitly (offload_kqv_explicit records that).
+    /// @version 2.14.7
     bool offload_kqv = true;
+    /// @brief The config named offload_kqv (set by the loader; gh#235).
+    bool offload_kqv_explicit = false;
 
     /// @brief RoPE base frequency override (gh#23 MVP item 9).
     /// llama.cpp's `cparams.rope_freq_base`. `0.0` (default) takes

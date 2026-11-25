@@ -13,9 +13,35 @@
       ]
     },
     {
+      "req_id": "REQ-INFER-019",
+      "req_name": "Model pool dedup and VRAM residency policy govern which tier is resident",
+      "functions": [
+        {
+          "name": "resolve_offload",
+          "file": "src/inference/cpu_only_offload.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "cpu_only_devices",
+          "file": "src/inference/cpu_only_offload.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "apply_cpu_side_params",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
       "req_id": "REQ-INFER-027",
       "req_name": "Expert-tensor offload places routed experts on the host while attention and KV stay resident (EXPERIMENTAL)",
       "functions": [
+        {
+          "name": "build_load_mparams",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        },
         {
           "name": "do_load_active",
           "file": "src/inference/llama_cpp_backend.cpp",

@@ -30,7 +30,8 @@ namespace entropic::config {
  * knots ABC gate as new MVP-10 model-load knobs land.
  * @utility
  * @utility
- * @version 2.14.7
+ * v2.14.7 second change (gh#235): gpu_layers 0 keeps KV and ops on the CPU.
+ * @version 2.14.7 [reviewed 2]
  */
 static void parse_model_runtime_knobs(
     ryml::ConstNodeRef node, ModelConfig& config)
@@ -45,7 +46,10 @@ static void parse_model_runtime_knobs(
     extract(node, "tensor_split", config.tensor_split);
     extract(node, "split_mode", config.split_mode);  // gh#23 v2.3.18
     extract(node, "main_gpu", config.main_gpu);      // gh#23 v2.3.19
-    extract(node, "offload_kqv", config.offload_kqv); // gh#23 v2.3.20
+    // gh#23 v2.3.20; gh#235 v2.14.7: remember that the config chose it.
+    config.offload_kqv_explicit =
+        extract(node, "offload_kqv", config.offload_kqv)
+        || config.offload_kqv_explicit;
     extract(node, "rope_freq_base", config.rope_freq_base); // gh#23 v2.3.21
     extract(node, "rope_freq_scale", config.rope_freq_scale); // gh#23 v2.3.22
     extract(node, "n_parallel", config.n_parallel); // gh#23 v2.3.23

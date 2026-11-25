@@ -15,6 +15,7 @@
 
 #include "llama_cpp_backend.h"
 #include <entropic/mcp/utf8_sanitize.h>
+#include "cpu_only_offload.h"  // gh#235: gpu_layers 0 is CPU-only
 #include "cpu_threads.h"  // gh#228: physical-core thread defaults
 #include "generation_summary.h"  // gh#151: one summary line, both paths
 #include "grammar_source.h"
@@ -374,7 +375,7 @@ llama_model* load_tier_model(const char* path,
  *            `llama_model_default_params()`.
  * @return Default params overridden with the tier's GPU layers, mmap mode, split mode, main GPU and expert-offload buffer types.
  * @req REQ-INFER-027
- * @version 2.13.0
+ * @version 2.14.7
  */
 llama_model_params build_load_mparams(
     const entropic::ModelConfig& cfg,
@@ -390,6 +391,13 @@ llama_model_params build_load_mparams(
     // gh#153 #42(iii) (v2.13.0, EXPERIMENTAL): routed-expert tensors to the
     // host so attention and its KV keep the VRAM. nullptr when off.
     m.tensor_buft_overrides = moe.data();
+    // v2.14.7 (gh#235): a CPU-only tier sees no GPU devices, so its context
+    // builds no CUDA backend and takes no VRAM.
+    static ggml_backend_dev_t kNoDevices[] = {nullptr};
+    if (cpu_only_devices(cfg.gpu_layers, cfg.offload_kqv,
+                         cfg.offload_kqv_explicit)) {
+        m.devices = kNoDevices;
+    }
     return m;
 }
 
@@ -487,6 +495,34 @@ void LlamaCppBackend::bind_model_handles() {
  */
 namespace {
 /**
+ * @brief Thread counts and CPU-only offload flags for a context.
+ *
+ * gh#228 (v2.14.7): physical cores by default (hyperthreads measured
+ * slower), and n_threads_batch set at all; it stayed at llama.cpp's 4.
+ * gh#235 (v2.14.7): gpu_layers 0 is CPU-only. llama.cpp kept the KV cache
+ * (offload_kqv) and large host-tensor ops (op_offload) on the GPU, so a
+ * "CPU" handle took VRAM another handle had planned for.
+ *
+ * @param c Context params (mutated).
+ * @param cfg Tier config.
+ * @req REQ-INFER-019
+ * @version 2.14.7
+ */
+void apply_cpu_side_params(llama_context_params& c,
+                           const entropic::ModelConfig& cfg) {
+    static const int kPhysical = host_physical_cores();
+    const auto [gen, batch] = resolve_cpu_threads(cfg.n_threads,
+                                                  cfg.n_threads_batch,
+                                                  kPhysical);
+    c.n_threads = static_cast<int32_t>(gen);
+    c.n_threads_batch = static_cast<int32_t>(batch);
+    const auto [kqv, op] = resolve_offload(cfg.gpu_layers, cfg.offload_kqv,
+                                           cfg.offload_kqv_explicit);
+    c.offload_kqv = kqv;
+    if (!op) { c.op_offload = false; }  // else keep llama.cpp's default
+}
+
+/**
  * @brief Build llama_context_params from a ModelConfig.
  *
  * Extracted from `do_activate` in v2.2.9 to keep SLOC under the knots
@@ -497,7 +533,8 @@ namespace {
  * n_parallel>1 so the same-prefix batch fan-out's seq_cp is supported.
  *
  * @utility
- * @version 2.14.7
+ * v2.14.7 second change (gh#235): gpu_layers 0 keeps KV and ops on the CPU.
+ * @version 2.14.7 [reviewed 2]
  */
 llama_context_params build_cparams(const entropic::ModelConfig& cfg) {
     llama_context_params c = llama_context_default_params();
@@ -514,14 +551,7 @@ llama_context_params build_cparams(const entropic::ModelConfig& cfg) {
     if (cfg.n_ubatch > 0) {
         c.n_ubatch = static_cast<uint32_t>(cfg.n_ubatch);
     }
-    // gh#228 (v2.14.7): physical cores by default (hyperthreads measured
-    // slower), and n_threads_batch set at all. It stayed at llama.cpp's 4.
-    static const int kPhysical = host_physical_cores();
-    const auto [gen, batch] = resolve_cpu_threads(cfg.n_threads,
-                                                  cfg.n_threads_batch,
-                                                  kPhysical);
-    c.n_threads = static_cast<int32_t>(gen);
-    c.n_threads_batch = static_cast<int32_t>(batch);
+    apply_cpu_side_params(c, cfg);  // gh#228 threads, gh#235 offload
     c.flash_attn_type = cfg.flash_attn
         ? LLAMA_FLASH_ATTN_TYPE_ENABLED
         : LLAMA_FLASH_ATTN_TYPE_DISABLED;
@@ -529,7 +559,6 @@ llama_context_params build_cparams(const entropic::ModelConfig& cfg) {
     c.type_v = parse_kv_cache_type(cfg.cache_type_v);
     // gh#23 MVP item 8 (v2.3.20): offload_kqv. true (default) matches
     // llama.cpp's default — bit-identical for callers not opting out.
-    c.offload_kqv = cfg.offload_kqv;
     // gh#23 MVP items 9 + 10 (v2.3.21 + v2.3.22): RoPE frequency
     // overrides. Both 0.0 = use model's trained value — bit-identical.
     c.rope_freq_base = cfg.rope_freq_base;
@@ -923,7 +952,7 @@ bool LlamaCppBackend::setup_mtp_draft(const std::string& head_path, int n_max) {
 /**
  * @brief Load the MTP head GGUF + create its shared-KV context (gh#106).
  * @utility
- * @version 2.13.0
+ * @version 2.14.7
  */
 bool LlamaCppBackend::build_mtp_head(const std::string& head_path) {
     if (ctx_ == nullptr) {
@@ -940,6 +969,14 @@ bool LlamaCppBackend::build_mtp_head(const std::string& head_path) {
     llama_model_params mparams = llama_model_default_params();
     mparams.n_gpu_layers = config().gpu_layers;  // head is tiny — follow target
     mparams.load_mode = LLAMA_LOAD_MODE_MMAP;    // mmap, never mlock (was use_mmap=true)
+    // v2.14.7 (gh#235): the head shares the target's KV, so it must see the
+    // same devices. A CPU-only target with a GPU-visible head hung the
+    // two-device test's CPU handle (no output for 15 minutes).
+    static ggml_backend_dev_t kNoDevices[] = {nullptr};
+    if (cpu_only_devices(config().gpu_layers, config().offload_kqv,
+                         config().offload_kqv_explicit)) {
+        mparams.devices = kNoDevices;
+    }
     mtp_draft_model_ = llama_model_load_from_file(head_path.c_str(), mparams);
     if (mtp_draft_model_ != nullptr) {
         llama_context_params cparams = build_cparams(config());

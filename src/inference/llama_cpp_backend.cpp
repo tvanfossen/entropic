@@ -565,11 +565,36 @@ llama_context_params build_cparams(const entropic::ModelConfig& cfg) {
  *
  * @return true on success.
  * @utility
- * @version 2.13.0
+ * @version 2.14.7
  */
 bool LlamaCppBackend::do_activate() {
     if (!load_gpu_model()) { return false; }
-    return finish_activation();
+    return release_if_failed(finish_activation());  // gh#244
+}
+
+/**
+ * @brief Free a half-finished activation's buffers (gh#244).
+ *
+ * v2.14.7: when the weights loaded but the context could not be built
+ * (the v2.14.6 gate: 9.5 GB resident, then a 535 MB compute buffer
+ * refused), the model stayed allocated. Its device buffer was freed during
+ * static teardown, after the CUDA driver had shut down, and the host
+ * aborted on exit. A failed activation now frees everything it allocated
+ * before reporting, so nothing GPU-side is left for a destructor. The
+ * state machine still lets a later activate reload from the path.
+ *
+ * @param ok Whether the activation succeeded.
+ * @return ok, unchanged.
+ * @utility
+ * @version 2.14.7
+ */
+bool LlamaCppBackend::release_if_failed(bool ok) {
+    if (!ok) {
+        logger->error("Activation failed after the model loaded ({}); "
+                      "freeing its buffers now", last_error_);
+        do_unload();
+    }
+    return ok;
 }
 
 /**
@@ -615,7 +640,7 @@ bool LlamaCppBackend::finish_activation() {
  * @return true on success; sets last_error_ on failure.
  * @req REQ-INFER-002
  * @req REQ-INFER-027
- * @version 2.13.0 [reviewed]
+ * @version 2.14.7
  */
 bool LlamaCppBackend::do_load_active(const ModelConfig& config) {
     // Outlives the load below — llama.cpp borrows the pattern strings.
@@ -636,12 +661,15 @@ bool LlamaCppBackend::do_load_active(const ModelConfig& config) {
     }
 
     bind_model_handles();
-    if (!expert_offload_admits(config)) { return false; }
-    logger->info("Model loaded into target residency: gpu_layers={}, "
-                 "{} tokens in vocab, recurrent={}",
-                 config.gpu_layers, llama_vocab_n_tokens(vocab_),
-                 is_recurrent_);
-    return finish_activation();
+    bool ok = expert_offload_admits(config);
+    if (ok) {
+        logger->info("Model loaded into target residency: gpu_layers={}, "
+                     "{} tokens in vocab, recurrent={}",
+                     config.gpu_layers, llama_vocab_n_tokens(vocab_),
+                     is_recurrent_);
+        ok = finish_activation();
+    }
+    return release_if_failed(ok);  // gh#244
 }
 
 /**

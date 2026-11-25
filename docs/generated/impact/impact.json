@@ -2,28 +2,23 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-HOOK-002",
-      "req_name": "Engine fires hooks at every lifecycle boundary, including a vetoable completion",
+      "req_id": "REQ-INFER-002",
+      "req_name": "Teardown releases every model, context and adapter handle",
       "functions": [
         {
-          "name": "fire_vram_pressure",
-          "file": "src/inference/orchestrator.cpp",
+          "name": "do_load_active",
+          "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-INFER-019",
-      "req_name": "Model pool dedup and VRAM residency policy govern which tier is resident",
+      "req_id": "REQ-INFER-027",
+      "req_name": "Expert-tensor offload places routed experts on the host while attention and KV stay resident (EXPERIMENTAL)",
       "functions": [
         {
-          "name": "refuse_residency",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "apply_tier_profile",
-          "file": "src/inference/orchestrator.cpp",
+          "name": "do_load_active",
+          "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.7"
         }
       ]

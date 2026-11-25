@@ -2,7 +2,7 @@
 
 | REQ | Name | Functions Changed |
 |-----|------|-------------------|
-| REQ-HOOK-002 | Engine fires hooks at every lifecycle boundary, including a vetoable completion | fire_vram_pressure |
-| REQ-INFER-019 | Model pool dedup and VRAM residency policy govern which tier is resident | refuse_residency, apply_tier_profile |
+| REQ-INFER-002 | Teardown releases every model, context and adapter handle | do_load_active |
+| REQ-INFER-027 | Expert-tensor offload places routed experts on the host while attention and KV stay resident (EXPERIMENTAL) | do_load_active |
 
-**Total: 2 requirement(s) affected, 3 function(s) changed**
+**Total: 2 requirement(s) affected, 2 function(s) changed**

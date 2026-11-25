@@ -1471,6 +1471,14 @@ protected:
     bool finish_activation();
 
     /**
+     * @brief Free a half-finished activation's buffers (gh#244).
+     * @param ok Whether the activation succeeded.
+     * @return ok, unchanged.
+     * @version 2.14.7
+     */
+    bool release_if_failed(bool ok);
+
+    /**
      * @brief Create the llama context + prompt cache (do_activate step 2).
      *
      * Extracted from do_activate. Builds ctx_ from model_ and the

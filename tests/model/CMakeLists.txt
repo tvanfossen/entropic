@@ -185,6 +185,9 @@ set_tests_properties(model/test-v2146-thinking-tool-call PROPERTIES TIMEOUT 480)
 # v2.14.7 (gh#245): a loop turn cut at max_tokens fails typed; the next
 # turn in the same conversation still concludes.
 add_model_test(test-v2147-length-loop test_v2147_length_loop.cpp)
+# v2.14.7 (gh#244): a load that fails after its weights are resident frees
+# them, so the process exits cleanly instead of aborting in static teardown.
+add_model_test(test-v2147-failed-load-exit test_v2147_failed_load_exit.cpp)
 set_tests_properties(model/test-v2147-length-loop PROPERTIES TIMEOUT 480)
 add_model_test(test-v2146-gemma4-required-grammar
                test_v2146_gemma4_required_grammar.cpp)

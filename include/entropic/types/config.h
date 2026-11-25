@@ -236,7 +236,14 @@ struct ModelConfig {
     /// @version 2.3.17
     int n_ubatch = 0;
 
-    int n_threads = 0;                       ///< CPU threads (0 = auto-detect)
+    int n_threads = 0;                       ///< CPU threads (0 = physical cores, v2.14.7)
+    /// @brief Threads for prefill / batch decode (0 = follow n_threads).
+    /// Never reached llama.cpp before v2.14.7 (gh#228), so it was 4.
+    int n_threads_batch = 0;
+    /// @brief GPUResourceProfile applied at activation ("" = none; gh#228).
+    /// Fills n_batch, n_threads and n_threads_batch where the tier leaves
+    /// them at their defaults; an unregistered name refuses the tier.
+    std::string profile;
     std::string tensor_split;                ///< Multi-GPU tensor split ratios (empty = single GPU)
 
     /// @brief Multi-GPU split mode for model load (gh#23 MVP item 6).

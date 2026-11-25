@@ -15,6 +15,7 @@
 
 #include "llama_cpp_backend.h"
 #include <entropic/mcp/utf8_sanitize.h>
+#include "cpu_threads.h"  // gh#228: physical-core thread defaults
 #include "generation_summary.h"  // gh#151: one summary line, both paths
 #include "grammar_source.h"
 #include "gemma4_required_grammar.h"  // v2.14.6: f072b10371 root mirror
@@ -496,7 +497,7 @@ namespace {
  * n_parallel>1 so the same-prefix batch fan-out's seq_cp is supported.
  *
  * @utility
- * @version 2.12.0
+ * @version 2.14.7
  */
 llama_context_params build_cparams(const entropic::ModelConfig& cfg) {
     llama_context_params c = llama_context_default_params();
@@ -513,9 +514,14 @@ llama_context_params build_cparams(const entropic::ModelConfig& cfg) {
     if (cfg.n_ubatch > 0) {
         c.n_ubatch = static_cast<uint32_t>(cfg.n_ubatch);
     }
-    c.n_threads = cfg.n_threads > 0
-        ? static_cast<uint32_t>(cfg.n_threads)
-        : std::thread::hardware_concurrency();
+    // gh#228 (v2.14.7): physical cores by default (hyperthreads measured
+    // slower), and n_threads_batch set at all. It stayed at llama.cpp's 4.
+    static const int kPhysical = host_physical_cores();
+    const auto [gen, batch] = resolve_cpu_threads(cfg.n_threads,
+                                                  cfg.n_threads_batch,
+                                                  kPhysical);
+    c.n_threads = static_cast<int32_t>(gen);
+    c.n_threads_batch = static_cast<int32_t>(batch);
     c.flash_attn_type = cfg.flash_attn
         ? LLAMA_FLASH_ATTN_TYPE_ENABLED
         : LLAMA_FLASH_ATTN_TYPE_DISABLED;

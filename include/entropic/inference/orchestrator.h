@@ -670,6 +670,14 @@ private:
     HookInterface hooks_{};  ///< Handle hook dispatch (gh#226)
 
     /**
+     * @brief Apply a tier's named GPUResourceProfile (gh#228).
+     * @param tier_name Tier being admitted.
+     * @return false when the profile is not registered (tier refused).
+     * @version 2.14.7
+     */
+    bool apply_tier_profile(const std::string& tier_name);
+
+    /**
      * @brief Fire ON_VRAM_PRESSURE (gh#226).
      * @param action "refuse" or "evict".
      * @param tier Tier refused, or the tier being evicted.

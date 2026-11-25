@@ -265,7 +265,7 @@ void ModelOrchestrator::route_ggml_logs(const ParsedConfig& config) {
  * @param config Parsed engine config.
  * @return true on success.
  * @utility
- * @version 2.14.0
+ * @version 2.14.7
  */
 bool ModelOrchestrator::initialize(const ParsedConfig& config) {
     config_ = config;
@@ -283,6 +283,10 @@ bool ModelOrchestrator::initialize(const ParsedConfig& config) {
 
     logger->info("Initializing model orchestrator");
 
+    // gh#228 (v2.14.7): before any admission, which applies a tier's named
+    // profile. load_bundled had no production caller, so the four bundled
+    // profiles did not exist and entropic_profile_get returned defaults.
+    profile_registry_.load_bundled();
     if (!create_tier_backends(config)) { return false; }
     build_routing_tables(config);
     // gh#157 (v2.13.0): a no-op when `models.defer_load` is set.
@@ -1582,6 +1586,46 @@ void ModelOrchestrator::refuse_residency(const std::string& tier_name,
 }
 
 /**
+ * @brief Apply a tier's named GPUResourceProfile (gh#228).
+ *
+ * v2.14.7: `entropic_profile_register` stored profiles that no production
+ * code read. A tier naming one now gets its n_batch, n_threads and
+ * n_threads_batch wherever the tier leaves the field at its default (0
+ * for the thread counts, ModelConfig's default for n_batch, so an explicit
+ * n_batch equal to the default cannot be told apart and the profile wins
+ * it). An unregistered name refuses the tier: falling back to "balanced",
+ * as ProfileRegistry::get does, would hide a typo.
+ *
+ * @param tier_name Tier being admitted.
+ * @return false when the tier names an unregistered profile.
+ * @req REQ-INFER-019
+ * @version 2.14.7
+ */
+bool ModelOrchestrator::apply_tier_profile(const std::string& tier_name) {
+    auto it = config_.models.tiers.find(tier_name);
+    if (it == config_.models.tiers.end() || it->second.profile.empty()) {
+        return true;
+    }
+    auto& cfg = it->second;
+    if (!profile_registry_.has(cfg.profile)) {
+        refuse_residency(tier_name, ENTROPIC_ERROR_INVALID_CONFIG,
+            "profile '" + cfg.profile + "' is not registered. Register it "
+            "with entropic_profile_register, or use a bundled one "
+            "(maximum, balanced, background, minimal).");
+        return false;
+    }
+    const auto prof = profile_registry_.get(cfg.profile);
+    if (cfg.n_batch == ModelConfig{}.n_batch) { cfg.n_batch = prof.n_batch; }
+    if (cfg.n_threads == 0) { cfg.n_threads = prof.n_threads; }
+    if (cfg.n_threads_batch == 0) { cfg.n_threads_batch = prof.n_threads_batch; }
+    logger->info("[residency] tier '{}': profile '{}' -> n_batch={} "
+                 "n_threads={} n_threads_batch={} (0 = physical cores)",
+                 tier_name, cfg.profile, cfg.n_batch, cfg.n_threads,
+                 cfg.n_threads_batch);
+    return true;
+}
+
+/**
  * @brief Give the inference layer the handle's hook dispatch (gh#226).
  * @param hooks Hook dispatch.
  * @req REQ-HOOK-002
@@ -1647,8 +1691,11 @@ uint64_t ModelOrchestrator::host_expert_bytes_for(const ModelConfig& cfg) {
  * `last_residency_error_ = TIER_MODEL_TOO_LARGE` when the single-tier
  * estimate exceeds a known engine VRAM budget. Returns true to admit.
  *
+ * v2.14.7: fires ON_VRAM_PRESSURE on refusal (gh#226); applies the tier's
+ * named profile before pricing it (gh#228, second change this release).
+ *
  * @utility
- * @version 2.14.7
+ * @version 2.14.7 [reviewed 2]
  */
 bool ModelOrchestrator::residency_admits(const std::string& tier_name) {
     // gh#198: a deferred handle measures here, on its first admission.
@@ -1657,7 +1704,9 @@ bool ModelOrchestrator::residency_admits(const std::string& tier_name) {
     // cannot work, BEFORE pricing the footprint — both change what is being
     // priced, and both are loud rather than silently corrected.
     resolve_auto_gpu_layers(tier_name);
-    if (!config_admits(tier_name)) { return false; }
+    if (!apply_tier_profile(tier_name) || !config_admits(tier_name)) {
+        return false;  // gh#228: an unregistered profile is refused
+    }
 
     size_t footprint = estimate_footprint_bytes(tier_name);
     if (footprint > 0) {

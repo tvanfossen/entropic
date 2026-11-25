@@ -276,6 +276,38 @@ SCENARIO("v2.14.7: the orchestrator hands the hook dispatch to its backends",
     std::filesystem::remove(fake, ec);
 }
 
+// gh#228 (v2.14.7): profiles were stored and never applied. A tier naming
+// one that is not registered is refused loudly rather than falling back.
+SCENARIO("v2.14.7: a tier naming an unregistered profile is refused",
+         "[inference][orchestrator_unit][profile][2.14.7][REQ-INFER-019]")
+{
+    auto fake = make_placeholder_gguf("profile");
+    auto config = make_load_failure_config(fake);
+    config.models.tiers["lead"].profile = "no_such_profile";
+    entropic::ModelOrchestrator orch;
+    orch.initialize(config);
+    CHECK(orch.last_residency_error() == ENTROPIC_ERROR_INVALID_CONFIG);
+    std::error_code ec;
+    std::filesystem::remove(fake, ec);
+}
+
+// gh#228 (v2.14.7): ProfileRegistry::load_bundled had no production caller,
+// so the four bundled profiles did not exist for a tier to name.
+SCENARIO("v2.14.7: the bundled profiles exist after initialize",
+         "[inference][orchestrator_unit][profile][2.14.7][REQ-INFER-019]")
+{
+    auto fake = make_placeholder_gguf("profile_bundled");
+    auto config = make_load_failure_config(fake);
+    config.models.tiers["lead"].profile = "background";
+    entropic::ModelOrchestrator orch;
+    orch.initialize(config);
+    CHECK(orch.profile_registry().has("balanced"));
+    CHECK(orch.profile_registry().has("background"));
+    CHECK(orch.last_residency_error() != ENTROPIC_ERROR_INVALID_CONFIG);
+    std::error_code ec;
+    std::filesystem::remove(fake, ec);
+}
+
 SCENARIO("Orchestrator drives create_tier_backends + activation failure",
          "[v2.3.10][inference][orchestrator_unit][failure-mode]")
 {

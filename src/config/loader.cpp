@@ -30,7 +30,7 @@ namespace entropic::config {
  * knots ABC gate as new MVP-10 model-load knobs land.
  * @utility
  * @utility
- * @version 2.13.0
+ * @version 2.14.7
  */
 static void parse_model_runtime_knobs(
     ryml::ConstNodeRef node, ModelConfig& config)
@@ -40,6 +40,8 @@ static void parse_model_runtime_knobs(
     extract(node, "n_batch", config.n_batch);
     extract(node, "n_ubatch", config.n_ubatch);  // gh#23 v2.3.17
     extract(node, "n_threads", config.n_threads);
+    extract(node, "n_threads_batch", config.n_threads_batch);  // gh#228 v2.14.7
+    extract(node, "profile", config.profile);                  // gh#228 v2.14.7
     extract(node, "tensor_split", config.tensor_split);
     extract(node, "split_mode", config.split_mode);  // gh#23 v2.3.18
     extract(node, "main_gpu", config.main_gpu);      // gh#23 v2.3.19

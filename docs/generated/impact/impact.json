@@ -2,109 +2,124 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-LOOP-009",
-      "req_name": "Per-session-key run concurrency, on by default, with one lock on the generation path",
+      "req_id": "REQ-ABI-002",
+      "req_name": "C++ exceptions never cross any .so boundary",
       "functions": [
         {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
+          "name": "entropic_create_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "src/facade/entropic.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-MCP-001",
-      "req_name": "MCPServerBase holds the shared logic; concrete servers override only deltas",
+      "req_id": "REQ-API-005",
+      "req_name": "Uniform precondition guard on every exported entry point",
       "functions": [
         {
-          "name": "inject_anchor_if_needed",
-          "file": "src/mcp/server_base.cpp",
+          "name": "entropic_deserialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        },
+        {
+          "name": "entropic_create_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_destroy_identity",
+          "file": "src/facade/entropic.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-MCP-002",
-      "req_name": "Tool results always cross boundaries as a ServerResponse JSON envelope",
+      "req_id": "REQ-HOOK-002",
+      "req_name": "Engine fires hooks at every lifecycle boundary, including a vetoable completion",
       "functions": [
         {
-          "name": "serialize_response",
-          "file": "src/mcp/server_base.cpp",
+          "name": "set_hooks",
+          "file": "include/entropic/inference/secondary_model_loader.h",
           "version": "2.14.7"
         },
         {
-          "name": "build_directive",
-          "file": "src/mcp/tool_executor.cpp",
+          "name": "set_hooks",
+          "file": "src/inference/orchestrator.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "extract_and_process_directives",
-          "file": "src/mcp/tool_executor.cpp",
+          "name": "fire_vram_pressure",
+          "file": "src/inference/orchestrator.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-MCP-008",
-      "req_name": "Plugin tools are argument-validated on the same terms as built-ins",
+      "req_id": "REQ-IDEN-002",
+      "req_name": "Identity lifecycle separates immutable static from dynamic identities",
       "functions": [
         {
-          "name": "check_schema",
-          "file": "src/mcp/tool_executor.cpp",
+          "name": "register_dynamic_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_create_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_destroy_identity",
+          "file": "src/facade/entropic.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-MCP-013",
-      "req_name": "Tool arguments are validated against the declared JSON schema before dispatch",
+      "req_id": "REQ-INFER-019",
+      "req_name": "Model pool dedup and VRAM residency policy govern which tier is resident",
       "functions": [
         {
-          "name": "check_schema",
-          "file": "src/mcp/tool_executor.cpp",
+          "name": "refuse_residency",
+          "file": "src/inference/orchestrator.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-MCP-015",
-      "req_name": "Duplicates, errors, and denials return corrective guidance, not bare failure",
+      "req_id": "REQ-INFER-020",
+      "req_name": "Tier routing, handoff rules and secondary model roles",
       "functions": [
         {
-          "name": "skip_duplicate_check",
-          "file": "src/mcp/servers/entropic_server.cpp",
+          "name": "ensure_loaded",
+          "file": "src/inference/secondary_model_loader.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-MCP-024",
-      "req_name": "Engine-level entropic.* tools validate their arguments and emit typed directives",
+      "req_id": "REQ-MCP-010",
+      "req_name": "Per-identity MCP key authorization is opt-in but default-deny once enabled",
       "functions": [
         {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "build_directive",
-          "file": "src/mcp/tool_executor.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "extract_and_process_directives",
-          "file": "src/mcp/tool_executor.cpp",
-          "version": "2.14.7"
+          "name": "entropic_deserialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
         }
       ]
     }

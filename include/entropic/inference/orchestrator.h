@@ -366,6 +366,20 @@ public:
     AdapterManager& adapter_manager() { return lora_manager_; }
 
     /**
+     * @brief Give the inference layer the handle's hook dispatch (gh#226).
+     *
+     * v2.14.7: nothing called InferenceBackend::set_hooks or
+     * AdapterManager::set_hook_interface in production, so ON_MODEL_LOAD,
+     * ON_MODEL_UNLOAD, ON_ADAPTER_SWAP and ON_VRAM_PRESSURE never fired.
+     * Applies to every pooled backend, the adapter manager, and role
+     * backends created later.
+     *
+     * @param hooks Hook dispatch.
+     * @version 2.14.7
+     */
+    void set_hooks(const HookInterface& hooks);
+
+    /**
      * @brief Access the grammar registry.
      * @return Reference to GrammarRegistry.
      * @utility
@@ -653,6 +667,18 @@ public:
     }
 
 private:
+    HookInterface hooks_{};  ///< Handle hook dispatch (gh#226)
+
+    /**
+     * @brief Fire ON_VRAM_PRESSURE (gh#226).
+     * @param action "refuse" or "evict".
+     * @param tier Tier refused, or the tier being evicted.
+     * @param detail Code name or reason.
+     * @version 2.14.7
+     */
+    void fire_vram_pressure(const char* action, const std::string& tier,
+                            const std::string& detail) const;
+
     /**
      * @brief Attach grammar provenance and append a metric record (gh#154).
      *

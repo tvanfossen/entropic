@@ -1229,7 +1229,7 @@ static char* sp_get_validation(void* ud) {
  * @param iface Inference interface (passed to validator for critique generation).
  * @param constitution_text Constitution text (may be empty).
  * @utility
- * @version 2.10.3
+ * @version 2.14.7
  */
 static void wire_hooks_and_validator(
     entropic_handle_t h,
@@ -1258,6 +1258,11 @@ static void wire_hooks_and_validator(
     // null HookInterface and silently skipped all tool hooks.
     if (h->tool_executor) {
         h->tool_executor->set_hooks(hook_iface);
+    }
+    // gh#226 (v2.14.7): the inference layer never got the dispatch, so
+    // ON_MODEL_LOAD/UNLOAD, ON_ADAPTER_SWAP and ON_VRAM_PRESSURE never fired.
+    if (h->orchestrator) {
+        h->orchestrator->set_hooks(hook_iface);
     }
 
     if (h->config.constitutional_validation.enabled

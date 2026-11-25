@@ -144,7 +144,16 @@ public:
      */
     void shutdown();
 
+    /**
+     * @brief Hooks for role backends created from now on (gh#226).
+     * @param hooks Hook dispatch.
+     * @req REQ-HOOK-002
+     * @version 2.14.7
+     */
+    void set_hooks(const HookInterface& hooks) { hooks_ = hooks; }
+
 private:
+    HookInterface hooks_{};  ///< Applied to each role backend (gh#226)
     /// Mutex guarding the slots_ map. Generation calls on backends
     /// returned by get() do NOT hold this lock — same contract as
     /// the main-tier model_pool_ on ModelOrchestrator.

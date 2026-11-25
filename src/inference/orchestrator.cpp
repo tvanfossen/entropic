@@ -74,7 +74,7 @@ std::string extract_latest_user_message(const std::vector<Message>& messages) {
  * @param config Full engine config.
  * @return true on success.
  * @utility
- * @version 2.1.11
+ * @version 2.14.7
  */
 bool ModelOrchestrator::create_tier_backends(const ParsedConfig& config) {
     for (const auto& [name, tier_config] : config.models.tiers) {
@@ -91,6 +91,7 @@ bool ModelOrchestrator::create_tier_backends(const ParsedConfig& config) {
         }
         if (model_pool_.find(path_key) == model_pool_.end()) {
             model_pool_[path_key] = std::make_shared<LlamaCppBackend>();
+            model_pool_[path_key]->set_hooks(hooks_);  // gh#226
         }
         tiers_[name] = model_pool_[path_key];
         adapters_[name] = create_adapter(
@@ -1569,7 +1570,7 @@ bool ModelOrchestrator::config_admits(const std::string& tier_name) {
  * @param why Operator-actionable explanation.
  * @utility
  * @req REQ-INFER-019
- * @version 2.13.0
+ * @version 2.14.7
  */
 void ModelOrchestrator::refuse_residency(const std::string& tier_name,
                                          entropic_error_t code,
@@ -1577,6 +1578,45 @@ void ModelOrchestrator::refuse_residency(const std::string& tier_name,
     logger->error("[residency] tier '{}' refused: {}", tier_name, why);
     last_residency_error_ = code;
     last_residency_message_ = "Tier '" + tier_name + "': " + why;
+    fire_vram_pressure("refuse", tier_name, why);  // gh#226
+}
+
+/**
+ * @brief Give the inference layer the handle's hook dispatch (gh#226).
+ * @param hooks Hook dispatch.
+ * @req REQ-HOOK-002
+ * @version 2.14.7
+ */
+void ModelOrchestrator::set_hooks(const HookInterface& hooks) {
+    hooks_ = hooks;
+    for (auto& [path, backend] : model_pool_) { backend->set_hooks(hooks); }
+    lora_manager_.set_hook_interface(hooks);
+    secondary_loader_.set_hooks(hooks);
+}
+
+/**
+ * @brief Fire ON_VRAM_PRESSURE (gh#226).
+ *
+ * context_json: {"action": "refuse"|"evict", "tier", "detail",
+ * "vram_budget_mib"}. "refuse": a tier could not be admitted (detail is the
+ * operator-facing reason). "evict": the resident main tier is leaving
+ * VRAM so another can load (detail names the incoming model path).
+ *
+ * @param action "refuse" or "evict".
+ * @param tier Tier refused or evicted.
+ * @param detail Reason or incoming model.
+ * @req REQ-HOOK-002
+ * @version 2.14.7
+ */
+void ModelOrchestrator::fire_vram_pressure(const char* action,
+                                           const std::string& tier,
+                                           const std::string& detail) const {
+    if (hooks_.fire_info == nullptr) { return; }
+    const nlohmann::json j = {
+        {"action", action}, {"tier", tier}, {"detail", detail},
+        {"vram_budget_mib", vram_budget_bytes_ / (1024 * 1024)}};
+    hooks_.fire_info(hooks_.registry, ENTROPIC_HOOK_ON_VRAM_PRESSURE,
+                     j.dump().c_str());
 }
 
 /**
@@ -1608,7 +1648,7 @@ uint64_t ModelOrchestrator::host_expert_bytes_for(const ModelConfig& cfg) {
  * estimate exceeds a known engine VRAM budget. Returns true to admit.
  *
  * @utility
- * @version 2.14.0
+ * @version 2.14.7
  */
 bool ModelOrchestrator::residency_admits(const std::string& tier_name) {
     // gh#198: a deferred handle measures here, on its first admission.
@@ -1634,6 +1674,10 @@ bool ModelOrchestrator::residency_admits(const std::string& tier_name) {
         // case the context length is not the lever and saying so is honest.
         log_fit_recommendation(tier_name);
         last_residency_error_ = ENTROPIC_ERROR_TIER_MODEL_TOO_LARGE;
+        fire_vram_pressure("refuse", tier_name,
+                           "TIER_MODEL_TOO_LARGE: footprint "
+                           + std::to_string(footprint / (1024 * 1024))
+                           + " MiB exceeds the VRAM budget");  // gh#226
         return false;
     }
     return true;
@@ -1791,7 +1835,7 @@ void ModelOrchestrator::ensure_tier_lora(const std::string& tier_name,
  *
  * @param incoming The backend about to be activated.
  * @utility
- * @version 2.3.7
+ * @version 2.14.7
  */
 void ModelOrchestrator::deactivate_current_if_needed(InferenceBackend* incoming) {
     auto it = loaded_main_tier_.empty()
@@ -1813,6 +1857,8 @@ void ModelOrchestrator::deactivate_current_if_needed(InferenceBackend* incoming)
             llama_backend->llama_context_ptr());
     }
 
+    fire_vram_pressure("evict", loaded_main_tier_,
+                       "swapping in another model");  // gh#226
     unload_or_warm_current(it->second.get());
 }
 

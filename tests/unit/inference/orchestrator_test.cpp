@@ -9,6 +9,8 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <entropic/inference/orchestrator.h>
 
@@ -240,6 +242,39 @@ entropic::ParsedConfig make_load_failure_config(
 }
 
 }  // namespace
+
+// gh#226 (v2.14.7): nothing called InferenceBackend::set_hooks in
+// production, so ON_MODEL_LOAD (and UNLOAD, ADAPTER_SWAP, VRAM_PRESSURE)
+// never fired for a host that registered them.
+SCENARIO("v2.14.7: the orchestrator hands the hook dispatch to its backends",
+         "[inference][orchestrator_unit][hooks][2.14.7][REQ-HOOK-002]")
+{
+    auto fake = make_placeholder_gguf("hooks");
+    static std::vector<int> fired;
+    fired.clear();
+    entropic::HookInterface hooks{};
+    hooks.fire_pre = [](void*, entropic_hook_point_t p, const char*,
+                        char** out) -> int {
+        fired.push_back(static_cast<int>(p));
+        *out = nullptr;
+        return 0;
+    };
+    hooks.fire_info = [](void*, entropic_hook_point_t p, const char*) {
+        fired.push_back(static_cast<int>(p));
+    };
+
+    entropic::ModelOrchestrator orch;
+    orch.set_hooks(hooks);
+    orch.initialize(make_load_failure_config(fake));  // load attempt fails
+
+    THEN("loading a tier fired ON_MODEL_LOAD") {
+        CHECK(std::find(fired.begin(), fired.end(),
+                        static_cast<int>(ENTROPIC_HOOK_ON_MODEL_LOAD))
+              != fired.end());
+    }
+    std::error_code ec;
+    std::filesystem::remove(fake, ec);
+}
 
 SCENARIO("Orchestrator drives create_tier_backends + activation failure",
          "[v2.3.10][inference][orchestrator_unit][failure-mode]")

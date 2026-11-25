@@ -2,12 +2,12 @@
 
 | REQ | Name | Functions Changed |
 |-----|------|-------------------|
-| REQ-LOOP-009 | Per-session-key run concurrency, on by default, with one lock on the generation path | execute |
-| REQ-MCP-001 | MCPServerBase holds the shared logic; concrete servers override only deltas | inject_anchor_if_needed |
-| REQ-MCP-002 | Tool results always cross boundaries as a ServerResponse JSON envelope | serialize_response, build_directive, extract_and_process_directives |
-| REQ-MCP-008 | Plugin tools are argument-validated on the same terms as built-ins | check_schema |
-| REQ-MCP-013 | Tool arguments are validated against the declared JSON schema before dispatch | check_schema |
-| REQ-MCP-015 | Duplicates, errors, and denials return corrective guidance, not bare failure | skip_duplicate_check |
-| REQ-MCP-024 | Engine-level entropic.* tools validate their arguments and emit typed directives | execute, execute, execute, build_directive, extract_and_process_directives |
+| REQ-ABI-002 | C++ exceptions never cross any .so boundary | entropic_create_identity, entropic_update_identity |
+| REQ-API-005 | Uniform precondition guard on every exported entry point | entropic_deserialize_mcp_keys, entropic_create_identity, entropic_update_identity, entropic_destroy_identity |
+| REQ-HOOK-002 | Engine fires hooks at every lifecycle boundary, including a vetoable completion | set_hooks, set_hooks, fire_vram_pressure |
+| REQ-IDEN-002 | Identity lifecycle separates immutable static from dynamic identities | register_dynamic_identity, entropic_create_identity, entropic_update_identity, entropic_destroy_identity |
+| REQ-INFER-019 | Model pool dedup and VRAM residency policy govern which tier is resident | refuse_residency |
+| REQ-INFER-020 | Tier routing, handoff rules and secondary model roles | ensure_loaded |
+| REQ-MCP-010 | Per-identity MCP key authorization is opt-in but default-deny once enabled | entropic_deserialize_mcp_keys |
 
-**Total: 7 requirement(s) affected, 13 function(s) changed**
+**Total: 7 requirement(s) affected, 16 function(s) changed**

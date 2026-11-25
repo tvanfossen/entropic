@@ -825,11 +825,16 @@ protected:
      */
     bool promote_to_active();
 
+public:
     /**
      * @brief Set the hook dispatch interface.
+     *
+     * v2.14.7 (gh#226): public. It sat in a protected section, so nothing
+     * outside a subclass could call it, and in production nothing did.
+     *
      * @param hooks Hook dispatch interface.
      * @utility
-     * @version 1.9.1
+     * @version 2.14.7
      */
     void set_hooks(const HookInterface& hooks) { hooks_ = hooks; }
 

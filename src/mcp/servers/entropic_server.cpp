@@ -1772,20 +1772,29 @@ EntropicServer::EntropicServer(
 EntropicServer::~EntropicServer() = default;
 
 /**
- * @brief Skip duplicate check for delegate and pipeline.
+ * @brief Skip duplicate check for delegate, pipeline and complete.
  *
- * Both are legitimately repeatable side effects — the same delegation
- * issued twice is two delegations, not a stuck model.
+ * delegate and pipeline are legitimately repeatable side effects — the
+ * same delegation issued twice is two delegations, not a stuck model.
+ *
+ * v2.14.7: complete as well. A completion's only effect is the verdict of
+ * the ON_COMPLETE hook, and a hook that rejected one may accept the next.
+ * The result is recorded for dedup when the call runs, before the hook
+ * rejects it, so an identical retry used to be answered from the cache
+ * with the {"action":"complete"} envelope. The hook was never asked again
+ * and the turn could not conclude (sassafras-class, 2.14.6). An accepted
+ * complete ends the loop, so nothing is lost by always running it.
  *
  * @param tool_name Local tool name.
- * @return true for "delegate" and "pipeline"; false for every other
- *         entropic tool, which stay duplicate-checked.
+ * @return true for "delegate", "pipeline" and "complete"; false for every
+ *         other entropic tool, which stay duplicate-checked.
  * @req REQ-MCP-015
- * @version 1.8.5
+ * @version 2.14.7
  */
 bool EntropicServer::skip_duplicate_check(
     const std::string& tool_name) const {
-    return tool_name == "delegate" || tool_name == "pipeline";
+    return tool_name == "delegate" || tool_name == "pipeline"
+        || tool_name == "complete";
 }
 
 /**

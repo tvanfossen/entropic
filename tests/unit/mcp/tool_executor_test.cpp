@@ -431,6 +431,45 @@ SCENARIO("v2.14.6: a headless host still dispatches engine directives",
     }
 }
 
+// v2.14.7: an ON_COMPLETE hook can reject a completion, and the model then
+// retries it. Before this, the first call's result was cached for duplicate
+// detection when it ran (before the hook rejected it), so an identical retry
+// got the cached {"action":"complete"} envelope back as rejected_duplicate.
+// The hook was never asked again and the turn could not conclude.
+// sassafras-class bramble-quiz on 2.14.6 saw 7-9 such duplicates per n=3.
+SCENARIO("v2.14.7: a repeated entropic.complete is dispatched again, never "
+         "answered from the duplicate cache",
+         "[tool_executor][duplicate][2.14.7]") {
+    GIVEN("a manager with the built-in entropic server") {
+        PermissionsConfig perms;
+        ServerManager mgr(perms, "/tmp/test");
+        mgr.register_server(std::make_unique<EntropicServer>(
+            std::vector<std::string>{"lead", "eng"}, TEST_DATA_DIR));
+        mgr.initialize();
+        LoopConfig lc;
+        EngineCallbacks cb;
+        ToolExecutor executor(mgr, lc, cb);
+
+        WHEN("the model calls entropic.complete twice with identical args") {
+            LoopContext ctx;
+            ToolCall call = make_call("entropic.complete");
+            call.arguments["summary"] = "quiz written";
+            executor.process_tool_calls(ctx, {call});
+            auto second = executor.process_tool_calls(ctx, {call});
+            THEN("the second call is executed, so its directive is processed "
+                 "and the completion hook is asked again") {
+                REQUIRE(second.size() == 1);
+                INFO("result: " << second[0].content);
+                CHECK(second[0].metadata["result_kind"] != "rejected_duplicate");
+                CHECK(second[0].content.find("already called with the same "
+                                             "arguments") == std::string::npos);
+                CHECK(second[0].content.find("\"action\":\"complete\"")
+                      != std::string::npos);
+            }
+        }
+    }
+}
+
 TEST_CASE("Auto approve skips callback", "[tool_executor]") {
     auto mgr = make_manager();
     LoopConfig lc;

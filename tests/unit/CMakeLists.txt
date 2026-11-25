@@ -23,6 +23,8 @@ target_link_libraries(entropic-tests PRIVATE
 # v1.8.1: Config + Prompts tests
 add_executable(entropic-config-tests
     config/bundled_models_test.cpp
+    # v2.14.7 (gh#184): a truncated model file is never taken as installed.
+    config/download_verdict_test.cpp
     config/validate_test.cpp
     config/loader_test.cpp
     config/app_context_content_test.cpp
@@ -40,6 +42,7 @@ add_executable(entropic-config-tests
 
 target_include_directories(entropic-config-tests PRIVATE
     ${PROJECT_SOURCE_DIR}/src/config
+    ${PROJECT_SOURCE_DIR}/src/cli  # v2.14.7: download_verdict.h
 )
 
 target_link_libraries(entropic-config-tests PRIVATE

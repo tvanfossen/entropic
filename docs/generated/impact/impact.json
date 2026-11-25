@@ -2,124 +2,13 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-ABI-002",
-      "req_name": "C++ exceptions never cross any .so boundary",
+      "req_id": "REQ-PROD-001",
+      "req_name": "Single `entropic` command with a closed, stable subcommand surface",
       "functions": [
         {
-          "name": "entropic_create_identity",
-          "file": "src/facade/entropic.cpp",
+          "name": "fetch_to",
+          "file": "src/cli/download.cpp",
           "version": "2.14.7"
-        },
-        {
-          "name": "entropic_update_identity",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-API-005",
-      "req_name": "Uniform precondition guard on every exported entry point",
-      "functions": [
-        {
-          "name": "entropic_deserialize_mcp_keys",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.0.0"
-        },
-        {
-          "name": "entropic_create_identity",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "entropic_update_identity",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "entropic_destroy_identity",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-HOOK-002",
-      "req_name": "Engine fires hooks at every lifecycle boundary, including a vetoable completion",
-      "functions": [
-        {
-          "name": "set_hooks",
-          "file": "include/entropic/inference/secondary_model_loader.h",
-          "version": "2.14.7"
-        },
-        {
-          "name": "set_hooks",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "fire_vram_pressure",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-IDEN-002",
-      "req_name": "Identity lifecycle separates immutable static from dynamic identities",
-      "functions": [
-        {
-          "name": "register_dynamic_identity",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "entropic_create_identity",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "entropic_update_identity",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "entropic_destroy_identity",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-019",
-      "req_name": "Model pool dedup and VRAM residency policy govern which tier is resident",
-      "functions": [
-        {
-          "name": "refuse_residency",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-020",
-      "req_name": "Tier routing, handoff rules and secondary model roles",
-      "functions": [
-        {
-          "name": "ensure_loaded",
-          "file": "src/inference/secondary_model_loader.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-MCP-010",
-      "req_name": "Per-identity MCP key authorization is opt-in but default-deny once enabled",
-      "functions": [
-        {
-          "name": "entropic_deserialize_mcp_keys",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.0.0"
         }
       ]
     }

@@ -2,13 +2,16 @@
 
 | REQ | Name | Functions Changed |
 |-----|------|-------------------|
-| REQ-ABI-002 | C++ exceptions never cross any .so boundary | entropic_create_identity, entropic_update_identity |
-| REQ-API-005 | Uniform precondition guard on every exported entry point | entropic_create_identity, entropic_update_identity, entropic_destroy_identity, entropic_create_identity, entropic_update_identity, entropic_destroy_identity |
-| REQ-HOOK-001 | Thread-safe hook dispatch with priority, chaining and isolation | fire_pre, fire_pre |
-| REQ-IDEN-001 | Tier resolution contract and per-tier loop overrides | seed_system_prompt_for_tier, set_tier_info, has_tier, get_tier_allowed_tools, tier_system_prompt, tri_resolve_tier, tri_tier_exists, tri_get_tier_param |
-| REQ-IDEN-002 | Identity lifecycle separates immutable static from dynamic identities | entropic_create_identity, entropic_update_identity, entropic_destroy_identity, remove_tier_info, identity_config_from_json, child_info_for_identity, register_dynamic_identity, entropic_create_identity, entropic_update_identity, entropic_destroy_identity |
-| REQ-LOOP-003 | Fixed per-iteration pipeline with pre-generate cancellation | process_tool_results |
-| REQ-LOOP-004 | Empty-turn allowance and tool-call correction nudge | get_tier_allowed_tools |
+| REQ-COMPACT-002 | Fill-gated tool-result pruning and persistent context anchors | remove_anchor_messages |
+| REQ-DELEG-002 | Delegation lifecycle from preconditions to result fold-back | build_child_result |
+| REQ-DELEG-003 | Relay-single-delegate promotion with coverage-gap suppression | build_child_result, set_relay_single_delegate |
+| REQ-HOOK-002 | Engine fires hooks at every lifecycle boundary, including a vetoable completion | fire_pre_hook |
+| REQ-IDEN-001 | Tier resolution contract and per-tier loop overrides | tier_system_prompt, set_handoff_rules, tri_resolve_tier, tri_get_handoff_targets, tri_get_tier_param |
+| REQ-IDEN-003 | Handoff rules and auto-chain continuation | set_handoff_rules, tri_get_handoff_targets |
+| REQ-INFER-010 | One template-first / adapter-second rule parses every raw emission | try_template_parse, prefer_complete_calls, parse_model_response |
+| REQ-LOOP-003 | Fixed per-iteration pipeline with pre-generate cancellation | process_tool_results, fire_pre_hook |
 | REQ-LOOP-007 | Engine-authored transcript shaping keeps the system prompt bit-stable | process_tool_results |
+| REQ-MCP-008 | Plugin tools are argument-validated on the same terms as built-ins | check_schema |
+| REQ-MCP-013 | Tool arguments are validated against the declared JSON schema before dispatch | check_schema |
 
-**Total: 8 requirement(s) affected, 31 function(s) changed**
+**Total: 11 requirement(s) affected, 20 function(s) changed**

@@ -293,6 +293,41 @@ TEST_CASE("extract_summary falls back to last assistant message",
     REQUIRE(result.summary == "Fallback summary");
 }
 
+// gh#222 (v2.14.7): a child whose turn failed handed its last raw output to
+// the lead as the failure reason. Here that was call markup,
+// "<|tool_call>call:sassafras.update_lesson{...", which told the lead
+// nothing it could repeat to the parent. The reason is now the sentence
+// the engine already writes for a failed turn.
+SCENARIO("v2.14.7: a failed delegation reports why, not the child's raw "
+         "output", "[delegation][2.14.7][REQ-DELEG-002]") {
+    MockTierResolution tier_mock;
+    auto tier_res = make_mock_tier_res(tier_mock);
+    auto loop_fn = [](LoopContext& ctx, void* /*ud*/) {
+        Message m;
+        m.role = "assistant";
+        m.content = "<|tool_call>call:sassafras.update_lesson{description:"
+                    "<|\"|>Halves<|\"|>}<tool_call|>";
+        ctx.messages.push_back(std::move(m));
+        ctx.metadata["failure_reason"] =
+            "zero_tool_calls_with_explicit_completion";
+        ctx.metadata["failure_tier"] = "curriculum";
+        ctx.state = AgentState::ERROR;
+    };
+    int dummy = 0;
+    DelegationManager mgr(loop_fn, &dummy, tier_res);
+    LoopContext parent;
+    auto result = mgr.execute_delegation(parent, "curriculum", "update lesson 3");
+    THEN("the summary is the failure sentence") {
+        INFO("summary: " << result.summary);
+        CHECK_FALSE(result.success);
+        CHECK(result.summary.find("<|tool_call>") == std::string::npos);
+        CHECK(result.summary.find("zero_tool_calls_with_explicit_completion")
+              != std::string::npos);
+        CHECK(result.summary.find("must end every turn with a tool call")
+              != std::string::npos);
+    }
+}
+
 TEST_CASE("extract_summary returns placeholder when no response",
           "[delegation]") {
     MockTierResolution tier_mock;

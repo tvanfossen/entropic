@@ -18,6 +18,8 @@
 #include <entropic/mcp/utf8_sanitize.h>
 #include <entropic/types/logging.h>
 
+#include "turn_failure.h"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -983,13 +985,16 @@ DelegationResult DelegationManager::run_child(
  * DelegationResult so the parent's finalize_delegation_result can
  * branch on it.
  *
+ * gh#222 (v2.14.7): a child that ended in ERROR is summarised by the
+ * failed-turn sentence (turn_failure.h), not its last raw output.
+ *
  * @param target_tier Tier that executed.
  * @param task Task text.
  * @param child_ctx Terminated child context (messages moved out).
  * @return Fully-populated DelegationResult.
  * @req REQ-DELEG-002
  * @req REQ-DELEG-003
- * @version 2.1.4
+ * @version 2.14.7
  */
 DelegationResult DelegationManager::build_child_result(
     const std::string& target_tier,
@@ -1005,7 +1010,12 @@ DelegationResult DelegationManager::build_child_result(
     result.success = (child_ctx.state == AgentState::COMPLETE
                       && result.terminal_reason.empty());
     result.turns_used = child_ctx.metrics.iterations;
-    result.summary = extract_summary(child_ctx);
+    // gh#222 (v2.14.7): a failed child reports why, as a sentence. Its last
+    // output was the raw failing completion (call markup), which the lead
+    // could neither act on nor repeat to anyone.
+    result.summary = child_ctx.state == AgentState::ERROR
+        ? "the delegate's turn failed: " + describe_turn_failure(child_ctx)
+        : extract_summary(child_ctx);
     // Issue #10 (v2.1.4): hoist coverage_gap signal from child
     // metadata onto DelegationResult so the parent's
     // finalize_delegation_result can branch on it without re-parsing

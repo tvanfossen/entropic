@@ -863,12 +863,12 @@ std::optional<Message> ToolExecutor::check_dup_or_approval(
  *
  * @param call Tool call to validate.
  * @return nullopt when the arguments satisfy the declared schema (or
- *         there is nothing to check); otherwise a denial Message naming
+ *         there is nothing to check); otherwise an error Message naming
  *         the specific violation, logged at warning level. The tool is
  *         never invoked on the rejection path.
  * @req REQ-MCP-013
  * @req REQ-MCP-008
- * @version 2.0.6
+ * @version 2.14.7
  */
 std::optional<Message> ToolExecutor::check_schema(
     const ToolCall& call) {
@@ -881,7 +881,10 @@ std::optional<Message> ToolExecutor::check_schema(
     if (err.empty()) { return std::nullopt; }
     logger->warn("Tool '{}' argument validation failed: {}",
                  call.name, err);
-    return create_denied_message(call, err);
+    // gh#222 (v2.14.7): the error template, not the denial one. The denial
+    // says "not available to you. Do NOT retry it", and a model told that
+    // cannot fix a missing argument.
+    return create_error_message(call, err);
 }
 
 /**

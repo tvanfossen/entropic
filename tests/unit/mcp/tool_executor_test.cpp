@@ -662,6 +662,21 @@ SCENARIO("Schema validation rejects missing required field",
                 CHECK(results[0].content.find("Missing required")
                       != std::string::npos);
             }
+            // gh#222 (v2.14.7): the schema error used the denial template,
+            // "This tool is not available to you. Do NOT retry it." The
+            // model must retry with the argument, so it gets the error
+            // template's recovery guidance instead.
+            THEN("the model is told to fix the arguments, not to give up "
+                 "on the tool") {
+                REQUIRE(results.size() == 1);
+                INFO("result: " << results[0].content);
+                CHECK(results[0].content.find("not available to you")
+                      == std::string::npos);
+                CHECK(results[0].content.find("Missing required argument: "
+                                              "color") != std::string::npos);
+                CHECK(results[0].content.find("RECOVERY")
+                      != std::string::npos);
+            }
         }
     }
 }

@@ -20,24 +20,15 @@
  * @version 2.14.7
  */
 
-#include <entropic/core/engine.h>
-#include <entropic/core/hook_registry.h>
-#include <entropic/mcp/server_manager.h>
-#include <entropic/mcp/servers/entropic_server.h>
-#include <entropic/mcp/tool_executor.h>
-
-#include "core/mock_inference.h"
+#include "engine_loop_rig.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdlib>
 #include <cstring>
 #include <string>
-#include <vector>
 
 using namespace entropic;
-using entropic::test::MockInference;
-using entropic::test::make_mock_interface;
 
 namespace {
 
@@ -63,78 +54,26 @@ int review_cb(entropic_hook_point_t, const char*, char** out, void* ud) {
     return 1;
 }
 
-/**
- * @brief HookInterface over a HookRegistry, as the facade builds it.
- * @param reg Registry.
- * @return Interface.
- * @utility
- * @version 2.14.7
- */
-HookInterface registry_hooks(HookRegistry& reg) {
-    HookInterface hi;
-    hi.registry = &reg;
-    hi.fire_pre = [](void* r, entropic_hook_point_t pt, const char* json,
-                     char** out) -> int {
-        return static_cast<HookRegistry*>(r)->fire_pre(pt, json, out);
-    };
-    hi.fire_post = [](void* r, entropic_hook_point_t pt, const char* json,
-                      char** out) {
-        static_cast<HookRegistry*>(r)->fire_post(pt, json, out);
-    };
-    hi.fire_info = [](void* r, entropic_hook_point_t pt, const char* json) {
-        static_cast<HookRegistry*>(r)->fire_info(pt, json);
-    };
-    return hi;
-}
-
 }  // namespace
 
 SCENARIO("v2.14.7: an ON_COMPLETE rejection reaches the model as feedback "
          "and the retry concludes the turn",
          "[mcp][hooks][complete][2.14.7][REQ-HOOK-002]") {
     GIVEN("a host whose completion review rejects the first complete") {
-        MockInference mock;
+        test::EngineLoopRig rig;
+        auto& mock = rig.mock;
         mock.response = "";
         const std::string call =
             R"([{"name":"entropic.complete","arguments":)"
             R"({"summary":"quiz written"}}])";
         mock.tool_calls_queue = {call, call};  // identical retry
-        auto iface = make_mock_interface(mock);
-        LoopConfig lc;
-        lc.max_iterations = 6;
-        lc.auto_approve_tools = true;
-        CompactionConfig cc;
-        AgentEngine engine(iface, lc, cc);
-
-        HookRegistry reg;
         Review review;
-        reg.register_hook(ENTROPIC_HOOK_ON_COMPLETE, review_cb, &review, 0);
-        auto hooks = registry_hooks(reg);
-        engine.set_hooks(hooks);
-
-        PermissionsConfig perms;
-        ServerManager mgr(perms, "/tmp/test");
-        mgr.register_server(std::make_unique<EntropicServer>(
-            std::vector<std::string>{"lead"}, TEST_DATA_DIR));
-        mgr.initialize();
-        ToolExecutor exec(mgr, engine.loop_config(), engine.callbacks(),
-                          engine.build_directive_hooks());
-        exec.set_hooks(hooks);
-        ToolExecutionInterface tei;
-        tei.process_tool_calls = [](LoopContext& ctx,
-                                    const std::vector<ToolCall>& calls,
-                                    void* ud) -> std::vector<Message> {
-            return static_cast<ToolExecutor*>(ud)->process_tool_calls(ctx,
-                                                                      calls);
-        };
-        tei.user_data = &exec;
-        engine.set_tool_executor(tei);
+        rig.reg.register_hook(ENTROPIC_HOOK_ON_COMPLETE, review_cb, &review,
+                              0);
+        rig.wire();
 
         WHEN("the model completes, is rejected, and completes again") {
-            Message user;
-            user.role = "user";
-            user.content = "Write a quiz for Mia.";
-            engine.run({user});
+            rig.run("Write a quiz for Mia.");
 
             THEN("the review ran for both attempts") {
                 CHECK(review.calls == 2);

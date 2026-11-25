@@ -2,245 +2,109 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-DELEG-001",
-      "req_name": "Delegation admission guards reject before a child loop runs",
+      "req_id": "REQ-LOOP-009",
+      "req_name": "Per-session-key run concurrency, on by default, with one lock on the generation path",
       "functions": [
         {
-          "name": "is_delegation_repeat_blocked",
-          "file": "src/core/engine.cpp",
-          "version": "2.3.0"
-        },
-        {
-          "name": "delegation_pair_block_reason",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "record_delegation_outcome",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "push_delegation_repeat_blocked",
-          "file": "src/core/engine.cpp",
-          "version": "2.3.0"
-        },
-        {
-          "name": "push_delegation_pair_blocked",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "push_delegation_isolation_unsafe",
-          "file": "src/core/engine.cpp",
-          "version": "2.13.0"
-        },
-        {
-          "name": "reject_delegation_if_guarded",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "reject_repeated_delegation",
-          "file": "src/core/engine.cpp",
+          "name": "execute",
+          "file": "src/mcp/servers/entropic_server.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-DELEG-002",
-      "req_name": "Delegation lifecycle from preconditions to result fold-back",
+      "req_id": "REQ-MCP-001",
+      "req_name": "MCPServerBase holds the shared logic; concrete servers override only deltas",
       "functions": [
         {
-          "name": "execute_pending_delegation",
-          "file": "src/core/engine.cpp",
+          "name": "inject_anchor_if_needed",
+          "file": "src/mcp/server_base.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-DELEG-005",
-      "req_name": "Opt-in delegation sandbox isolation, wired end to end",
+      "req_id": "REQ-MCP-002",
+      "req_name": "Tool results always cross boundaries as a ServerResponse JSON envelope",
       "functions": [
         {
-          "name": "push_delegation_isolation_unsafe",
-          "file": "src/core/engine.cpp",
-          "version": "2.13.0"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-IDEN-001",
-      "req_name": "Tier resolution contract and per-tier loop overrides",
-      "functions": [
-        {
-          "name": "seed_system_prompt_for_tier",
-          "file": "src/core/engine.cpp",
+          "name": "serialize_response",
+          "file": "src/mcp/server_base.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "set_tier_info",
-          "file": "src/core/engine.cpp",
+          "name": "build_directive",
+          "file": "src/mcp/tool_executor.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "has_tier",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "get_tier_allowed_tools",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "set_handoff_rules",
-          "file": "src/core/engine.cpp",
-          "version": "2.0.2"
-        },
-        {
-          "name": "tri_resolve_tier",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "tri_get_tier_param",
-          "file": "src/core/engine.cpp",
+          "name": "extract_and_process_directives",
+          "file": "src/mcp/tool_executor.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-IDEN-002",
-      "req_name": "Identity lifecycle separates immutable static from dynamic identities",
+      "req_id": "REQ-MCP-008",
+      "req_name": "Plugin tools are argument-validated on the same terms as built-ins",
       "functions": [
         {
-          "name": "remove_tier_info",
-          "file": "src/core/engine.cpp",
+          "name": "check_schema",
+          "file": "src/mcp/tool_executor.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-IDEN-003",
-      "req_name": "Handoff rules and auto-chain continuation",
+      "req_id": "REQ-MCP-013",
+      "req_name": "Tool arguments are validated against the declared JSON schema before dispatch",
       "functions": [
         {
-          "name": "set_handoff_rules",
-          "file": "src/core/engine.cpp",
-          "version": "2.0.2"
+          "name": "check_schema",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-INFER-026",
-      "req_name": "A prompt that cannot fit the tier context is refused, never decoded",
+      "req_id": "REQ-MCP-015",
+      "req_name": "Duplicates, errors, and denials return corrective guidance, not bare failure",
       "functions": [
         {
-          "name": "handle_terminal_finish_reasons",
-          "file": "src/core/engine.cpp",
+          "name": "skip_duplicate_check",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-024",
+      "req_name": "Engine-level entropic.* tools validate their arguments and emit typed directives",
+      "functions": [
+        {
+          "name": "execute",
+          "file": "src/mcp/servers/entropic_server.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "generate_batch",
-          "file": "src/core/response_generator.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-003",
-      "req_name": "Fixed per-iteration pipeline with pre-generate cancellation",
-      "functions": [
-        {
-          "name": "process_tool_results",
-          "file": "src/core/engine.cpp",
+          "name": "execute",
+          "file": "src/mcp/servers/entropic_server.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "execute_pending_delegation",
-          "file": "src/core/engine.cpp",
+          "name": "execute",
+          "file": "src/mcp/servers/entropic_server.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "generate_batch",
-          "file": "src/core/response_generator.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-004",
-      "req_name": "Empty-turn allowance and tool-call correction nudge",
-      "functions": [
-        {
-          "name": "get_tier_allowed_tools",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-006",
-      "req_name": "Interrupt and pause semantics across nested loops",
-      "functions": [
-        {
-          "name": "dispatch_batch_generate",
-          "file": "include/entropic/core/response_generator.h",
+          "name": "build_directive",
+          "file": "src/mcp/tool_executor.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "handle_terminal_finish_reasons",
-          "file": "src/core/engine.cpp",
+          "name": "extract_and_process_directives",
+          "file": "src/mcp/tool_executor.cpp",
           "version": "2.14.7"
-        },
-        {
-          "name": "generate_streaming",
-          "file": "src/core/response_generator.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "dispatch_batch_generate",
-          "file": "src/core/response_generator.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-007",
-      "req_name": "Engine-authored transcript shaping keeps the system prompt bit-stable",
-      "functions": [
-        {
-          "name": "defang_meta_action_envelope",
-          "file": "src/core/engine.cpp",
-          "version": "2.7.1"
-        },
-        {
-          "name": "process_tool_results",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-008",
-      "req_name": "Family-aware streaming reasoning filter with UTF-8 alignment",
-      "functions": [
-        {
-          "name": "generate_streaming",
-          "file": "src/core/response_generator.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-MCP-027",
-      "req_name": "Named workspaces bind a session to its own tool root and servers",
-      "functions": [
-        {
-          "name": "session_system_prompt",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.0"
         }
       ]
     }

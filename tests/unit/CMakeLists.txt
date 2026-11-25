@@ -546,6 +546,10 @@ if(ENTROPIC_STORAGE_SQLITE)
 
     # database_test.cpp uses sqlite3 API directly for stmt binding
     target_link_libraries(entropic-storage-tests PRIVATE SQLite::SQLite3)
+    # v2.14.7 (gh#224): the header-only storage serializer the engine writes
+    # with, round-tripped through the real backend.
+    target_include_directories(entropic-storage-tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/core)
 endif()
 
 # v1.8.9: C API stabilization tests

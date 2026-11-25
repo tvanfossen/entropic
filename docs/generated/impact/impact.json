@@ -2,13 +2,284 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-PROD-001",
-      "req_name": "Single `entropic` command with a closed, stable subcommand surface",
+      "req_id": "REQ-COMPACT-001",
+      "req_name": "Threshold compaction preserving task-bearing messages, snapshot first",
       "functions": [
         {
-          "name": "fetch_to",
-          "file": "src/cli/download.cpp",
+          "name": "save_snapshot",
+          "file": "src/core/compaction.cpp",
           "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-COMPACT-002",
+      "req_name": "Fill-gated tool-result pruning and persistent context anchors",
+      "functions": [
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-001",
+      "req_name": "Delegation admission guards reject before a child loop runs",
+      "functions": [
+        {
+          "name": "is_delegation_cycle",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.6-rc16"
+        },
+        {
+          "name": "is_delegation_repeat_blocked",
+          "file": "src/core/engine.cpp",
+          "version": "2.3.0"
+        },
+        {
+          "name": "delegation_pair_block_reason",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "push_delegation_repeat_blocked",
+          "file": "src/core/engine.cpp",
+          "version": "2.3.0"
+        },
+        {
+          "name": "push_delegation_isolation_unsafe",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "reject_delegation_if_guarded",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "reject_repeated_delegation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-002",
+      "req_name": "Delegation lifecycle from preconditions to result fold-back",
+      "functions": [
+        {
+          "name": "save_child_conversation",
+          "file": "src/core/delegation.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "run_child",
+          "file": "src/core/delegation.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "build_child_result",
+          "file": "src/core/delegation.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "persist_run_conversation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "push_delegation_result",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "execute_pending_delegation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-003",
+      "req_name": "Relay-single-delegate promotion with coverage-gap suppression",
+      "functions": [
+        {
+          "name": "build_child_result",
+          "file": "src/core/delegation.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "set_relay_single_delegate",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.11"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-005",
+      "req_name": "Opt-in delegation sandbox isolation, wired end to end",
+      "functions": [
+        {
+          "name": "push_delegation_isolation_unsafe",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-001",
+      "req_name": "Tier resolution contract and per-tier loop overrides",
+      "functions": [
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "set_tier_info",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "has_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "set_handoff_rules",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "tri_resolve_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-002",
+      "req_name": "Identity lifecycle separates immutable static from dynamic identities",
+      "functions": [
+        {
+          "name": "remove_tier_info",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-003",
+      "req_name": "Handoff rules and auto-chain continuation",
+      "functions": [
+        {
+          "name": "set_handoff_rules",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.2"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-026",
+      "req_name": "A prompt that cannot fit the tier context is refused, never decoded",
+      "functions": [
+        {
+          "name": "handle_terminal_finish_reasons",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-001",
+      "req_name": "Agent state machine with observable, dual-channel transitions",
+      "functions": [
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-002",
+      "req_name": "Bounded loop termination with synthetic completion that carries the run's last real output",
+      "functions": [
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-003",
+      "req_name": "Fixed per-iteration pipeline with pre-generate cancellation",
+      "functions": [
+        {
+          "name": "parse_tool_calls",
+          "file": "src/core/engine.cpp",
+          "version": "2.9.8"
+        },
+        {
+          "name": "process_tool_results",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "execute_pending_delegation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-004",
+      "req_name": "Empty-turn allowance and tool-call correction nudge",
+      "functions": [
+        {
+          "name": "evaluate_no_tool_decision",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.6"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-006",
+      "req_name": "Interrupt and pause semantics across nested loops",
+      "functions": [
+        {
+          "name": "handle_terminal_finish_reasons",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-007",
+      "req_name": "Engine-authored transcript shaping keeps the system prompt bit-stable",
+      "functions": [
+        {
+          "name": "defang_meta_action_envelope",
+          "file": "src/core/engine.cpp",
+          "version": "2.7.1"
+        },
+        {
+          "name": "process_tool_results",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-027",
+      "req_name": "Named workspaces bind a session to its own tool root and servers",
+      "functions": [
+        {
+          "name": "session_system_prompt",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.0"
         }
       ]
     }

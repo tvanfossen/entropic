@@ -18,6 +18,7 @@
 #include <entropic/mcp/utf8_sanitize.h>
 #include <entropic/types/logging.h>
 
+#include "message_json.h"
 #include "turn_failure.h"
 
 #include <nlohmann/json.hpp>
@@ -884,6 +885,38 @@ std::string DelegationManager::create_storage_record(
 }
 
 /**
+ * @brief Persist a finished child's messages to its conversation (gh#224).
+ *
+ * v2.14.7: StorageInterface::save_conversation had no caller, so a
+ * delegation's child conversation stayed empty and resume_delegation
+ * loaded no history. Saved once, after the child loop, before the result
+ * takes the messages.
+ *
+ * @param child_ctx Finished child context.
+ * @req REQ-DELEG-002
+ * @version 2.14.7
+ */
+void DelegationManager::save_child_conversation(
+    const LoopContext& child_ctx) const {
+    if (!storage_ || !storage_->save_conversation
+        || child_ctx.conversation_id.empty()) {
+        return;
+    }
+    const bool ok = storage_->save_conversation(
+        child_ctx.conversation_id.c_str(),
+        messages_to_storage_json(child_ctx.messages).c_str(),
+        storage_->user_data);
+    if (ok) {
+        logger->info("Saved child conversation {} ({} messages)",
+                     child_ctx.conversation_id, child_ctx.messages.size());
+    } else {
+        logger->error("Saving child conversation {} failed; "
+                      "resume_delegation will not see its history",
+                      child_ctx.conversation_id);
+    }
+}
+
+/**
  * @brief Complete delegation storage record.
  * @param delegation_id Delegation ID.
  * @param result Delegation result.
@@ -914,7 +947,7 @@ void DelegationManager::complete_storage_record(
  *        operator's limit and keeps the stricter of the two.
  * @return DelegationResult.
  * @req REQ-DELEG-002
- * @version 2.13.0
+ * @version 2.14.7
  */
 DelegationResult DelegationManager::run_child(
     LoopContext& child_ctx,
@@ -959,6 +992,7 @@ DelegationResult DelegationManager::run_child(
     if (run_child_fn_ != nullptr) {
         run_child_fn_(child_ctx, run_child_data_);
     }
+    save_child_conversation(child_ctx);  // gh#224
 
     // Restore parent todo list
     if (todo_callbacks_.restore != nullptr && !saved_todo.empty()) {

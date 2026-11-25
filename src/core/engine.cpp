@@ -12,6 +12,7 @@
 #include <entropic/mcp/utf8_sanitize.h>
 #include <entropic/types/logging.h>
 
+#include "message_json.h"
 #include "turn_failure.h"
 #include <entropic/types/run_scope.h>
 #include <entropic/types/tool_result.h>
@@ -468,7 +469,7 @@ void AgentEngine::clear_pause_for_fresh_turn() {
  * @req REQ-LOOP-002
  * @req REQ-COMPACT-002
  * @req REQ-IDEN-001
- * @version 2.13.0
+ * @version 2.14.7
  */
 std::vector<Message> AgentEngine::run(std::vector<Message> messages,
                                       const std::string& tier_override) {
@@ -508,10 +509,37 @@ std::vector<Message> AgentEngine::run(std::vector<Message> messages,
     loop(ctx);
 
     ctx.metrics.end_time = now_seconds();
+    persist_run_conversation(ctx);  // gh#224
     accumulate_run_metrics(ctx);
     logger->info("Loop complete: {} iterations, {}ms",
                  ctx.metrics.iterations, ctx.metrics.duration_ms());
     return ctx.messages;
+}
+
+/**
+ * @brief Save a finished run's messages to its root conversation (gh#224).
+ *
+ * v2.14.7: init_session_conversation created the row, and nothing ever
+ * filled it. Each run owns its own row, so the run's full transcript is
+ * saved once, when the loop ends.
+ *
+ * @param ctx Finished loop context.
+ * @req REQ-DELEG-002
+ * @version 2.14.7
+ */
+void AgentEngine::persist_run_conversation(const LoopContext& ctx) {
+    if (storage_.save_conversation == nullptr || ctx.conversation_id.empty()) {
+        return;
+    }
+    if (storage_.save_conversation(ctx.conversation_id.c_str(),
+                                   messages_to_storage_json(ctx.messages)
+                                       .c_str(),
+                                   storage_.user_data)) {
+        logger->info("Saved conversation {} ({} messages)",
+                     ctx.conversation_id, ctx.messages.size());
+    } else {
+        logger->error("Saving conversation {} failed", ctx.conversation_id);
+    }
 }
 
 /**

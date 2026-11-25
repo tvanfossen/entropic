@@ -111,6 +111,36 @@ TEST_CASE("Root conversation created at run() init when storage wired (gh#48)",
     (void) captured_title;
 }
 
+// gh#224 (v2.14.7): the root conversation row was created and never filled.
+SCENARIO("v2.14.7: a run saves its transcript to its root conversation",
+         "[engine][storage][2.14.7][REQ-DELEG-002]") {
+    MockInference mock;
+    mock.response = "The span is 412 m.";
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    struct Saved { std::string id, json; } saved;
+    StorageInterface si{};
+    si.create_conversation = [](const char*, std::string& out_id,
+                                void*) -> bool {
+        out_id = "root-1";
+        return true;
+    };
+    si.save_conversation = [](const char* cid, const char* mj,
+                              void* ud) -> bool {
+        auto* s = static_cast<Saved*>(ud);
+        s->id = cid;
+        s->json = mj;
+        return true;
+    };
+    si.user_data = &saved;
+    engine.set_storage(si);
+    engine.run(make_messages());
+    CHECK(saved.id == "root-1");
+    CHECK(saved.json.find("The span is 412 m.") != std::string::npos);
+}
+
 TEST_CASE("Max iterations stops loop", "[engine]") {
     MockInference mock;
     mock.is_complete = false; // Never complete

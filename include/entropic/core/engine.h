@@ -1418,6 +1418,14 @@ private:
     void init_session_conversation(LoopContext& ctx);
 
     /**
+     * @brief Save a finished run's messages to its root conversation
+     *        (gh#224, v2.14.7).
+     * @param ctx Finished loop context.
+     * @version 2.14.7
+     */
+    void persist_run_conversation(const LoopContext& ctx);
+
+    /**
      * @brief Fold a finished run's metrics into the per-tier totals.
      *
      * Extracted from run() to keep it knots-clean. Snapshots

@@ -2567,6 +2567,75 @@
 
     '
   version: 2.10.4
+- id: REQ-IDEN-004
+  name: An identity's active phase sets the sampler fields it declares
+  module: Identity and Tiers
+  description: 'An identity may declare named phases, each optionally setting
+
+    temperature, max_output_tokens, enable_thinking and repeat_penalty. The
+
+    loop starts each run in phase "default". entropic.phase_change switches the
+
+    active phase for the rest of the run when the phase is "default" or one the
+
+    locked tier declares; any other
+
+    name is refused, the active phase is unchanged, and the model is told which
+
+    phases exist. Every generation sends the active phase''s set fields as
+
+    per-call values, so they take precedence over the tier''s own settings
+
+    (REQ-INFER-021), and logs "[phase] tier ''T'' phase ''P'' applied: ...".
+
+    A field the phase leaves unset falls through to the tier. Delegation
+
+    starts each child in "default". A phase''s bash_commands is not enforced
+
+    (gh#257).
+
+    '
+  acceptance_criteria: 'Given a tier declaring default (temperature 0.4) and execute
+
+    (temperature 0.7, max_output_tokens 2048, no thinking), When the model
+
+    calls phase_change execute, Then the first generation carried temperature
+
+    0.4 and no max_tokens, and the next carries temperature 0.7, max_tokens
+
+    2048 and enable_thinking false.
+
+    Given phase_change to an undeclared phase, Then the default phase stays
+
+    active and the next prompt names the declared phases.
+
+    Given the bundled identity_qa.md, When the facade configures it, Then
+
+    the engine resolves its execute phase.
+
+    Given a real model that switches phase in one run, Then that run''s later
+
+    generations reach the backend with the phase''s max_tokens, and the next
+
+    run starts in default.
+
+    '
+  verified_by: 'SCENARIO "v2.14.8: phase_change applies the phase to the next
+
+    generation", "v2.14.8: an undeclared phase is refused and named to the
+
+    model" — tests/unit/mcp/phase_apply_test.cpp; SCENARIO "v2.14.8: a bundled
+
+    identity''s phases reach the engine" —
+
+    tests/unit/api/facade_integration_test.cpp; SCENARIO "v2.14.8: a phase
+
+    switched mid-run reaches the backend for the rest of the run" —
+
+    tests/model/test_v2148_phase_apply.cpp
+
+    '
+  version: 2.14.8
 - id: REQ-INFER-001
   name: Backend lifecycle is a three-state machine with gated generation
   module: Inference Backends
@@ -4270,9 +4339,13 @@
 
     to the outgoing GenerationParams ONLY when the tier set it AND the
 
-    incoming param is still at the GenerationParams struct default — so an
+    caller did not decide it: the caller named the key in the params JSON
 
-    explicit per-call value always survives. The rule lives in a free function
+    (GenerationParams::caller_set), or the field is off its struct default.
+
+    So an explicit per-call value always survives, including one equal to the
+
+    struct default (v2.14.8, gh#255). The rule lives in a free function
 
     so the precedence is unit-testable without a model, and the member wrapper
 
@@ -4297,7 +4370,9 @@
 
     the tier value is applied; given a call that sets it explicitly, Then the
 
-    call value survives; given a tier that does not set it, Then nothing
+    call value survives, even when it equals the struct default and the key
+
+    is in caller_set; given a tier that does not set it, Then nothing
 
     changes. Given the member path, Then all tier knobs map to their params
 
@@ -4312,7 +4387,9 @@
 
     same precedence", "gh#86: enable_thinking + repeat_penalty thread through
 
-    to params", "Orchestrator member apply_tier_sampler_defaults maps all 8 …"
+    to params", "Orchestrator member apply_tier_sampler_defaults maps all 8 …",
+
+    "v2.14.8: a per-call value equal to the struct default beats the tier"
 
     — tests/unit/inference/orchestrator_test.cpp;
 
@@ -4327,7 +4404,7 @@
     — tests/unit/inference/throughput_tracker_test.cpp
 
     '
-  version: 2.10.4
+  version: 2.14.8
 - id: REQ-INFER-023
   name: LoRA adapters hot-swap under a single-HOT-per-context constraint
   module: Inference Backends

@@ -31,10 +31,14 @@ static const std::regex s_name_regex("^[a-z][a-z0-9_-]{0,63}$");
 
 /**
  * @brief Validate all phases in an identity config.
+ *
+ * v2.14.8 (gh#255): max_output_tokens is optional; only a set value is
+ * checked.
+ *
  * @param phases Phase map to validate.
  * @return Empty string on success, error message on failure.
  * @req REQ-IDEN-002
- * @version 1.9.9
+ * @version 2.14.8
  */
 static std::string validate_phases(
     const std::unordered_map<std::string,
@@ -43,7 +47,7 @@ static std::string validate_phases(
         if (phase_name.empty()) {
             return "Phase name cannot be empty";
         }
-        if (phase.max_output_tokens <= 0) {
+        if (phase.max_output_tokens.value_or(1) <= 0) {
             return "Phase '" + phase_name
                    + "' max_output_tokens must be > 0";
         }

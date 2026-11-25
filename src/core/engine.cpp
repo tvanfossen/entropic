@@ -134,7 +134,7 @@ static double now_seconds() {
  * @param loop_config Loop configuration.
  * @param compaction_config Compaction configuration.
  * @utility
- * @version 2.12.0
+ * @version 2.14.8
  */
 AgentEngine::AgentEngine(
     const InferenceInterface& inference,
@@ -159,6 +159,12 @@ AgentEngine::AgentEngine(
     // never erased.
     conversations_[""];
     register_directive_handlers();
+    // gh#255 (v2.14.8): every generation applies the locked tier's active
+    // phase, read from tier info.
+    response_generator_.set_phase_resolver(
+        [this](const std::string& tier, const std::string& phase) {
+            return resolve_phase(tier, phase);
+        });
 }
 
 /**
@@ -1912,14 +1918,53 @@ void AgentEngine::dir_anchor(
 
 /**
  * @brief Handle phase_change directive.
- * @utility
- * @version 1.8.4
+ *
+ * v2.14.8 (gh#255): the phase must be "default" or one the locked tier
+ * declares; ResponseGenerator applies it to every later generation. An
+ * undeclared phase is refused rather than set, because a set but unknown
+ * phase would silently change nothing.
+ *
+ * @req REQ-IDEN-004
+ * @version 2.14.8
  */
 void AgentEngine::dir_phase(
-    LoopContext& ctx, const Directive& d, DirectiveResult&) {
+    LoopContext& ctx, const Directive& d, DirectiveResult& result) {
     const auto& pc = static_cast<const PhaseChangeDirective&>(d);
+    bool known = pc.phase == "default"
+              || resolve_phase(ctx.locked_tier, pc.phase).has_value();
+    if (!known) {
+        refuse_phase_change(ctx, pc.phase, result);
+        return;
+    }
+    logger->info("[DIRECTIVE] phase_change: tier '{}' {} -> {}",
+                 ctx.locked_tier, ctx.active_phase, pc.phase);
     ctx.active_phase = pc.phase;
-    logger->info("[DIRECTIVE] phase_change: {}", pc.phase);
+}
+
+/**
+ * @brief Refuse a phase the locked tier does not declare (gh#255).
+ * @param ctx Loop context.
+ * @param phase Requested phase.
+ * @param result Directive result (receives the message).
+ * @req REQ-IDEN-004
+ * @version 2.14.8
+ */
+void AgentEngine::refuse_phase_change(const LoopContext& ctx,
+                                      const std::string& phase,
+                                      DirectiveResult& result) const {
+    auto names = declared_phases(ctx.locked_tier);
+    std::string list;
+    for (const auto& n : names) { list += (list.empty() ? "" : ", ") + n; }
+    if (list.empty()) { list = "default (none declared)"; }
+    logger->error("[DIRECTIVE] phase_change refused: tier '{}' does not "
+                  "declare phase '{}' (declared: {}); '{}' stays active",
+                  ctx.locked_tier, phase, list, ctx.active_phase);
+    Message m;
+    m.role = "user";
+    m.content = "[PHASE] phase '" + phase + "' is not declared for tier '"
+              + ctx.locked_tier + "'. Declared phases: " + list
+              + ". The active phase is still '" + ctx.active_phase + "'.";
+    result.injected_messages.push_back(std::move(m));
 }
 
 /**
@@ -4952,6 +4997,45 @@ std::string AgentEngine::tier_system_prompt(
     std::shared_lock lock(tier_info_mutex_);
     auto it = tier_info_.find(name);
     return it == tier_info_.end() ? std::string{} : it->second.system_prompt;
+}
+
+/**
+ * @brief A tier's settings for one phase (gh#255).
+ * @param tier Tier name.
+ * @param phase Phase name.
+ * @return The phase, or nullopt when the tier does not declare it.
+ * @req REQ-IDEN-004
+ * @version 2.14.8
+ */
+std::optional<PhaseConfig> AgentEngine::resolve_phase(
+    const std::string& tier, const std::string& phase) const {
+    std::shared_lock lock(tier_info_mutex_);
+    std::optional<PhaseConfig> out;
+    auto it = tier_info_.find(tier);
+    if (it != tier_info_.end()) {
+        auto p = it->second.phases.find(phase);
+        if (p != it->second.phases.end()) { out = p->second; }
+    }
+    return out;
+}
+
+/**
+ * @brief The phases a tier declares, sorted (gh#255).
+ * @param tier Tier name.
+ * @return Phase names; empty for an unknown tier or one with none.
+ * @req REQ-IDEN-004
+ * @version 2.14.8
+ */
+std::vector<std::string> AgentEngine::declared_phases(
+    const std::string& tier) const {
+    std::shared_lock lock(tier_info_mutex_);
+    std::vector<std::string> names;
+    auto it = tier_info_.find(tier);
+    if (it != tier_info_.end()) {
+        for (const auto& kv : it->second.phases) { names.push_back(kv.first); }
+    }
+    std::sort(names.begin(), names.end());
+    return names;
 }
 
 /**

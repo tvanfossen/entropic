@@ -750,6 +750,23 @@ TEST_CASE("Orchestrator empty-tiers + handoff + observer + accessor coverage",
 
 // ── gh#82 (v2.4.4): per-tier sampler override precedence ────
 
+SCENARIO("v2.14.8: a per-call value equal to the struct default beats the tier",
+         "[inference][phases][2.14.8][REQ-INFER-021]") {
+    using entropic::apply_tier_sampler_overrides;
+    using entropic::GenerationParams;
+    using entropic::TierSamplerOverrides;
+    TierSamplerOverrides ov;
+    ov.temperature = 0.2f;
+    ov.enable_thinking = true;
+    GenerationParams p;  // temperature 0.7 is also the struct default
+    p.enable_thinking = false;
+    p.caller_set = {"temperature", "enable_thinking"};
+    apply_tier_sampler_overrides(p, ov);
+    CHECK(p.temperature == Catch::Approx(0.7f));
+    CHECK(p.enable_thinking == false);
+}
+
+
 SCENARIO("gh#82: apply_tier_sampler_overrides honors tier baseline + per-call override",
          "[v2.4.4][inference][gh82]") {
     using entropic::apply_tier_sampler_overrides;

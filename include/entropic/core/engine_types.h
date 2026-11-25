@@ -13,6 +13,7 @@
 #pragma once
 
 #include <entropic/core/directives.h>
+#include <entropic/types/config.h>
 #include <entropic/types/enums.h>
 #include <entropic/types/message.h>
 #include <entropic/types/tool_call.h>
@@ -249,7 +250,7 @@ struct PendingPipeline {
  * feeds `AgentEngine::tri_get_tier_param`, `get_tier_allowed_tools` and
  * gh#160's `isolation_unsafe_tools` readOnlyHint refusal.
  *
- * @version 2.13.0
+ * @version 2.14.8
  */
 struct ChildContextInfo {
     std::string system_prompt;              ///< Built for target tier
@@ -260,6 +261,9 @@ struct ChildContextInfo {
     int max_iterations_override = -1;              ///< Per-tier max_iterations (-1 = global, P3-18)
     int max_tool_calls_per_turn_override = -1;     ///< Per-tier tool cap (-1 = global, P3-18)
     int max_consecutive_empty_turns_override = -1; ///< Per-tier empty-turn allowance (-1 = global default, gh#123)
+    /// @brief The identity's named phases (v2.14.8, gh#255). Empty when it
+    ///        declares none; phase_change then accepts only "default".
+    std::unordered_map<std::string, PhaseConfig> phases;
 };
 
 /**

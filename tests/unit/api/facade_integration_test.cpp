@@ -17,6 +17,8 @@
 #include <entropic/entropic.h>
 #include "engine_handle.h"  // white-box access to h->engine, h->tier_allowed_tools
 
+#include <nlohmann/json.hpp>
+
 #include <cstdlib>
 #include <cstring>
 #include <cstdint>
@@ -320,6 +322,32 @@ SCENARIO("Dynamic identity create and destroy", "[api][facade][identity]") {
             }
         }
     }
+}
+
+// gh#255 (v2.14.8): populate_tier_info dropped the identity's `phases:`,
+// so phase_change had nothing to apply.
+SCENARIO("v2.14.8: a bundled identity's phases reach the engine",
+         "[api][facade][identity][phases][2.14.8][REQ-IDEN-004]") {
+    // configure checks only that the model file exists; nothing loads it.
+    auto gguf = std::filesystem::temp_directory_path() / "entropic_v2148_qa.gguf";
+    { std::ofstream touch(gguf); }
+    nlohmann::json cfg = {
+        {"log_level", "WARN"},
+        {"models", {{"default", "qa"}, {"defer_load", true},
+                    {"qa", {{"path", gguf.string()}, {"gpu_layers", 0}}}}},
+        {"routing", {{"fallback_tier", "qa"}}}};
+    entropic_handle_t h = nullptr;
+    REQUIRE(entropic_create(&h) == ENTROPIC_OK);
+    REQUIRE(entropic_configure(h, cfg.dump().c_str()) == ENTROPIC_OK);
+    REQUIRE(h->engine->has_tier("qa"));
+    auto exec = h->engine->resolve_phase("qa", "execute");
+    REQUIRE(exec.has_value());
+    CHECK(exec->max_output_tokens == 2048);
+    CHECK(exec->enable_thinking == false);
+    CHECK(h->engine->declared_phases("qa")
+          == std::vector<std::string>{"default", "execute"});
+    entropic_destroy(h);
+    std::filesystem::remove(gguf);
 }
 
 // gh#225 (v2.14.7): run_as gates on AgentEngine::has_tier, which only knew

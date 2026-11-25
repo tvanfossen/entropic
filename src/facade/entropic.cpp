@@ -589,7 +589,7 @@ static void warn_grammar_completion(const std::string& name,
  * @param data_dir Resolved data directory for identity files.
  * @param shared_prefix Prefix assembled from constitution + app context.
  * @utility
- * @version 2.14.5
+ * @version 2.14.8
  */
 static void populate_tier_info(entropic_handle_t h,
                                const std::filesystem::path& data_dir,
@@ -615,6 +615,8 @@ static void populate_tier_info(entropic_handle_t h,
             parsed.frontmatter.max_consecutive_empty_turns;
         info.allowed_tools = resolve_allowed_tools(h, name)  // gh#121
             .value_or(std::vector<std::string>{});
+        // gh#255 (v2.14.8): the identity's phases, applied per generation.
+        if (parsed.frontmatter.phases) { info.phases = *parsed.frontmatter.phases; }
         h->engine->set_tier_info(name, info);
     }
 }

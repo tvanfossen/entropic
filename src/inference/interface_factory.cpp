@@ -127,11 +127,32 @@ static void parse_logit_bias_into(
 }
 
 /**
+ * @brief Record which tier-overridable keys the caller set (gh#255).
+ *
+ * The tier's sampler settings skip these, so a per-call value equal to the
+ * struct default (a phase's temperature 0.7) still wins.
+ *
+ * @param j Parsed params object.
+ * @param[out] p Params whose caller_set is filled.
+ * @req REQ-INFER-021
+ * @version 2.14.8
+ */
+static void mark_caller_set(const nlohmann::json& j, GenerationParams& p) {
+    static const char* const kKeys[] = {
+        "temperature", "max_tokens", "top_p", "top_k", "min_p",
+        "presence_penalty", "frequency_penalty", "repeat_penalty",
+        "enable_thinking", "tool_call_mode"};
+    for (const char* key : kKeys) {
+        if (j.contains(key)) { p.caller_set.emplace_back(key); }
+    }
+}
+
+/**
  * @brief Parse generation params from JSON string.
  * @param json_str JSON params (may be null).
  * @return GenerationParams with parsed overrides.
  * @utility
- * @version 2.14.6
+ * @version 2.14.8
  */
 static GenerationParams parse_params(const char* json_str) {
     GenerationParams p;
@@ -154,6 +175,7 @@ static GenerationParams parse_params(const char* json_str) {
     assign_if_present(j, "seed",             p.seed);
     assign_if_present(j, "tools",            p.tools);   // gh#87 3b
     parse_logit_bias_into(j, p.logit_bias);
+    mark_caller_set(j, p);  // gh#255
     return p;
 }
 

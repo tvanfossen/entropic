@@ -33,6 +33,7 @@
 #include <llama.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 
@@ -2713,14 +2714,28 @@ ModelOrchestrator::refuse_unresolved_batch_grammars(
 
 namespace {
 /**
- * @brief Apply a tier override iff set AND the field is still at its
- *        GenerationParams default (preserving a per-call override).
+ * @brief Apply a tier override iff set AND the caller did not decide.
+ *
+ * v2.14.8 (gh#255): the caller decided when it named the key
+ * (`GenerationParams::caller_set`), or, for a caller that does not fill
+ * caller_set, when the field is off its struct default. Before, a per-call
+ * value equal to the default (a phase's temperature 0.7) lost to the tier.
+ *
+ * @param field Params field (mutated).
+ * @param ov Tier override.
+ * @param dflt The field's GenerationParams default.
+ * @param caller_set Keys the caller set.
+ * @param key This field's params key.
  * @req REQ-INFER-021
- * @version 2.5.3
+ * @version 2.14.8
  */
 template <typename T>
-inline void apply_if_default(T& field, const std::optional<T>& ov, T dflt) {
-    if (ov.has_value() && field == dflt) { field = *ov; }
+inline void apply_if_default(T& field, const std::optional<T>& ov, T dflt,
+                             const std::vector<std::string>& caller_set,
+                             const char* key) {
+    bool named = std::find(caller_set.begin(), caller_set.end(), key)
+                 != caller_set.end();
+    if (ov.has_value() && !named && field == dflt) { field = *ov; }
 }
 }  // namespace
 
@@ -2728,28 +2743,36 @@ inline void apply_if_default(T& field, const std::optional<T>& ov, T dflt) {
  * @brief Pure precedence helper — see header. (gh#82/gh#85)
  *
  * Each field takes the tier's value only when the tier set one AND the
- * caller left that field at its GenerationParams default — so a per-call
- * knob is never overwritten by tier config.
+ * caller did not decide it — so a per-call knob is never overwritten by
+ * tier config. v2.14.8 (gh#255): a key in params.caller_set counts as
+ * decided even at the struct default.
  *
  * @param params Generation parameters (mutated in place).
  * @param ov The tier's optional sampler overrides.
  * @req REQ-INFER-021
- * @version 2.8.2
+ * @version 2.14.8
  */
 void apply_tier_sampler_overrides(
     GenerationParams& params, const TierSamplerOverrides& ov)
 {
-    // GenerationParams struct defaults (see types/config.h).
-    apply_if_default(params.temperature,       ov.temperature,       0.7f);
-    apply_if_default(params.max_tokens,        ov.max_output_tokens, 4096);
-    apply_if_default(params.top_p,             ov.top_p,             0.9f);
-    apply_if_default(params.top_k,             ov.top_k,             40);
-    apply_if_default(params.min_p,             ov.min_p,             0.0f);
-    apply_if_default(params.presence_penalty,  ov.presence_penalty,  0.0f);
-    apply_if_default(params.frequency_penalty, ov.frequency_penalty, 0.0f);
-    apply_if_default(params.repeat_penalty,    ov.repeat_penalty,    1.1f);  // gh#86
-    apply_if_default(params.enable_thinking,   ov.enable_thinking,   true);  // gh#86
-    apply_if_default(params.tool_call_mode,    ov.tool_call_mode, std::string{});  // gh#103
+    // GenerationParams struct defaults (see types/config.h); the key is
+    // the params-JSON name the caller would have set (gh#255).
+    const auto& cs = params.caller_set;
+    apply_if_default(params.temperature, ov.temperature, 0.7f, cs, "temperature");
+    apply_if_default(params.max_tokens, ov.max_output_tokens, 4096, cs, "max_tokens");
+    apply_if_default(params.top_p, ov.top_p, 0.9f, cs, "top_p");
+    apply_if_default(params.top_k, ov.top_k, 40, cs, "top_k");
+    apply_if_default(params.min_p, ov.min_p, 0.0f, cs, "min_p");
+    apply_if_default(params.presence_penalty, ov.presence_penalty, 0.0f, cs,
+                     "presence_penalty");
+    apply_if_default(params.frequency_penalty, ov.frequency_penalty, 0.0f, cs,
+                     "frequency_penalty");
+    apply_if_default(params.repeat_penalty, ov.repeat_penalty, 1.1f, cs,
+                     "repeat_penalty");  // gh#86
+    apply_if_default(params.enable_thinking, ov.enable_thinking, true, cs,
+                     "enable_thinking");  // gh#86
+    apply_if_default(params.tool_call_mode, ov.tool_call_mode, std::string{},
+                     cs, "tool_call_mode");  // gh#103
 }
 
 /**

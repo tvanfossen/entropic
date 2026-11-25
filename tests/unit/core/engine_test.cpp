@@ -2015,6 +2015,14 @@ SCENARIO("directive handlers cover the remaining types",
     PruneMessagesDirective pm(0);
     REQUIRE_NOTHROW(proc(pctx, pm));
 
+    // v2.14.8 (gh#255, REQ-IDEN-004): only a declared phase is accepted.
+    PhaseChangeDirective undeclared("review");
+    REQUIRE(proc(ctx, undeclared).injected_messages.size() == 1);
+    REQUIRE(ctx.active_phase == "default");
+    ChildContextInfo info;
+    info.valid = true;
+    info.phases["review"] = PhaseConfig{};
+    engine.set_tier_info("researcher", info);
     PhaseChangeDirective pc("review");
     proc(ctx, pc);
     REQUIRE(ctx.active_phase == "review");

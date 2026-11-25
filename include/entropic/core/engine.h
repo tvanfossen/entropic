@@ -1220,6 +1220,26 @@ public:
     std::string tier_system_prompt(const std::string& name) const;
 
     /**
+     * @brief A tier's settings for one phase (v2.14.8, gh#255).
+     * @param tier Tier name.
+     * @param phase Phase name.
+     * @return The phase, or nullopt when the tier does not declare it.
+     * @req REQ-IDEN-004
+     * @version 2.14.8
+     */
+    std::optional<PhaseConfig> resolve_phase(const std::string& tier,
+                                             const std::string& phase) const;
+
+    /**
+     * @brief The phases a tier declares, sorted (v2.14.8, gh#255).
+     * @param tier Tier name.
+     * @return Phase names; empty for an unknown tier or one with none.
+     * @req REQ-IDEN-004
+     * @version 2.14.8
+     */
+    std::vector<std::string> declared_phases(const std::string& tier) const;
+
+    /**
      * @brief Mark a tier as relay-on-single-delegate.
      *
      * When this tier is the active (lead) tier and exactly one delegate
@@ -1687,6 +1707,21 @@ private:
     void dir_prune(LoopContext&, const Directive&, DirectiveResult&);        ///< @utility
     void dir_anchor(LoopContext&, const Directive&, DirectiveResult&);       ///< @utility
     void dir_phase(LoopContext&, const Directive&, DirectiveResult&);        ///< @utility
+
+    /**
+     * @brief Refuse a phase the locked tier does not declare (gh#255).
+     *
+     * The active phase is unchanged and the model is told which phases
+     * exist.
+     *
+     * @param ctx Loop context.
+     * @param phase Requested phase.
+     * @param result Directive result (receives the message).
+     * @req REQ-IDEN-004
+     * @version 2.14.8
+     */
+    void refuse_phase_change(const LoopContext& ctx, const std::string& phase,
+                             DirectiveResult& result) const;
     void dir_notify(LoopContext&, const Directive&, DirectiveResult&);       ///< @utility
 
     /**

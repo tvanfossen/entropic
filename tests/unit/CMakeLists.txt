@@ -431,6 +431,8 @@ add_executable(entropic-mcp-tests
     mcp/complete_rejection_loop_test.cpp
     # v2.14.7 (gh#253): every emitted directive reaches its handler.
     mcp/directive_wiring_test.cpp
+    # v2.14.8 (gh#255): the active phase reaches the generation.
+    mcp/phase_apply_test.cpp
     # Per-server behavioral tests
     mcp/servers/filesystem_test.cpp
     # gh#203 (v2.14.0): outputSchema contract tests.

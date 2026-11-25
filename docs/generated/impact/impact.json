@@ -2,13 +2,283 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-INFER-002",
-      "req_name": "Teardown releases every model, context and adapter handle",
+      "req_id": "REQ-ABI-002",
+      "req_name": "C++ exceptions never cross any .so boundary",
       "functions": [
         {
-          "name": "do_load_active",
-          "file": "src/inference/llama_cpp_backend.cpp",
+          "name": "entropic_create_identity",
+          "file": "src/facade/entropic.cpp",
           "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-API-005",
+      "req_name": "Uniform precondition guard on every exported entry point",
+      "functions": [
+        {
+          "name": "entropic_create_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_destroy_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-COMPACT-002",
+      "req_name": "Fill-gated tool-result pruning and persistent context anchors",
+      "functions": [
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-001",
+      "req_name": "Delegation admission guards reject before a child loop runs",
+      "functions": [
+        {
+          "name": "is_delegation_repeat_blocked",
+          "file": "src/core/engine.cpp",
+          "version": "2.3.0"
+        },
+        {
+          "name": "delegation_pair_block_reason",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "record_delegation_outcome",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "push_delegation_cycle_rejected",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.6-rc16"
+        },
+        {
+          "name": "push_delegation_repeat_blocked",
+          "file": "src/core/engine.cpp",
+          "version": "2.3.0"
+        },
+        {
+          "name": "push_delegation_pair_blocked",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "push_delegation_isolation_unsafe",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "reject_delegation_if_guarded",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "reject_repeated_delegation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-002",
+      "req_name": "Delegation lifecycle from preconditions to result fold-back",
+      "functions": [
+        {
+          "name": "persist_run_conversation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "push_delegation_result",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "execute_pending_delegation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-005",
+      "req_name": "Opt-in delegation sandbox isolation, wired end to end",
+      "functions": [
+        {
+          "name": "push_delegation_isolation_unsafe",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-HOOK-002",
+      "req_name": "Engine fires hooks at every lifecycle boundary, including a vetoable completion",
+      "functions": [
+        {
+          "name": "set_hooks",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "fire_vram_pressure",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-001",
+      "req_name": "Tier resolution contract and per-tier loop overrides",
+      "functions": [
+        {
+          "name": "build_params_json",
+          "file": "include/entropic/core/response_generator.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "set_tier_info",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "tier_system_prompt",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "tri_resolve_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "build_params_json",
+          "file": "src/core/response_generator.cpp",
+          "version": "2.14.8"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-002",
+      "req_name": "Identity lifecycle separates immutable static from dynamic identities",
+      "functions": [
+        {
+          "name": "remove_tier_info",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "validate_phases",
+          "file": "src/core/identity_manager.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "register_dynamic_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_create_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_destroy_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-004",
+      "req_name": "An identity's active phase sets the sampler fields it declares",
+      "functions": [
+        {
+          "name": "resolve_phase",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "declared_phases",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "refuse_phase_change",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "set_phase_resolver",
+          "file": "include/entropic/core/response_generator.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "dir_phase",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "refuse_phase_change",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "resolve_phase",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "declared_phases",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "append_phase_params",
+          "file": "src/core/response_generator.cpp",
+          "version": "2.14.8"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-010",
+      "req_name": "One template-first / adapter-second rule parses every raw emission",
+      "functions": [
+        {
+          "name": "iface_parse_tool_calls",
+          "file": "src/inference/interface_factory.cpp",
+          "version": "2.10.3"
         }
       ]
     },
@@ -17,34 +287,151 @@
       "req_name": "Model pool dedup and VRAM residency policy govern which tier is resident",
       "functions": [
         {
-          "name": "resolve_offload",
-          "file": "src/inference/cpu_only_offload.h",
+          "name": "refuse_residency",
+          "file": "src/inference/orchestrator.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "cpu_only_devices",
-          "file": "src/inference/cpu_only_offload.h",
-          "version": "2.14.7"
-        },
-        {
-          "name": "apply_cpu_side_params",
-          "file": "src/inference/llama_cpp_backend.cpp",
+          "name": "apply_tier_profile",
+          "file": "src/inference/orchestrator.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-INFER-027",
-      "req_name": "Expert-tensor offload places routed experts on the host while attention and KV stay resident (EXPERIMENTAL)",
+      "req_id": "REQ-INFER-021",
+      "req_name": "Per-tier sampler configuration applies only where the caller did not decide",
       "functions": [
         {
-          "name": "build_load_mparams",
-          "file": "src/inference/llama_cpp_backend.cpp",
+          "name": "mark_caller_set",
+          "file": "src/inference/interface_factory.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "apply_if_default",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "apply_tier_sampler_overrides",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.8"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-026",
+      "req_name": "A prompt that cannot fit the tier context is refused, never decoded",
+      "functions": [
+        {
+          "name": "handle_terminal_finish_reasons",
+          "file": "src/core/engine.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "do_load_active",
-          "file": "src/inference/llama_cpp_backend.cpp",
+          "name": "generate_batch",
+          "file": "src/core/response_generator.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-001",
+      "req_name": "Agent state machine with observable, dual-channel transitions",
+      "functions": [
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "set_state_observer",
+          "file": "src/core/engine.cpp",
+          "version": "2.1.10"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-002",
+      "req_name": "Bounded loop termination with synthetic completion that carries the run's last real output",
+      "functions": [
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-003",
+      "req_name": "Fixed per-iteration pipeline with pre-generate cancellation",
+      "functions": [
+        {
+          "name": "parse_tool_calls",
+          "file": "src/core/engine.cpp",
+          "version": "2.9.8"
+        },
+        {
+          "name": "execute_pending_delegation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "generate_batch",
+          "file": "src/core/response_generator.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-006",
+      "req_name": "Interrupt and pause semantics across nested loops",
+      "functions": [
+        {
+          "name": "dispatch_batch_generate",
+          "file": "include/entropic/core/response_generator.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "handle_terminal_finish_reasons",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "generate_streaming",
+          "file": "src/core/response_generator.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "dispatch_batch_generate",
+          "file": "src/core/response_generator.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-007",
+      "req_name": "Engine-authored transcript shaping keeps the system prompt bit-stable",
+      "functions": [
+        {
+          "name": "defang_meta_action_envelope",
+          "file": "src/core/engine.cpp",
+          "version": "2.7.1"
+        },
+        {
+          "name": "prepare_prompts",
+          "file": "src/core/response_generator.cpp",
+          "version": "2.14.8"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-008",
+      "req_name": "Family-aware streaming reasoning filter with UTF-8 alignment",
+      "functions": [
+        {
+          "name": "generate_streaming",
+          "file": "src/core/response_generator.cpp",
           "version": "2.14.7"
         }
       ]

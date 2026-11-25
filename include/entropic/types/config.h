@@ -545,6 +545,16 @@ struct GenerationParams {
     /// backend renders without a tool grammar).
     /// @version 2.7.0
     std::string tools;
+
+    /// @brief Params keys the caller set explicitly (v2.14.8, gh#255).
+    ///
+    /// Filled from the params JSON. The tier's sampler settings skip any
+    /// field named here, so a per-call value that happens to equal the
+    /// struct default (temperature 0.7, thinking on) still wins over the
+    /// tier. A field not named here keeps the old rule: the tier applies
+    /// while the field is at its default.
+    /// @version 2.14.8
+    std::vector<std::string> caller_set;
 };
 
 /**
@@ -1489,17 +1499,24 @@ struct ParsedConfig {
  * @brief Inference parameters for a single identity phase.
  *
  * Each identity has one or more named phases. The engine resolves
- * inference params from the active phase at generation time.
+ * inference params from the active phase at generation time: each field
+ * the phase sets is sent as a per-call value, so it overrides the tier's
+ * own setting; a field it leaves unset falls through to the tier.
  * Lives in types/ so core.so can use it without depending on prompts.so.
  *
- * @version 1.8.1
+ * v2.14.8 (gh#255): the sampler fields are optional. With plain defaults a
+ * phase that set only temperature would also have forced
+ * max_output_tokens 4096 and thinking off over the tier's values.
+ * `bash_commands` is parsed but not enforced (gh#257).
+ *
+ * @version 2.14.8
  */
 struct PhaseConfig {
-    float temperature = 0.7f;            ///< Sampling temperature
-    int max_output_tokens = 4096;        ///< Max tokens per generation
-    bool enable_thinking = false;        ///< Enable think-block output
-    float repeat_penalty = 1.1f;         ///< Repetition penalty
-    std::optional<std::vector<std::string>> bash_commands; ///< Phase-specific bash commands
+    std::optional<float> temperature;        ///< Sampling temperature
+    std::optional<int> max_output_tokens;    ///< Max tokens per generation
+    std::optional<bool> enable_thinking;     ///< Enable think-block output
+    std::optional<float> repeat_penalty;     ///< Repetition penalty
+    std::optional<std::vector<std::string>> bash_commands; ///< Phase-specific bash commands (gh#257)
 };
 
 } // namespace entropic

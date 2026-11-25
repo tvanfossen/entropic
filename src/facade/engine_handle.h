@@ -166,6 +166,9 @@ struct entropic_engine {
     // ── Phase 6: Tier metadata (v2.0.4) ───────────────────────
     /// @brief Per-tier allowed_tools from identity frontmatter.
     std::unordered_map<std::string, std::vector<std::string>> tier_allowed_tools;
+    /// @brief Constitution + app context prefix every tier prompt gets;
+    ///        kept so a dynamic identity is built the same way (gh#225).
+    std::string shared_prompt_prefix;
     /// @brief Per-tier validation_rules from identity frontmatter (v2.0.6).
     std::unordered_map<std::string, std::vector<std::string>> tier_validation_rules;
 

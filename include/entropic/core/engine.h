@@ -42,6 +42,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -1153,12 +1154,26 @@ public:
      * Called at configure time. The engine uses this data for
      * delegation instead of external TierResolutionInterface callbacks.
      *
+     * v2.14.7 (gh#225): also called at runtime when a dynamic identity is
+     * created or updated, so the map is guarded by tier_info_mutex_.
+     *
      * @param name Tier name.
      * @param info Pre-resolved context info (system prompt, tools, etc.).
-     * @version 2.0.2
+     * @version 2.14.7
      */
     void set_tier_info(const std::string& name,
                        const ChildContextInfo& info);
+
+    /**
+     * @brief Forget a tier's context info (gh#225, v2.14.7).
+     *
+     * Called when a dynamic identity is destroyed, so run_as on it is
+     * refused again with ENTROPIC_ERROR_IDENTITY_NOT_FOUND.
+     *
+     * @param name Tier name.
+     * @version 2.14.7
+     */
+    void remove_tier_info(const std::string& name);
 
     /**
      * @brief Whether a tier name is known (gh#99).
@@ -1193,11 +1208,14 @@ public:
      * Backs the batch entry point, which builds each request's messages with
      * its tier's system prompt so same-tier requests share a prompt prefix.
      *
+     * v2.14.7: returns a copy. The map can change at runtime (gh#225), so a
+     * reference into it could dangle.
+     *
      * @param name Tier name.
      * @return The tier's system prompt, or "" if the tier is unknown.
-     * @version 2.8.0
+     * @version 2.14.7
      */
-    const std::string& tier_system_prompt(const std::string& name) const;
+    std::string tier_system_prompt(const std::string& name) const;
 
     /**
      * @brief Mark a tier as relay-on-single-delegate.
@@ -2306,6 +2324,9 @@ private:
 
     // ── Pre-resolved tier data (v2.0.2) ─────────────────────
     std::unordered_map<std::string, ChildContextInfo> tier_info_;  ///< Tier → context info
+    /// @brief Guards tier_info_: written at configure and on dynamic
+    ///        identity create/update/destroy, read by every turn (v2.14.7).
+    mutable std::shared_mutex tier_info_mutex_;
     std::unordered_map<std::string, std::vector<std::string>> handoff_rules_; ///< Tier → targets
     /// @brief Tiers that relay single-delegate results verbatim (v2.0.11).
     std::unordered_set<std::string> relay_single_delegate_tiers_;

@@ -11,6 +11,7 @@
  */
 
 #include "engine_handle.h"
+#include "dynamic_identity.h"
 #include "final_text.h"  // gh#209/#212 (v2.14.5)
 
 #include <entropic/config/loader.h>
@@ -1960,13 +1961,17 @@ static void init_engine_and_interfaces(
  * Extracted from configure_common to keep it knots-clean.
  *
  * @param h Engine handle.
+ * v2.14.7 (gh#225): keeps the shared prefix on the handle so a dynamic
+ * identity's prompt is assembled the same way as a static tier's.
+ *
  * @param data_dir Resolved data directory.
  * @utility
- * @version 2.9.19
+ * @version 2.14.7
  */
 static void wire_prompts_and_persistence(
     entropic_handle_t h, const std::filesystem::path& data_dir) {
     auto shared_prefix = build_shared_prompt_prefix(h, data_dir);
+    h->shared_prompt_prefix = shared_prefix;
     cache_tier_allowed_tools(h, data_dir);       // gh#121: must fill h->tier_allowed_tools
     populate_tier_info(h, data_dir, shared_prefix);  // before populate reads it
     h->engine->set_handoff_rules(h->config.routing.handoff_rules);
@@ -4831,13 +4836,48 @@ entropic_error_t entropic_deserialize_mcp_keys(
 // ── Dynamic Identity Management APIs (v1.9.6 → v2.0.0) ──────
 
 /**
+ * @brief Register (or report) a dynamic identity after create/update.
+ *
+ * gh#225 (v2.14.7): run_as gates on AgentEngine::has_tier, which only knew
+ * the tiers registered at configure, so a created identity could never be
+ * run. On success the identity's context goes to the engine; on a refusal
+ * the reason goes to last_error and the log.
+ *
+ * @param h Engine handle.
+ * @param cfg The identity just created or updated.
+ * @param rc Result of the create/update.
+ * @param err Parse refusal ("" when the JSON was accepted).
+ * @req REQ-IDEN-002
+ * @version 2.14.7
+ */
+static void register_dynamic_identity(entropic_handle_t h,
+                                      const entropic::IdentityConfig& cfg,
+                                      entropic_error_t rc,
+                                      const std::string& err) {
+    if (!err.empty()) {
+        h->last_error = err;
+        s_log->error("identity '{}' refused: {}", cfg.name, err);
+    } else if (rc == ENTROPIC_OK && h->engine) {
+        h->engine->set_tier_info(cfg.name,
+            entropic::facade::child_info_for_identity(
+                cfg, h->shared_prompt_prefix));
+        s_log->info("identity '{}' registered with the engine; it runs on "
+                    "fallback tier '{}'", cfg.name,
+                    h->config.routing.fallback_tier);
+    }
+}
+
+/**
  * @brief Create a dynamic identity from JSON config.
+ *
+ * v2.14.7 (gh#225): parses every accepted field, refuses the sampling and
+ * model fields by name, and registers the identity with the engine.
  *
  * @return ENTROPIC_OK on success.
  * @req REQ-IDEN-002
  * @req REQ-API-005
  * @req REQ-ABI-002
- * @version 2.0.0
+ * @version 2.14.7
  */
 entropic_error_t entropic_create_identity(
     entropic_handle_t handle,
@@ -4850,27 +4890,28 @@ entropic_error_t entropic_create_identity(
     try {
         auto j = nlohmann::json::parse(config_json);
         entropic::IdentityConfig cfg;
-        cfg.name = j.value("name", "");
-        cfg.system_prompt = j.value("system_prompt", "");
-        if (j.contains("focus") && j["focus"].is_array()) {
-            cfg.focus = j["focus"].get<std::vector<std::string>>();
-        }
-        cfg.origin = entropic::IdentityOrigin::DYNAMIC;
-        return handle->identity_manager->create(cfg);
+        auto err = entropic::facade::identity_config_from_json(
+            j, j.is_object() ? j.value("name", "") : "", cfg);
+        rc = err.empty() ? handle->identity_manager->create(cfg)
+                         : ENTROPIC_ERROR_INVALID_CONFIG;
+        register_dynamic_identity(handle, cfg, rc, err);
     } catch (const std::exception& e) {
         handle->last_error = e.what();
-        return ENTROPIC_ERROR_INVALID_CONFIG;
+        rc = ENTROPIC_ERROR_INVALID_CONFIG;
     }
+    return rc;
 }
 
 /**
  * @brief Update an existing dynamic identity.
  *
+ * v2.14.7 (gh#225): same parsing as create; re-registers with the engine.
+ *
  * @return ENTROPIC_OK on success.
  * @req REQ-IDEN-002
  * @req REQ-API-005
  * @req REQ-ABI-002
- * @version 2.0.0
+ * @version 2.14.7
  */
 entropic_error_t entropic_update_identity(
     entropic_handle_t handle,
@@ -4884,26 +4925,26 @@ entropic_error_t entropic_update_identity(
     try {
         auto j = nlohmann::json::parse(config_json);
         entropic::IdentityConfig cfg;
-        cfg.name = name;
-        cfg.system_prompt = j.value("system_prompt", "");
-        if (j.contains("focus") && j["focus"].is_array()) {
-            cfg.focus = j["focus"].get<std::vector<std::string>>();
-        }
-        cfg.origin = entropic::IdentityOrigin::DYNAMIC;
-        return handle->identity_manager->update(name, cfg);
+        auto err = entropic::facade::identity_config_from_json(j, name, cfg);
+        rc = err.empty() ? handle->identity_manager->update(name, cfg)
+                         : ENTROPIC_ERROR_INVALID_CONFIG;
+        register_dynamic_identity(handle, cfg, rc, err);
     } catch (const std::exception& e) {
         handle->last_error = e.what();
-        return ENTROPIC_ERROR_INVALID_CONFIG;
+        rc = ENTROPIC_ERROR_INVALID_CONFIG;
     }
+    return rc;
 }
 
 /**
  * @brief Destroy a dynamic identity.
  *
+ * v2.14.7 (gh#225): also unregisters it from the engine.
+ *
  * @return ENTROPIC_OK on success.
  * @req REQ-IDEN-002
  * @req REQ-API-005
- * @version 2.0.0
+ * @version 2.14.7
  */
 entropic_error_t entropic_destroy_identity(
     entropic_handle_t handle,
@@ -4913,7 +4954,11 @@ entropic_error_t entropic_destroy_identity(
     if (rc != ENTROPIC_OK || !name) {
         return rc != ENTROPIC_OK ? rc : ENTROPIC_ERROR_INVALID_ARGUMENT;
     }
-    return handle->identity_manager->destroy(name);
+    rc = handle->identity_manager->destroy(name);
+    if (rc == ENTROPIC_OK && handle->engine) {
+        handle->engine->remove_tier_info(name);  // gh#225
+    }
+    return rc;
 }
 
 /**

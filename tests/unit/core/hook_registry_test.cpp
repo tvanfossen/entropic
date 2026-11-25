@@ -260,6 +260,36 @@ SCENARIO("Pre-hook cancellation stops chain", "[hooks]") {
     }
 }
 
+// v2.14.7: ON_COMPLETE's contract (hooks.h) is that a rejecting hook's text
+// becomes the model's feedback. The registry freed it on cancel, so through
+// the registry the feedback never existed.
+SCENARIO("v2.14.7: a cancelling pre-hook's output is returned as its reason",
+         "[hooks][2.14.7][REQ-HOOK-001]") {
+    GIVEN("a pre-hook that rejects with a reason, after one that modifies") {
+        HookRegistry reg;
+        reg.register_hook(ENTROPIC_HOOK_ON_COMPLETE,
+            [](entropic_hook_point_t, const char*, char** out, void*) -> int {
+                *out = strdup("{\"rewritten\":true}");
+                return 0;
+            }, nullptr, 0);
+        reg.register_hook(ENTROPIC_HOOK_ON_COMPLETE,
+            [](entropic_hook_point_t, const char*, char** out, void*) -> int {
+                *out = strdup("cite the student record");
+                return 1;
+            }, nullptr, 1);
+        WHEN("fire_pre is called") {
+            char* out = nullptr;
+            int rc = reg.fire_pre(ENTROPIC_HOOK_ON_COMPLETE, "{}", &out);
+            THEN("it cancels and hands back the rejecting hook's reason") {
+                CHECK(rc != 0);
+                REQUIRE(out != nullptr);
+                CHECK(std::string(out) == "cite the student record");
+            }
+            free(out);
+        }
+    }
+}
+
 SCENARIO("Pre-hook modification chains through", "[hooks]") {
     GIVEN("two modifying hooks") {
         HookRegistry reg;

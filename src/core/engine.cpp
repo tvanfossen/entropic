@@ -2022,18 +2022,100 @@ void AgentEngine::defang_meta_action_envelope(Message& msg) const {
 }
 
 /**
+ * @brief Whether a tool result is an entropic.complete the hook rejected.
+ *
+ * dir_complete leaves the state short of COMPLETE when the ON_COMPLETE
+ * hook rejects, so a complete result seen after the calls ran while the
+ * loop is not complete is a rejection (v2.14.7).
+ *
+ * @param ctx Loop context, after the calls ran.
+ * @param msg Tool-result message.
+ * @return true for a rejected completion's result.
+ * @utility
+ * @version 2.14.7
+ */
+static bool is_rejected_completion(const LoopContext& ctx,
+                                   const Message& msg) {
+    auto tn = msg.metadata.find("tool_name");
+    return tn != msg.metadata.end() && tn->second == "entropic.complete"
+        && ctx.state != AgentState::COMPLETE;
+}
+
+/**
+ * @brief Whether a tool result counts as progress (gh#84, v2.5.1).
+ * @param msg Tool-result message.
+ * @return true for result_kind ok / ok_empty.
+ * @utility
+ * @version 2.14.7
+ */
+static bool is_progress_result(const Message& msg) {
+    auto it = msg.metadata.find("result_kind");
+    return it != msg.metadata.end()
+        && (it->second == "ok" || it->second == "ok_empty");
+}
+
+/**
+ * @brief Shape one tool result for the transcript (v2.14.7).
+ * @param engine Engine (for the fold and the envelope de-fang).
+ * @param ctx Loop context.
+ * @param msg Tool-result message (content may be rewritten).
+ * @return false when the result was folded into the assistant message and
+ *         must not be shown on its own.
+ * @utility
+ * @version 2.14.7
+ */
+static bool shape_tool_result(AgentEngine& engine, LoopContext& ctx,
+                              Message& msg) {
+    bool show = true;
+    if (is_rejected_completion(ctx, msg)) {
+        msg.content = "(engine: entropic.complete was rejected by the host's "
+                      "review; the turn is not finished. Revise using its "
+                      "feedback, then call entropic.complete again.)";
+    } else if (engine.fold_complete_into_assistant(ctx, msg)) {
+        show = false;  // gh#68: folded; no JSON user message
+    } else {
+        engine.defang_meta_action_envelope(msg);  // gh#88
+    }
+    return show;
+}
+
+/**
+ * @brief Insert @p items into @p messages at @p pos (clamped to the end).
+ * @param messages Transcript (mutated).
+ * @param pos Insertion index.
+ * @param items Messages to insert, in order.
+ * @utility
+ * @version 2.14.7
+ */
+static void insert_at(std::vector<Message>& messages, size_t pos,
+                      std::vector<Message> items) {
+    auto at = messages.begin()
+        + static_cast<std::ptrdiff_t>(std::min(pos, messages.size()));
+    messages.insert(at, std::make_move_iterator(items.begin()),
+                    std::make_move_iterator(items.end()));
+}
+
+/**
  * @brief Process tool call results and directives.
+ *
+ * v2.14.7: a rejected completion's result says so, where it was relabelled
+ * "(engine: complete directive accepted)". The results are also inserted
+ * where the calls left the transcript, ahead of anything a directive added
+ * while they ran (the ON_COMPLETE feedback), so each result stays next to
+ * its call and the feedback follows the rejection it explains.
+ *
  * @param ctx Loop context.
  * @param tool_calls Parsed tool calls.
  * @return True if any tool genuinely executed (gh#84, v2.5.1).
  * @req REQ-LOOP-003
  * @req REQ-LOOP-007
- * @version 2.7.1
+ * @version 2.14.7
  */
 bool AgentEngine::process_tool_results(
     LoopContext& ctx,
     const std::vector<ToolCall>& tool_calls) {
     set_state(ctx, AgentState::WAITING_TOOL);
+    const size_t before = ctx.messages.size();
 
     auto results = tool_exec_.process_tool_calls(
         ctx, tool_calls, tool_exec_.user_data);
@@ -2047,18 +2129,14 @@ bool AgentEngine::process_tool_results(
     // -spam spiral (rejected_duplicate, rejected_schema, anti-spiral)
     // can no longer keep its budget perpetually fresh.
     bool made_progress = false;
+    std::vector<Message> shown;
     for (auto& msg : results) {
-        auto it = msg.metadata.find("result_kind");
-        if (it != msg.metadata.end()
-            && (it->second == "ok" || it->second == "ok_empty")) {
-            made_progress = true;
+        made_progress = made_progress || is_progress_result(msg);
+        if (shape_tool_result(*this, ctx, msg)) {
+            shown.push_back(std::move(msg));
         }
-        if (fold_complete_into_assistant(ctx, msg)) {
-            continue;  // gh#68: folded; skip pushing JSON user message
-        }
-        defang_meta_action_envelope(msg);  // gh#88: strip call-shaped envelope
-        ctx.messages.push_back(std::move(msg));
     }
+    insert_at(ctx.messages, before, std::move(shown));
 
     ctx.has_pending_tool_results = true;
     // Don't overwrite terminal states set by directive handlers
@@ -4129,16 +4207,17 @@ std::string AgentEngine::session_system_prompt(const std::string& session) const
  * mid-session when a later run_turn_as names a different tier (the
  * grammar/samplers still switch; only the prompt persists). See run_turn_as.
  * @param tier Tier whose system prompt to seed.
+ * v2.14.7: reads the tier prompt through tier_system_prompt, which locks.
  * @req REQ-IDEN-001
- * @version 2.14.0
+ * @version 2.14.7
  */
 void AgentEngine::seed_system_prompt_for_tier(const std::string& tier) {
     auto& convo = active_conversation();
     if (!convo.messages.empty()) { return; }
     auto sp = workspace_prompt_for(active_session_key(), tier);
-    auto it = tier_info_.find(tier);
-    if (!sp && it != tier_info_.end() && !it->second.system_prompt.empty()) {
-        sp = it->second.system_prompt;
+    if (!sp) {
+        auto tp = tier_system_prompt(tier);  // locks tier_info_mutex_
+        if (!tp.empty()) { sp = std::move(tp); }
     }
     if (!sp) { sp = system_prompt_copy(); }
     if (sp->empty()) { return; }
@@ -4727,13 +4806,25 @@ ToolExecutorHooks AgentEngine::build_directive_hooks() {
  * @param name Tier name.
  * @param info Context info.
  * @req REQ-IDEN-001
- * @version 2.0.2
+ * @version 2.14.7
  */
 void AgentEngine::set_tier_info(
     const std::string& name,
     const ChildContextInfo& info)
 {
+    std::unique_lock lock(tier_info_mutex_);
     tier_info_[name] = info;
+}
+
+/**
+ * @brief Forget a tier's context info (gh#225).
+ * @param name Tier name.
+ * @req REQ-IDEN-002
+ * @version 2.14.7
+ */
+void AgentEngine::remove_tier_info(const std::string& name) {
+    std::unique_lock lock(tier_info_mutex_);
+    tier_info_.erase(name);
 }
 
 /**
@@ -4741,9 +4832,10 @@ void AgentEngine::set_tier_info(
  * @param name Tier name.
  * @return true if the tier has resolved context info.
  * @req REQ-IDEN-001
- * @version 2.8.0
+ * @version 2.14.7
  */
 bool AgentEngine::has_tier(const std::string& name) const {
+    std::shared_lock lock(tier_info_mutex_);
     return tier_info_.count(name) > 0;
 }
 
@@ -4753,10 +4845,11 @@ bool AgentEngine::has_tier(const std::string& name) const {
  * @return Allowed tools, empty when tier unknown or no filter registered.
  * @req REQ-IDEN-001
  * @req REQ-LOOP-004
- * @version 2.9.19
+ * @version 2.14.7
  */
 std::vector<std::string> AgentEngine::get_tier_allowed_tools(
     const std::string& name) const {
+    std::shared_lock lock(tier_info_mutex_);
     auto it = tier_info_.find(name);
     if (it == tier_info_.end()) { return {}; }
     return it->second.allowed_tools;
@@ -4767,13 +4860,13 @@ std::vector<std::string> AgentEngine::get_tier_allowed_tools(
  * @param name Tier name.
  * @return The tier's system prompt, or "" if unknown.
  * @req REQ-IDEN-001
- * @version 2.8.0
+ * @version 2.14.7
  */
-const std::string& AgentEngine::tier_system_prompt(
+std::string AgentEngine::tier_system_prompt(
     const std::string& name) const {
-    static const std::string kEmpty;
+    std::shared_lock lock(tier_info_mutex_);
     auto it = tier_info_.find(name);
-    return it == tier_info_.end() ? kEmpty : it->second.system_prompt;
+    return it == tier_info_.end() ? std::string{} : it->second.system_prompt;
 }
 
 /**
@@ -4811,17 +4904,22 @@ void AgentEngine::set_handoff_rules(
  * @return ChildContextInfo for the named tier, resolved from the
  *         engine's stored tier data; info.valid is false when unknown.
  * @req REQ-IDEN-001
- * @version 2.14.0
+ * @version 2.14.7
  */
 ChildContextInfo AgentEngine::tri_resolve_tier(
     const std::string& name, void* ud) {
     auto* self = static_cast<AgentEngine*>(ud);
-    auto it = self->tier_info_.find(name);
     ChildContextInfo info;
-    if (it == self->tier_info_.end()) {
+    bool known = false;
+    {
+        std::shared_lock lock(self->tier_info_mutex_);
+        auto it = self->tier_info_.find(name);
+        known = it != self->tier_info_.end();
+        if (known) { info = it->second; }
+    }
+    if (!known) {
         info.valid = false;
     } else {
-        info = it->second;
         info.system_prompt = self->workspace_prompt_for(
                                  self->active_session_key(), name)
                                  .value_or(info.system_prompt);
@@ -4835,11 +4933,10 @@ ChildContextInfo AgentEngine::tri_resolve_tier(
  * @param ud AgentEngine pointer.
  * @return true if tier exists.
  * @req REQ-IDEN-001
- * @version 2.0.2
+ * @version 2.14.7
  */
 bool AgentEngine::tri_tier_exists(const std::string& name, void* ud) {
-    auto* self = static_cast<AgentEngine*>(ud);
-    return self->tier_info_.count(name) > 0;
+    return static_cast<AgentEngine*>(ud)->has_tier(name);
 }
 
 /**
@@ -4898,11 +4995,12 @@ static std::string join_csv(const std::vector<std::string>& v) {
  * @param ud Untyped AgentEngine* pointer.
  * @return String value, empty if tier or param unknown.
  * @req REQ-IDEN-001
- * @version 2.9.20
+ * @version 2.14.7
  */
 std::string AgentEngine::tri_get_tier_param(const std::string& name,
     const std::string& param, void* ud) {
     auto* self = static_cast<AgentEngine*>(ud);
+    std::shared_lock lock(self->tier_info_mutex_);
     auto it = self->tier_info_.find(name);
     if (it == self->tier_info_.end()) { return ""; }
     const auto& info = it->second;

@@ -2,12 +2,204 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-MCP-015",
-      "req_name": "Duplicates, errors, and denials return corrective guidance, not bare failure",
+      "req_id": "REQ-ABI-002",
+      "req_name": "C++ exceptions never cross any .so boundary",
       "functions": [
         {
-          "name": "skip_duplicate_check",
-          "file": "src/mcp/servers/entropic_server.cpp",
+          "name": "entropic_create_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-API-005",
+      "req_name": "Uniform precondition guard on every exported entry point",
+      "functions": [
+        {
+          "name": "entropic_create_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_destroy_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_create_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_destroy_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-HOOK-001",
+      "req_name": "Thread-safe hook dispatch with priority, chaining and isolation",
+      "functions": [
+        {
+          "name": "fire_pre",
+          "file": "include/entropic/core/hook_registry.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "fire_pre",
+          "file": "src/core/hook_registry.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-001",
+      "req_name": "Tier resolution contract and per-tier loop overrides",
+      "functions": [
+        {
+          "name": "seed_system_prompt_for_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "set_tier_info",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "has_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "get_tier_allowed_tools",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "tier_system_prompt",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "tri_resolve_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "tri_tier_exists",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "tri_get_tier_param",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-002",
+      "req_name": "Identity lifecycle separates immutable static from dynamic identities",
+      "functions": [
+        {
+          "name": "entropic_create_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_destroy_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "remove_tier_info",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "identity_config_from_json",
+          "file": "src/facade/dynamic_identity.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "child_info_for_identity",
+          "file": "src/facade/dynamic_identity.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "register_dynamic_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_create_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_destroy_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-003",
+      "req_name": "Fixed per-iteration pipeline with pre-generate cancellation",
+      "functions": [
+        {
+          "name": "process_tool_results",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-004",
+      "req_name": "Empty-turn allowance and tool-call correction nudge",
+      "functions": [
+        {
+          "name": "get_tier_allowed_tools",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-007",
+      "req_name": "Engine-authored transcript shaping keeps the system prompt bit-stable",
+      "functions": [
+        {
+          "name": "process_tool_results",
+          "file": "src/core/engine.cpp",
           "version": "2.14.7"
         }
       ]

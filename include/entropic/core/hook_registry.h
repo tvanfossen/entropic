@@ -87,11 +87,13 @@ public:
      * @brief Fire pre-hooks. Returns modified context or cancellation.
      * @param point The hook point.
      * @param context_json Input context JSON.
-     * @param out_json Output: modified JSON (caller frees), or NULL.
+     * @param out_json Output (caller frees): on proceed, the accumulated
+     *        modified JSON; on cancel, the cancelling handler's output, which
+     *        is its reason (v2.14.7); or NULL.
      * @return 0 = proceed, non-zero = cancelled.
      * @threadsafety Read-locks, then dispatches on snapshot.
      * @req REQ-HOOK-001
-     * @version 1.9.1
+     * @version 2.14.7
      */
     int fire_pre(
         entropic_hook_point_t point,

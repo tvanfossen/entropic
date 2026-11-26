@@ -7936,6 +7936,53 @@
 
     '
   version: 2.10.4
+- id: REQ-PROD-004
+  name: A patch release runs at least the tests its change-impact report selects
+  module: CLI and Distribution
+  description: '`inv test --impact A..B` runs the pinned clew''s `guard impact`
+
+    over the range. It selects every covering test the report lists per changed
+
+    requirement, plus every test declared in a changed test file. The selection
+
+    is a minimum. The full suite runs instead, with each reason printed, when a
+
+    changed function in src/ or include/ reaches no requirement, or a changed
+
+    file outside tests/ is neither a function-bearing source nor a .md doc.
+
+    A selected name that ctest does not register is a hard error, never a
+
+    filter that silently matches nothing. `--dry-run` prints the selection and
+
+    runs nothing. The clew that runs is the one pre-commit installed for the
+
+    rev pinned in .pre-commit-config.yaml.
+
+    '
+  acceptance_criteria: 'Given the v2.14.5..v2.14.6 range, When `inv test --impact
+
+    v2.14.5..v2.14.6 --dry-run --cpu` runs, Then it lists the selected tests, names
+
+    every unmapped src/include function as a full-suite reason, and every
+
+    selected unit name is registered in build/dev.
+
+    Given a change to a non-doc, non-test file with no function, Then the full
+
+    suite runs and the file is named.
+
+    '
+  verified_by: '`inv test --impact ... --dry-run` against the v2.14.6 range
+
+    (/home/tvanfossen/Projects/entropic/tasks.py `_run_impact`;
+
+    /home/tvanfossen/Projects/entropic/scripts/impact_select.py). No automated
+
+    unit test: the Python helpers have no test lane in the gate.
+
+    '
+  version: 2.14.8
 - id: REQ-SAFE-001
   name: Untrusted bytes are sanitized at ingress, never at egress
   module: Cross-Cutting Safety

@@ -21,6 +21,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -723,9 +724,56 @@ def _run_model_phase(c, build_dir, ctest_args, name_filter, model_only, resume):
         raise SystemExit(1)
 
 
+## @brief Run only the tests clew's impact report selects for a range (gh#250).
+## @req REQ-PROD-004
+## @version 2.14.8
+def _run_impact(c, diff_range, build_dir, model, dry_run, build_first):
+    """Print the selection; run it, or the full suite when the strict rule says so.
+
+    Returns True when it handled the run, False when the caller must run the
+    full suite (the reasons have already been printed).
+    """
+    sys.path.insert(0, str(Path(__file__).parent / "scripts"))
+    import impact_select
+
+    sel = impact_select.select(Path(__file__).parent, diff_range)
+    print(impact_select.describe(sel, diff_range))
+    if not dry_run and sel.full_reasons:
+        return False
+    if not dry_run:
+        build_first()
+    # A dry run checks against the build that exists, if any.
+    if not dry_run or Path(build_dir).exists():
+        missing = impact_select.unregistered(sel, build_dir, model)
+        if missing:
+            raise SystemExit(
+                "impact: selected tests ctest does not register "
+                f"in {build_dir} (a filter would skip them): {missing}"
+            )
+    if dry_run:
+        return True
+    if sel.unit:
+        regex = shlex.quote(impact_select.ctest_regex(sel.unit))
+        c.run(
+            f"ctest --test-dir {build_dir} --output-on-failure "
+            f'--parallel {TEST_JOBS} -R {regex} -LE "model|bench"'
+        )
+    if model and sel.model:
+        _run_model_phase(
+            c,
+            build_dir,
+            "",
+            impact_select.ctest_regex(sel.model, "(-c[0-9]+)?"),
+            model_only=True,
+            resume=False,
+        )
+    return True
+
+
 ## @brief Run tests. Builds first unless --no-build.
+## v2.14.8 (gh#250): --impact RANGE selects from clew's impact report.
 ## @utility
-## @version 2.12.2
+## @version 2.14.8
 @task(
     help={
         "model": "Include model tests (GPU recommended, writes results.json)",
@@ -737,6 +785,8 @@ def _run_model_phase(c, build_dir, ctest_args, name_filter, model_only, resume):
         "no-build": "Skip build step (assumes already built)",
         "model-only": "With --model, skip the CPU phase and run only model tests",
         "resume": "With --model, carry forward prior passes from results.json",
+        "impact": "Run only the tests clew's impact report selects for A..B (gh#250)",
+        "dry-run": "With --impact, print the selection and run nothing",
     }
 )
 def test(  # noqa: CFQ002
@@ -750,6 +800,8 @@ def test(  # noqa: CFQ002
     no_build=False,
     model_only=False,
     resume=False,
+    impact="",
+    dry_run=False,
 ):
     """Run tests. Builds first unless --no-build."""
     if not preset:
@@ -760,10 +812,15 @@ def test(  # noqa: CFQ002
         else:
             preset = "full"
 
-    if not no_build:
-        build(c, preset=preset, jobs=jobs)
-
     build_dir = f"build/{preset}"
+
+    def build_first():
+        if not no_build:
+            build(c, preset=preset, jobs=jobs)
+
+    if impact and _run_impact(c, impact, build_dir, model, dry_run, build_first):
+        return
+    build_first()
     ctest_args = f"--output-on-failure --parallel {TEST_JOBS}"
 
     if filter:

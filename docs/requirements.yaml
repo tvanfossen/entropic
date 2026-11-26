@@ -7219,7 +7219,7 @@
     '
   version: 2.13.0
 - id: REQ-MCP-023
-  name: Bash and git servers gate on operator approval, not command pattern matching; bash enforces a timeout on the whole process group
+  name: Bash and git servers gate on operator approval, not command pattern matching; both enforce a timeout on the whole process group
   module: MCP Servers and Tool Dispatch
   description: '`bash.execute` deliberately has no command allowlist or denylist: the
 
@@ -7285,6 +7285,14 @@
 
     layer and tool approval.
 
+
+    v2.14.8 (gh#140): git runs through the same process runner as bash, in its
+
+    own process group with stdin on /dev/null, killed at mcp.git.timeout_seconds
+
+    (default 60, >= 1 or the config load fails) or when the run is cancelled;
+
+    the model is told the limit.
     '
   acceptance_criteria: 'Given a command writing to stdout or stderr, Then both are captured
     with
@@ -7359,7 +7367,7 @@
     NOTE: the working_dir metacharacter gate itself has no test.
 
     '
-  version: 2.13.0
+  version: 2.14.8
 - id: REQ-MCP-024
   name: Engine-level entropic.* tools validate their arguments and emit typed directives
   module: MCP Servers and Tool Dispatch

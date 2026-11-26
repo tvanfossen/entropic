@@ -59,7 +59,7 @@ ServerManager::ServerManager(
  * @req REQ-MCP-001
  * @req REQ-MCP-007
  * @req REQ-MCP-023
- * @version 2.13.0 [reviewed]
+ * @version 2.14.8
  */
 void ServerManager::init_builtins(
     const MCPConfig& mcp,
@@ -79,8 +79,8 @@ void ServerManager::init_builtins(
             project_dir_, data_dir, mcp.bash.timeout_seconds));
     }
     if (mcp.enable_git) {
-        register_server(std::make_unique<GitServer>(
-            project_dir_, data_dir));
+        register_server(std::make_unique<GitServer>(  // gh#140: timeout
+            project_dir_, data_dir, mcp.git.timeout_seconds));
     }
     if (mcp.enable_diagnostics) {
         register_server(std::make_unique<DiagnosticsServer>(

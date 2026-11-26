@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 #include <filesystem>
 #include <cstdlib>
+#include <chrono>
 #include <fstream>
 
 using json = nlohmann::json;
@@ -325,4 +326,31 @@ TEST_CASE("gh#143: git.diff with no arguments does not throw",
         CHECK(out != baseline);
         CHECK(out.find("Error") != std::string::npos);
     }
+}
+
+// gh#140 (v2.14.8): run_git drained the pipe and blocked in waitpid with no
+// deadline, so a git that never returns (a hook, a credential prompt, a
+// lock, a network remote) held the turn forever.
+SCENARIO("v2.14.8: a git command that hangs is killed at the timeout",
+         "[git][gh140][2.14.8][REQ-MCP-023]") {
+    TempGitRepo repo;
+    repo.create_file("a.txt", "a\n");
+    repo.stage("a.txt");
+    const auto hook = repo.path / ".git" / "hooks" / "pre-commit";
+    {
+        std::ofstream f(hook);
+        f << "#!/bin/sh\nsleep 30\n";
+    }
+    std::filesystem::permissions(hook, std::filesystem::perms::owner_all);
+    GitServer server(repo.path, TEST_DATA_DIR, 1);
+    json args;
+    args["message"] = "hangs in its hook";
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto out = parse_result(server.execute("commit", args.dump()));
+    const auto secs = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::steady_clock::now() - t0).count();
+    INFO(out);
+    CHECK(secs < 10);  // not the hook's 30 s
+    CHECK(out.find("timed out") != std::string::npos);
+    CHECK(out.find("mcp.git.timeout_seconds") != std::string::npos);
 }

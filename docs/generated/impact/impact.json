@@ -2,96 +2,16 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-ABI-002",
-      "req_name": "C++ exceptions never cross any .so boundary",
+      "req_id": "REQ-CFG-003",
+      "req_name": "Bundled model registry resolution \u2014 keys, selectors, and search order",
       "functions": [
         {
-          "name": "entropic_serialize_mcp_keys",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.0.2"
-        },
-        {
-          "name": "entropic_create_identity",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "entropic_update_identity",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "entropic_configure_dir with empty string path returns an error code, not an exception",
-          "file": "tests/unit/api/entropic_capi_test.cpp"
-        },
-        {
-          "name": "entropic_configure_dir on /dev/null subpath returns an error, not an exception",
-          "file": "tests/unit/api/entropic_capi_test.cpp"
-        },
-        {
-          "name": "entropic_run_messages with malformed JSON returns GENERATE_FAILED",
-          "file": "tests/unit/api/facade_integration_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-API-004",
-      "req_name": "Three configure entry points, one shared body, one-shot per handle",
-      "functions": [
-        {
-          "name": "AgentEngine",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.8",
+          "name": "parse_model_runtime_knobs",
+          "file": "src/config/loader.cpp",
+          "version": "2.14.7 [reviewed 2]",
           "via": [
-            "init_engine_and_interfaces",
-            "configure_common"
+            "parse_model_config"
           ]
-        },
-        {
-          "name": "register_directive_handlers",
-          "file": "src/core/engine.cpp",
-          "version": "1.8.4",
-          "via": [
-            "AgentEngine",
-            "init_engine_and_interfaces",
-            "configure_common"
-          ]
-        },
-        {
-          "name": "populate_tier_info",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.8 [reviewed 2]",
-          "via": [
-            "wire_prompts_and_persistence",
-            "configure_common"
-          ]
-        },
-        {
-          "name": "wire_hooks_and_validator",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7",
-          "via": [
-            "wire_prompts_and_persistence",
-            "configure_common"
-          ]
-        },
-        {
-          "name": "wire_prompts_and_persistence",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7",
-          "via": [
-            "configure_common"
-          ]
-        },
-        {
-          "name": "configure_common",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.8"
         }
       ],
       "reviewers": [
@@ -99,584 +19,41 @@
       ],
       "tests": [
         {
-          "name": "entropic_configure rejects NULL handle",
-          "file": "tests/unit/api/entropic_capi_test.cpp"
+          "name": "BundledModels loads registry from YAML",
+          "file": "tests/unit/config/bundled_models_test.cpp"
         },
         {
-          "name": "entropic_configure_from_file rejects missing file",
-          "file": "tests/unit/api/entropic_capi_test.cpp"
+          "name": "BundledModels find_by (family, size, quant) (gh#62)",
+          "file": "tests/unit/config/bundled_models_test.cpp"
         },
         {
-          "name": "entropic_configure_dir on a tmp dir runs the loader path",
-          "file": "tests/unit/api/entropic_capi_test.cpp"
+          "name": "BundledModels resolves keys to paths",
+          "file": "tests/unit/config/bundled_models_test.cpp"
         },
         {
-          "name": "Configure from JSON string",
-          "file": "tests/unit/api/facade_integration_test.cpp"
-        },
-        {
-          "name": "Configure with null JSON returns error",
-          "file": "tests/unit/api/facade_integration_test.cpp"
-        },
-        {
-          "name": "Double-configure on one handle is refused",
-          "file": "tests/unit/api/multi_handle_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-API-005",
-      "req_name": "Uniform precondition guard on every exported entry point",
-      "functions": [
-        {
-          "name": "entropic_serialize_mcp_keys",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.0.2"
-        },
-        {
-          "name": "entropic_deserialize_mcp_keys",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.0.0"
-        },
-        {
-          "name": "entropic_create_identity",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "entropic_update_identity",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "entropic_list_mcp_servers on an unconfigured handle returns NULL",
-          "file": "tests/unit/api/entropic_mcp_test.cpp"
-        },
-        {
-          "name": "entropic_storage_close before any open is a safe no-op",
-          "file": "tests/unit/api/facade_integration_test.cpp"
-        },
-        {
-          "name": "Load identity with null handle",
-          "file": "tests/unit/api/identity_api_test.cpp"
-        },
-        {
-          "name": "queue: NULL handle is rejected on every entry point",
-          "file": "tests/unit/api/message_queue_abi_test.cpp"
-        },
-        {
-          "name": "queue: clear on unconfigured handle is OK no-op",
-          "file": "tests/unit/api/message_queue_abi_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-API-008",
-      "req_name": "Single cross-boundary allocator pair and explicit ownership transfer",
-      "functions": [
-        {
-          "name": "entropic_serialize_mcp_keys",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.0.2"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "entropic_alloc / entropic_free round-trip",
-          "file": "tests/unit/api/entropic_capi_test.cpp"
-        },
-        {
-          "name": "Grammar register and get round-trip",
-          "file": "tests/unit/api/facade_integration_test.cpp"
-        },
-        {
-          "name": "MCP key serialize/deserialize round-trip",
-          "file": "tests/unit/api/facade_integration_test.cpp"
-        },
-        {
-          "name": "List identities returns JSON array",
-          "file": "tests/unit/api/facade_integration_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-API-013",
-      "req_name": "Identity frontmatter threaded into config before the orchestrator snapshot",
-      "functions": [
-        {
-          "name": "AgentEngine",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.8",
-          "via": [
-            "build_directive_hooks",
-            "wire_tool_executor"
-          ]
-        },
-        {
-          "name": "register_directive_handlers",
-          "file": "src/core/engine.cpp",
-          "version": "1.8.4",
-          "via": [
-            "AgentEngine",
-            "build_directive_hooks",
-            "wire_tool_executor"
-          ]
-        },
-        {
-          "name": "build_directive_hooks",
-          "file": "src/core/engine.cpp",
-          "version": "2.0.2",
-          "via": [
-            "wire_tool_executor"
-          ]
-        },
-        {
-          "name": "cache_tier_allowed_tools",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.8"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "Raw grammar string takes precedence over grammar_key",
-          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
-        },
-        {
-          "name": "Unknown grammar_key leaves unconstrained",
-          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
-        },
-        {
-          "name": "Frontmatter grammar with .gbnf extension normalized",
-          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
-        },
-        {
-          "name": "Frontmatter grammar without extension used as-is",
-          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
-        },
-        {
-          "name": "grammar_key takes precedence over frontmatter",
-          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-COMPACT-002",
-      "req_name": "Fill-gated tool-result pruning and persistent context anchors",
-      "functions": [
-        {
-          "name": "run",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "dir_anchor",
-          "file": "src/core/engine.cpp",
-          "version": "2.13.0"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "prune_tool_results stubs old results",
-          "file": "tests/unit/core/context_manager_test.cpp"
-        },
-        {
-          "name": "prune_tool_results keeps recent count",
-          "file": "tests/unit/core/context_manager_test.cpp"
-        },
-        {
-          "name": "prune_old_tool_results TTL-based at high context fill",
-          "file": "tests/unit/core/context_manager_test.cpp"
-        },
-        {
-          "name": "prune_old_tool_results is a no-op below warning threshold",
-          "file": "tests/unit/core/context_manager_test.cpp"
-        },
-        {
-          "name": "prune_old_tool_results engages once fill crosses threshold",
-          "file": "tests/unit/core/context_manager_test.cpp"
-        },
-        {
-          "name": "Context warning injected at threshold",
-          "file": "tests/unit/core/context_manager_test.cpp"
-        },
-        {
-          "name": "Context warning not repeated same iteration",
-          "file": "tests/unit/core/context_manager_test.cpp"
-        },
-        {
-          "name": "Context anchors persist across runs",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "directive handlers cover the remaining types",
-          "file": "tests/unit/core/engine_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-DELEG-001",
-      "req_name": "Delegation admission guards reject before a child loop runs",
-      "functions": [
-        {
-          "name": "is_delegation_cycle",
-          "file": "src/core/engine.cpp",
-          "version": "2.0.6-rc16"
-        },
-        {
-          "name": "is_delegation_repeat_blocked",
-          "file": "src/core/engine.cpp",
-          "version": "2.3.0"
-        },
-        {
-          "name": "delegation_pair_key",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "delegation_pair_block_reason"
-          ]
-        },
-        {
-          "name": "delegation_pair_block_reason",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "push_delegation_repeat_blocked",
-          "file": "src/core/engine.cpp",
-          "version": "2.3.0"
-        },
-        {
-          "name": "push_delegation_isolation_unsafe",
-          "file": "src/core/engine.cpp",
-          "version": "2.13.0"
-        },
-        {
-          "name": "reject_delegation_if_guarded",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "reject_repeated_delegation",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "delegation rejected at MAX_DELEGATION_DEPTH",
-          "file": "tests/unit/core/auto_chain_test.cpp"
-        },
-        {
-          "name": "is_delegation_cycle flags ancestor reuse",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "is_delegation_repeat_blocked enforces consecutive cap",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "max_consecutive_failed_delegations is configurable",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "delegation guards reject depth/cycle/repeat/pipeline-depth",
-          "file": "tests/unit/core/engine_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-DELEG-002",
-      "req_name": "Delegation lifecycle from preconditions to result fold-back",
-      "functions": [
-        {
-          "name": "persist_run_conversation",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "push_delegation_result",
-          "file": "src/core/engine.cpp",
-          "version": "2.0.2"
-        },
-        {
-          "name": "execute_pending_delegation",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "execute_delegation returns error for unknown tier",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "child context has correct depth",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "child context has fresh messages",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "completion instructions injected for explicit_completion",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "extract_summary prefers explicit completion summary",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "extract_summary falls back to last assistant message",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "extract_summary returns placeholder when no response",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "todo list saved and restored across delegation",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "start_cb ACCEPT lets delegation proceed",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "start_cb REJECT aborts delegation before child loop runs",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "execute_resume_delegation handles seed history variants",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "execute_resume_delegation precondition rejections",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "v2.14.7: a delegation persists its child conversation",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "Storage interface lifecycle integration",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "Exception shields treat throwing callbacks as REJECT",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "v2.14.7: a run saves its transcript to its root conversation",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "resume_delegation failure paths surface typed errors",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "gh#182: a model-supplied max_turns bounds the delegated child",
-          "file": "tests/unit/core/engine_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-DELEG-003",
-      "req_name": "Relay-single-delegate promotion with coverage-gap suppression",
-      "functions": [
-        {
-          "name": "dir_complete",
-          "file": "src/core/engine.cpp",
-          "version": "2.1.4"
-        },
-        {
-          "name": "set_relay_single_delegate",
-          "file": "src/core/engine.cpp",
-          "version": "2.0.11"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "coverage_gap absent \u2192 result fields stay default",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "relay_single_delegate registers tier",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "budget_exhausted child is relayed partial to lead (E2)",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "dir_complete: hook rejection + coverage_gap metadata",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "validation_provider variants are all non-fatal",
-          "file": "tests/unit/core/engine_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-DELEG-005",
-      "req_name": "Opt-in delegation sandbox isolation, wired end to end",
-      "functions": [
-        {
-          "name": "push_delegation_isolation_unsafe",
-          "file": "src/core/engine.cpp",
-          "version": "2.13.0"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "gh#160 delegation.isolation parses, and a bad mode is refused",
+          "name": "A tier selects a bundled model by family/size/quant",
           "file": "tests/unit/config/loader_test.cpp"
         },
         {
-          "name": "gh#160: sibling delegations get distinct sandbox ids",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
+          "name": "extract_path expands home directory",
+          "file": "tests/unit/config/yaml_util_test.cpp"
         },
         {
-          "name": "gh#160: a nested delegation restores its parent's sandbox",
-          "file": "tests/unit/core/delegation_manager_test.cpp"
-        },
-        {
-          "name": "gh#160: next_delegation_id never repeats",
-          "file": "tests/unit/core/sandbox_test.cpp"
-        },
-        {
-          "name": "gh#160: set_working_dir_all moves every in-process server",
-          "file": "tests/unit/mcp/server_manager_test.cpp"
-        },
-        {
-          "name": "gh#160: only an explicit readOnlyHint counts as read-only",
-          "file": "tests/unit/mcp/server_manager_test.cpp"
+          "name": "expand_home handles edge cases",
+          "file": "tests/unit/config/yaml_util_test.cpp"
         }
       ]
     },
     {
-      "req_id": "REQ-HOOK-002",
-      "req_name": "Engine fires hooks at every lifecycle boundary, including a vetoable completion",
+      "req_id": "REQ-CFG-005",
+      "req_name": "Per-tier knobs override global defaults without an all-or-nothing switch",
       "functions": [
         {
-          "name": "dir_complete",
-          "file": "src/core/engine.cpp",
-          "version": "2.1.4"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "hook dispatch: info / PRE_GENERATE cancel / POST_GENERATE rewrite / ON_ERROR",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "dir_complete: hook rejection + coverage_gap metadata",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "Hook registered at correct priority",
-          "file": "tests/unit/core/validation_hook_test.cpp"
-        },
-        {
-          "name": "Detach removes hook",
-          "file": "tests/unit/core/validation_hook_test.cpp"
-        },
-        {
-          "name": "Hook transforms content when violations found",
-          "file": "tests/unit/core/validation_hook_test.cpp"
-        },
-        {
-          "name": "Attach with null hook interface returns error",
-          "file": "tests/unit/core/validation_hook_test.cpp"
-        },
-        {
-          "name": "v2.14.7: the orchestrator hands the hook dispatch to its backends",
-          "file": "tests/unit/inference/orchestrator_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-IDEN-001",
-      "req_name": "Tier resolution contract and per-tier loop overrides",
-      "functions": [
-        {
-          "name": "run",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "workspace_prompt_for",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.0",
+          "name": "parse_model_runtime_knobs",
+          "file": "src/config/loader.cpp",
+          "version": "2.14.7 [reviewed 2]",
           "via": [
-            "seed_system_prompt_for_tier"
-          ]
-        },
-        {
-          "name": "set_tier_info",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "has_tier",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "get_tier_allowed_tools",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "tier_system_prompt",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "set_handoff_rules",
-          "file": "src/core/engine.cpp",
-          "version": "2.0.2"
-        },
-        {
-          "name": "tri_resolve_tier",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "join_csv",
-          "file": "src/core/engine.cpp",
-          "version": "2.9.18",
-          "via": [
-            "tri_get_tier_param"
+            "parse_model_config"
           ]
         }
       ],
@@ -685,128 +62,31 @@
       ],
       "tests": [
         {
-          "name": "tier_requires_explicit_completion honours tier resolver",
-          "file": "tests/unit/core/engine_test.cpp"
+          "name": "Parse config with tiers",
+          "file": "tests/unit/config/loader_test.cpp"
         },
         {
-          "name": "max_iterations override caps loop before global limit",
-          "file": "tests/unit/core/engine_test.cpp"
+          "name": "Comprehensive config exercises every parse_* helper",
+          "file": "tests/unit/config/loader_test.cpp"
         },
         {
-          "name": "set_handoff_rules wires internal tier resolver trampolines",
-          "file": "tests/unit/core/engine_test.cpp"
+          "name": "gh#94: per-tier sampler knobs parse from YAML into TierConfig",
+          "file": "tests/unit/config/loader_test.cpp"
         },
         {
-          "name": "has_tier reflects set_tier_info (gh#99)",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "gh#123 part 4: ChildContextInfo.max_consecutive_empty_turns_override wired through engine",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "gh#183: a tier's identity overrides reach a top-level run",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "Engine state reminder honors per-identity max_iterations override",
-          "file": "tests/unit/core/response_generator_test.cpp"
+          "name": "gh#133 mcp.plugins parses into MCPConfig::plugins",
+          "file": "tests/unit/config/loader_test.cpp"
         }
       ]
     },
     {
-      "req_id": "REQ-IDEN-002",
-      "req_name": "Identity lifecycle separates immutable static from dynamic identities",
+      "req_id": "REQ-CFG-006",
+      "req_name": "Fail-loud validation \u2014 reject bad or inert configuration at load time",
       "functions": [
         {
-          "name": "remove_tier_info",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "dynamic_identity_refused_fields",
-          "file": "src/facade/dynamic_identity.h",
-          "version": "2.14.7",
-          "via": [
-            "dynamic_identity_key_error",
-            "identity_config_from_json"
-          ]
-        },
-        {
-          "name": "dynamic_identity_accepted_fields",
-          "file": "src/facade/dynamic_identity.h",
-          "version": "2.14.7",
-          "via": [
-            "dynamic_identity_key_error",
-            "identity_config_from_json"
-          ]
-        },
-        {
-          "name": "append_csv_item",
-          "file": "src/facade/dynamic_identity.h",
-          "version": "2.14.7",
-          "via": [
-            "dynamic_identity_key_error",
-            "identity_config_from_json"
-          ]
-        },
-        {
-          "name": "join_refusal",
-          "file": "src/facade/dynamic_identity.h",
-          "version": "2.14.7",
-          "via": [
-            "dynamic_identity_key_error",
-            "identity_config_from_json"
-          ]
-        },
-        {
-          "name": "dynamic_identity_key_error",
-          "file": "src/facade/dynamic_identity.h",
-          "version": "2.14.7",
-          "via": [
-            "identity_config_from_json"
-          ]
-        },
-        {
-          "name": "parse_dynamic_mcp_keys",
-          "file": "src/facade/dynamic_identity.h",
-          "version": "2.14.7",
-          "via": [
-            "identity_config_from_json"
-          ]
-        },
-        {
-          "name": "read_dynamic_identity_fields",
-          "file": "src/facade/dynamic_identity.h",
-          "version": "2.14.7",
-          "via": [
-            "identity_config_from_json"
-          ]
-        },
-        {
-          "name": "dynamic_empty_list_error",
-          "file": "src/facade/dynamic_identity.h",
-          "version": "2.14.8"
-        },
-        {
-          "name": "identity_config_from_json",
-          "file": "src/facade/dynamic_identity.h",
-          "version": "2.14.8 [reviewed 2]"
-        },
-        {
-          "name": "register_dynamic_identity",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "entropic_create_identity",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "entropic_update_identity",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.7"
+          "name": "validate_server_timeout",
+          "file": "src/config/loader.cpp",
+          "version": "2.14.0"
         }
       ],
       "reviewers": [
@@ -814,430 +94,40 @@
       ],
       "tests": [
         {
-          "name": "create duplicate rejected",
-          "file": "tests/unit/core/identity_manager_test.cpp"
+          "name": "parse_config_file rejects missing file with read error",
+          "file": "tests/unit/config/loader_test.cpp"
         },
         {
-          "name": "create exceeds max rejected",
-          "file": "tests/unit/core/identity_manager_test.cpp"
+          "name": "load_config_from_file forwards file errors through the chain",
+          "file": "tests/unit/config/loader_test.cpp"
         },
         {
-          "name": "create registers MCP keys",
-          "file": "tests/unit/core/identity_manager_test.cpp"
+          "name": "ModelConfig validation",
+          "file": "tests/unit/config/validate_test.cpp"
         },
         {
-          "name": "create with allow_dynamic=false rejected",
-          "file": "tests/unit/core/identity_manager_test.cpp"
+          "name": "Allowed tools validation",
+          "file": "tests/unit/config/validate_test.cpp"
         },
         {
-          "name": "update static rejected",
-          "file": "tests/unit/core/identity_manager_test.cpp"
+          "name": "ModelsConfig validation",
+          "file": "tests/unit/config/validate_test.cpp"
         },
         {
-          "name": "update refreshes MCP keys",
-          "file": "tests/unit/core/identity_manager_test.cpp"
+          "name": "RoutingConfig validation",
+          "file": "tests/unit/config/validate_test.cpp"
         },
         {
-          "name": "destroy static rejected",
-          "file": "tests/unit/core/identity_manager_test.cpp"
+          "name": "CompactionConfig validation",
+          "file": "tests/unit/config/validate_test.cpp"
         },
         {
-          "name": "destroy in-use rejected",
-          "file": "tests/unit/core/identity_manager_test.cpp"
+          "name": "ModelConfig validation \u2014 failure modes",
+          "file": "tests/unit/config/validate_test.cpp"
         },
         {
-          "name": "destroy unregisters MCP keys",
-          "file": "tests/unit/core/identity_manager_test.cpp"
-        },
-        {
-          "name": "cache invalidator fires on create/update/destroy",
-          "file": "tests/unit/core/identity_manager_test.cpp"
-        },
-        {
-          "name": "uppercase name rejected",
-          "file": "tests/unit/core/identity_validation_test.cpp"
-        },
-        {
-          "name": "name with spaces rejected",
-          "file": "tests/unit/core/identity_validation_test.cpp"
-        },
-        {
-          "name": "leading digit rejected",
-          "file": "tests/unit/core/identity_validation_test.cpp"
-        },
-        {
-          "name": "empty name rejected",
-          "file": "tests/unit/core/identity_validation_test.cpp"
-        },
-        {
-          "name": "name too long rejected",
-          "file": "tests/unit/core/identity_validation_test.cpp"
-        },
-        {
-          "name": "reserved names rejected",
-          "file": "tests/unit/core/identity_validation_test.cpp"
-        },
-        {
-          "name": "special chars rejected",
-          "file": "tests/unit/core/identity_validation_test.cpp"
-        },
-        {
-          "name": "empty focus rejected",
-          "file": "tests/unit/core/identity_validation_test.cpp"
-        },
-        {
-          "name": "nonexistent grammar_id rejected",
-          "file": "tests/unit/core/identity_validation_test.cpp"
-        },
-        {
-          "name": "phase negative tokens rejected",
-          "file": "tests/unit/core/identity_validation_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-IDEN-003",
-      "req_name": "Handoff rules and auto-chain continuation",
-      "functions": [
-        {
-          "name": "set_handoff_rules",
-          "file": "src/core/engine.cpp",
-          "version": "2.0.2"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "should_auto_chain false when no locked tier",
-          "file": "tests/unit/core/auto_chain_test.cpp"
-        },
-        {
-          "name": "auto_chain child sets COMPLETE at depth > 0",
-          "file": "tests/unit/core/auto_chain_test.cpp"
-        },
-        {
-          "name": "auto_chain root fires tier change at depth 0",
-          "file": "tests/unit/core/auto_chain_test.cpp"
-        },
-        {
-          "name": "auto_chain does not fire without config",
-          "file": "tests/unit/core/auto_chain_test.cpp"
-        },
-        {
-          "name": "set_handoff_rules wires internal tier resolver trampolines",
-          "file": "tests/unit/core/engine_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-IDEN-004",
-      "req_name": "An identity's active phase sets the sampler fields it declares",
-      "functions": [
-        {
-          "name": "dir_phase",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.8"
-        },
-        {
-          "name": "resolve_phase",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.8"
-        },
-        {
-          "name": "declared_phases",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.8"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "v2.14.8: a bundled identity's phases reach the engine",
-          "file": "tests/unit/api/facade_integration_test.cpp"
-        },
-        {
-          "name": "v2.14.8: phase_change applies the phase to the next generation",
-          "file": "tests/unit/mcp/phase_apply_test.cpp"
-        },
-        {
-          "name": "v2.14.8: an undeclared phase is refused and named to the model",
-          "file": "tests/unit/mcp/phase_apply_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-026",
-      "req_name": "A prompt that cannot fit the tier context is refused, never decoded",
-      "functions": [
-        {
-          "name": "handle_terminal_finish_reasons",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "a context-overflow refusal fails the turn instead of retrying it",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "context_fit_overflows refuses only what genuinely cannot fit",
-          "file": "tests/unit/inference/context_fit_test.cpp"
-        },
-        {
-          "name": "the refusal names every number an operator needs",
-          "file": "tests/unit/inference/context_fit_test.cpp"
-        },
-        {
-          "name": "the largest contributor is attributed to the right part",
-          "file": "tests/unit/inference/context_fit_test.cpp"
-        },
-        {
-          "name": "a prompt that fits is not refused",
-          "file": "tests/unit/inference/context_fit_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-001",
-      "req_name": "Agent state machine with observable, dual-channel transitions",
-      "functions": [
-        {
-          "name": "run",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "State transitions IDLE->PLANNING->EXECUTING->COMPLETE",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "hook dispatch: info / PRE_GENERATE cancel / POST_GENERATE rewrite / ON_ERROR",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "set_state_observer fires after set_callbacks shuffle",
-          "file": "tests/unit/core/message_queue_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-002",
-      "req_name": "Bounded loop termination with synthetic completion that carries the run's last real output",
-      "functions": [
-        {
-          "name": "run",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "Max iterations stops loop",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "max_iterations override caps loop before global limit",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "Budget-exhausted forced complete sets terminal_reason metadata",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "gh#169: a capped loop carries its last real content, annotated",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "gh#169: a capped loop that produced nothing stays distinguishable",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "gh#169: the parent relay receives the capped child's real work",
-          "file": "tests/unit/core/engine_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-003",
-      "req_name": "Fixed per-iteration pipeline with pre-generate cancellation",
-      "functions": [
-        {
-          "name": "parse_tool_calls",
-          "file": "src/core/engine.cpp",
-          "version": "2.9.8"
-        },
-        {
-          "name": "is_rejected_completion",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "shape_tool_result",
-            "process_tool_results"
-          ]
-        },
-        {
-          "name": "is_progress_result",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "process_tool_results"
-          ]
-        },
-        {
-          "name": "shape_tool_result",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "process_tool_results"
-          ]
-        },
-        {
-          "name": "insert_at",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "process_tool_results"
-          ]
-        },
-        {
-          "name": "process_tool_results",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "execute_pending_delegation",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "hook dispatch: info / PRE_GENERATE cancel / POST_GENERATE rewrite / ON_ERROR",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "gh#77: entropic.complete is terminal when emitted with sibling pipeline",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "gh#81: interrupt during tool processing halts before pending dispatch",
-          "file": "tests/unit/core/engine_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-004",
-      "req_name": "Empty-turn allowance and tool-call correction nudge",
-      "functions": [
-        {
-          "name": "concluding_tools",
-          "file": "src/core/completion_gate.h",
-          "version": "2.14.8",
-          "via": [
-            "callable_concluding_tools"
-          ]
-        },
-        {
-          "name": "callable_concluding_tools",
-          "file": "src/core/completion_gate.h",
-          "version": "2.14.8"
-        },
-        {
-          "name": "unfinishable_completion_error",
-          "file": "src/core/completion_gate.h",
-          "version": "2.14.8"
-        },
-        {
-          "name": "split_csv",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.8",
-          "via": [
-            "empty_turn_nudge"
-          ]
-        },
-        {
-          "name": "empty_turn_nudge",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.8"
-        },
-        {
-          "name": "get_tier_allowed_tools",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "dynamic_completion_error",
-          "file": "src/facade/dynamic_identity.h",
-          "version": "2.14.8"
-        },
-        {
-          "name": "validate_completion_reachable",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.14.8"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "v2.14.8: every bundled identity passes the completion gate as a tier",
-          "file": "tests/unit/api/bundled_completion_test.cpp"
-        },
-        {
-          "name": "v2.14.8: configure refuses a tier that owes a completion it cannot call",
-          "file": "tests/unit/api/facade_integration_test.cpp"
-        },
-        {
-          "name": "v2.14.8: a dynamic identity that owes a completion it cannot call is refused",
-          "file": "tests/unit/api/facade_integration_test.cpp"
-        },
-        {
-          "name": "v2.14.8: the no-tool-call nudge names only concluding tools the tier can call",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "zero-tool-call with explicit_completion halts within retry cap",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "gh#121: zero-tool-call correction names tier's actual tools",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "gh#123 part 1: zero-tool-call counter resets after genuine tool call progress",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "gh#123 part 2: zero-tool-call ceiling is per-tier configurable",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "gh#123 part 3: prose-only nudge turn does NOT set failure_reason in metadata",
-          "file": "tests/unit/core/engine_test.cpp"
-        },
-        {
-          "name": "gh#123 part 4: ChildContextInfo.max_consecutive_empty_turns_override wired through engine",
-          "file": "tests/unit/core/engine_test.cpp"
+          "name": "ModelsConfig validation \u2014 default tier must exist",
+          "file": "tests/unit/config/validate_test.cpp"
         }
       ]
     },
@@ -1246,9 +136,9 @@
       "req_name": "Interrupt and pause semantics across nested loops",
       "functions": [
         {
-          "name": "handle_terminal_finish_reasons",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
+          "name": "poll_stop",
+          "file": "src/mcp/servers/process_run.cpp",
+          "version": "2.14.0"
         }
       ],
       "reviewers": [
@@ -1286,202 +176,31 @@
       ]
     },
     {
-      "req_id": "REQ-LOOP-007",
-      "req_name": "Engine-authored transcript shaping keeps the system prompt bit-stable",
+      "req_id": "REQ-MCP-001",
+      "req_name": "MCPServerBase holds the shared logic; concrete servers override only deltas",
       "functions": [
         {
-          "name": "defang_meta_action_envelope",
-          "file": "src/core/engine.cpp",
-          "version": "2.7.1"
+          "name": "GitServer",
+          "file": "include/entropic/mcp/servers/git.h",
+          "version": "2.14.8"
         },
         {
-          "name": "is_rejected_completion",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "shape_tool_result",
-            "process_tool_results"
-          ]
-        },
-        {
-          "name": "is_progress_result",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "process_tool_results"
-          ]
-        },
-        {
-          "name": "shape_tool_result",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "process_tool_results"
-          ]
-        },
-        {
-          "name": "insert_at",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "process_tool_results"
-          ]
-        },
-        {
-          "name": "process_tool_results",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "ResponseGenerator injects iteration / budget reminder as user message",
-          "file": "tests/unit/core/response_generator_test.cpp"
-        },
-        {
-          "name": "v2.14.6: no engine note on an ordinary turn \u2014 only when it matters",
-          "file": "tests/unit/core/response_generator_test.cpp"
-        },
-        {
-          "name": "Engine state reminder surfaces pending validation feedback",
-          "file": "tests/unit/core/response_generator_test.cpp"
-        },
-        {
-          "name": "Engine state reminder surfaces anti-spiral warning",
-          "file": "tests/unit/core/response_generator_test.cpp"
-        },
-        {
-          "name": "System message stays bit-stable across turns (prompt cache)",
-          "file": "tests/unit/core/response_generator_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-MCP-010",
-      "req_name": "Per-identity MCP key authorization is opt-in but default-deny once enabled",
-      "functions": [
-        {
-          "name": "entropic_serialize_mcp_keys",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.0.2"
-        },
-        {
-          "name": "entropic_deserialize_mcp_keys",
-          "file": "src/facade/entropic.cpp",
-          "version": "2.0.0"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "Unregistered identity passes authorization",
-          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
-        },
-        {
-          "name": "Registered empty identity denies all",
-          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
-        },
-        {
-          "name": "Grant then check succeeds",
-          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
-        },
-        {
-          "name": "Revoke then check fails",
-          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
-        },
-        {
-          "name": "Grant from valid granter succeeds",
-          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
-        },
-        {
-          "name": "Grant from insufficient level denied",
-          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
-        },
-        {
-          "name": "Grant from missing key denied",
-          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
-        },
-        {
-          "name": "Grant from unregistered granter returns NOT_FOUND",
-          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
-        },
-        {
-          "name": "Serialize all roundtrip",
-          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
-        },
-        {
-          "name": "Unregister disables enforcement",
-          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
-        },
-        {
-          "name": "is_enforced correct",
-          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
-        },
-        {
-          "name": "MCPKeySet empty denies all",
-          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
-        },
-        {
-          "name": "MCPKeySet READ does not authorize WRITE",
-          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
-        },
-        {
-          "name": "MCPKeySet WRITE implies READ",
-          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
-        },
-        {
-          "name": "MCPKeySet most specific wins: exact over wildcard",
-          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
-        },
-        {
-          "name": "MCPKeySet most specific wins: server over full",
-          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
-        },
-        {
-          "name": "MCPKeySet serialize roundtrip",
-          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
-        },
-        {
-          "name": "MCPKeySet deserialize skips invalid entries",
-          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-MCP-014",
-      "req_name": "A locked tier's allowed_tools list is enforced at dispatch time",
-      "functions": [
-        {
-          "name": "AgentEngine",
-          "file": "src/core/engine.cpp",
+          "name": "timeout_seconds",
+          "file": "include/entropic/mcp/servers/git.h",
           "version": "2.14.8",
           "via": [
-            "build_directive_hooks",
-            "wire_tool_executor"
+            "GitServer"
           ]
         },
         {
-          "name": "register_directive_handlers",
-          "file": "src/core/engine.cpp",
-          "version": "1.8.4",
-          "via": [
-            "AgentEngine",
-            "build_directive_hooks",
-            "wire_tool_executor"
-          ]
+          "name": "init_builtins",
+          "file": "src/mcp/server_manager.cpp",
+          "version": "2.14.8"
         },
         {
-          "name": "build_directive_hooks",
-          "file": "src/core/engine.cpp",
-          "version": "2.0.2",
-          "via": [
-            "wire_tool_executor"
-          ]
+          "name": "GitServer",
+          "file": "src/mcp/servers/git.cpp",
+          "version": "2.14.8"
         }
       ],
       "reviewers": [
@@ -1489,26 +208,374 @@
       ],
       "tests": [
         {
-          "name": "process_single_call completes with locked_tier set",
-          "file": "tests/unit/mcp/tool_executor_test.cpp"
+          "name": "Server registers tools",
+          "file": "tests/unit/mcp/server_base_test.cpp"
+        },
+        {
+          "name": "Execute dispatches to tool",
+          "file": "tests/unit/mcp/server_base_test.cpp"
+        },
+        {
+          "name": "No anchor by default",
+          "file": "tests/unit/mcp/server_base_test.cpp"
+        },
+        {
+          "name": "Default permission pattern",
+          "file": "tests/unit/mcp/server_base_test.cpp"
+        },
+        {
+          "name": "Default skip duplicate check",
+          "file": "tests/unit/mcp/server_base_test.cpp"
         }
       ]
     },
     {
-      "req_id": "REQ-MCP-027",
-      "req_name": "Named workspaces bind a session to its own tool root and servers",
+      "req_id": "REQ-MCP-002",
+      "req_name": "Tool results always cross boundaries as a ServerResponse JSON envelope",
       "functions": [
         {
-          "name": "workspace_prompt_for",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.0",
+          "name": "make_git_response",
+          "file": "src/mcp/servers/git.cpp",
+          "version": "1.8.5"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "Unknown tool returns error",
+          "file": "tests/unit/mcp/server_base_test.cpp"
+        },
+        {
+          "name": "ServerResponse JSON envelope",
+          "file": "tests/unit/mcp/server_base_test.cpp"
+        },
+        {
+          "name": "Unknown server returns error",
+          "file": "tests/unit/mcp/server_manager_test.cpp"
+        },
+        {
+          "name": "Permission denied blocks execution",
+          "file": "tests/unit/mcp/server_manager_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-007",
+      "req_name": "Tool calls route by server prefix uniformly across all three server kinds",
+      "functions": [
+        {
+          "name": "init_builtins",
+          "file": "src/mcp/server_manager.cpp",
+          "version": "2.14.8"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "gh#133 a configured plugin's tools appear in list_tools",
+          "file": "tests/unit/mcp/plugin_loader_test.cpp"
+        },
+        {
+          "name": "gh#133 a tool call routes through to the plugin",
+          "file": "tests/unit/mcp/plugin_loader_test.cpp"
+        },
+        {
+          "name": "gh#133 a plugin registers as a named server",
+          "file": "tests/unit/mcp/plugin_loader_test.cpp"
+        },
+        {
+          "name": "Tool routing",
+          "file": "tests/unit/mcp/server_manager_test.cpp"
+        },
+        {
+          "name": "Unknown server returns error",
+          "file": "tests/unit/mcp/server_manager_test.cpp"
+        },
+        {
+          "name": "server_names returns the registered server list",
+          "file": "tests/unit/mcp/server_manager_test.cpp"
+        },
+        {
+          "name": "get_server returns nullptr for unknown server name",
+          "file": "tests/unit/mcp/server_manager_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-021",
+      "req_name": "Filesystem tools are root-confined, read-before-write gated, and size-bounded",
+      "functions": [
+        {
+          "name": "parse_filesystem_config",
+          "file": "src/config/loader.cpp",
+          "version": "2.14.4"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "test_read_file_not_found",
+          "file": "tests/unit/mcp/servers/filesystem_test.cpp"
+        },
+        {
+          "name": "test_read_file_size_gate",
+          "file": "tests/unit/mcp/servers/filesystem_test.cpp"
+        },
+        {
+          "name": "test_write_file_requires_read",
+          "file": "tests/unit/mcp/servers/filesystem_test.cpp"
+        },
+        {
+          "name": "test_write_file_allows_write_after_read_even_if_changed",
+          "file": "tests/unit/mcp/servers/filesystem_test.cpp"
+        },
+        {
+          "name": "gh#158: write_file consults the CALLING session's reads",
+          "file": "tests/unit/mcp/servers/filesystem_test.cpp"
+        },
+        {
+          "name": "test_grep_invalid_regex_returns_structured_error",
+          "file": "tests/unit/mcp/servers/filesystem_test.cpp"
+        },
+        {
+          "name": "test_read_file_refuses_ignored_path",
+          "file": "tests/unit/mcp/servers/filesystem_test.cpp"
+        },
+        {
+          "name": "gh#116: list_directory with path omitted uses project root default",
+          "file": "tests/unit/mcp/servers/filesystem_test.cpp"
+        },
+        {
+          "name": "gh#116: read_file with a directory path returns is_directory error",
+          "file": "tests/unit/mcp/servers/filesystem_test.cpp"
+        },
+        {
+          "name": "test_path_security_rejects_traversal",
+          "file": "tests/unit/mcp/servers/filesystem_test.cpp"
+        },
+        {
+          "name": "test_read_file_anchor_key",
+          "file": "tests/unit/mcp/servers/filesystem_test.cpp"
+        },
+        {
+          "name": "gh#120: read_file lines are an ordered array not a keyed object",
+          "file": "tests/unit/mcp/servers/filesystem_test.cpp"
+        },
+        {
+          "name": "gh#126: glob ** pattern matches files at root and in subdirectories",
+          "file": "tests/unit/mcp/servers/filesystem_test.cpp"
+        },
+        {
+          "name": "gh#124: read_file not-found error message names list_directory",
+          "file": "tests/unit/mcp/servers/filesystem_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-023",
+      "req_name": "Bash and git servers gate on operator approval, not command pattern matching; both enforce a timeout on the whole process group",
+      "functions": [
+        {
+          "name": "GitServer",
+          "file": "include/entropic/mcp/servers/git.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "timeout_seconds",
+          "file": "include/entropic/mcp/servers/git.h",
+          "version": "2.14.8",
           "via": [
-            "session_system_prompt"
+            "GitServer"
           ]
         },
         {
-          "name": "session_system_prompt",
-          "file": "src/core/engine.cpp",
+          "name": "parse_timeout_section",
+          "file": "src/config/loader.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "init_builtins",
+          "file": "src/mcp/server_manager.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "run_shell",
+          "file": "src/mcp/servers/bash.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "timeout_error",
+          "file": "src/mcp/servers/bash.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "run_git",
+          "file": "src/mcp/servers/git.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "make_git_response",
+          "file": "src/mcp/servers/git.cpp",
+          "version": "1.8.5"
+        },
+        {
+          "name": "GitServer",
+          "file": "src/mcp/servers/git.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "init_spawn_io",
+          "file": "src/mcp/servers/process_run.cpp",
+          "version": "2.14.8",
+          "via": [
+            "spawn_argv"
+          ]
+        },
+        {
+          "name": "spawn_argv",
+          "file": "src/mcp/servers/process_run.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "pump",
+          "file": "src/mcp/servers/process_run.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "process_exited",
+          "file": "src/mcp/servers/process_run.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "poll_stop",
+          "file": "src/mcp/servers/process_run.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "collect_until_exit",
+          "file": "src/mcp/servers/process_run.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "drain",
+          "file": "src/mcp/servers/process_run.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "reap",
+          "file": "src/mcp/servers/process_run.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "run_process",
+          "file": "src/mcp/servers/process_run.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "run_process",
+          "file": "src/mcp/servers/process_run.h",
+          "version": "2.14.8"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "mcp.bash.timeout_seconds reaches the dispatched bash server",
+          "file": "tests/unit/api/bash_timeout_config_test.cpp"
+        },
+        {
+          "name": "v2.14.8: mcp.git.timeout_seconds reaches the git server",
+          "file": "tests/unit/api/bash_timeout_config_test.cpp"
+        },
+        {
+          "name": "Execute captures stdout output",
+          "file": "tests/unit/mcp/servers/bash_test.cpp"
+        },
+        {
+          "name": "Execute captures stderr output",
+          "file": "tests/unit/mcp/servers/bash_test.cpp"
+        },
+        {
+          "name": "Execute respects working directory",
+          "file": "tests/unit/mcp/servers/bash_test.cpp"
+        },
+        {
+          "name": "Execute nonexistent command returns error",
+          "file": "tests/unit/mcp/servers/bash_test.cpp"
+        },
+        {
+          "name": "get_permission_pattern extracts the base command",
+          "file": "tests/unit/mcp/servers/bash_test.cpp"
+        },
+        {
+          "name": "BashServer working_dir setter/getter + timeout accessor",
+          "file": "tests/unit/mcp/servers/bash_test.cpp"
+        },
+        {
+          "name": "Git status returns JSON result",
+          "file": "tests/unit/mcp/servers/git_test.cpp"
+        },
+        {
+          "name": "Git add stages files",
+          "file": "tests/unit/mcp/servers/git_test.cpp"
+        },
+        {
+          "name": "Git commit creates a commit on staged content",
+          "file": "tests/unit/mcp/servers/git_test.cpp"
+        },
+        {
+          "name": "Git branch lists branches and creates new ones",
+          "file": "tests/unit/mcp/servers/git_test.cpp"
+        },
+        {
+          "name": "Git checkout switches branches",
+          "file": "tests/unit/mcp/servers/git_test.cpp"
+        },
+        {
+          "name": "Git reset rolls back a staged change",
+          "file": "tests/unit/mcp/servers/git_test.cpp"
+        },
+        {
+          "name": "v2.14.8: a git command that hangs is killed at the timeout",
+          "file": "tests/unit/mcp/servers/git_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-025",
+      "req_name": "External servers are discovered safely, directive-stripped, and health-monitored",
+      "functions": [
+        {
+          "name": "parse_tool_descriptions",
+          "file": "src/config/loader.cpp",
+          "version": "2.12.0"
+        },
+        {
+          "name": "parse_external_mcp_config",
+          "file": "src/config/loader.cpp",
+          "version": "2.14.6"
+        },
+        {
+          "name": "parse_external_server_entry",
+          "file": "src/config/loader.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "parse_external_servers",
+          "file": "src/config/loader.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "parse_mcpjson_enablement",
+          "file": "src/config/loader.cpp",
           "version": "2.14.0"
         }
       ],
@@ -1517,20 +584,187 @@
       ],
       "tests": [
         {
-          "name": "gh#166: two workspaces resolve one relative path to two roots",
-          "file": "tests/unit/api/workspace_test.cpp"
+          "name": "Connect sends initialize and tools/list",
+          "file": "tests/unit/mcp/external_client_test.cpp"
         },
         {
-          "name": "gh#166: rebinding a session that already has messages is refused",
-          "file": "tests/unit/api/workspace_test.cpp"
+          "name": "Execute sends tools/call and returns result",
+          "file": "tests/unit/mcp/external_client_test.cpp"
         },
         {
-          "name": "gh#166: workspace API guards are typed",
-          "file": "tests/unit/api/workspace_test.cpp"
+          "name": "Execute when disconnected returns error",
+          "file": "tests/unit/mcp/external_client_test.cpp"
+        },
+        {
+          "name": "Refresh tools detects additions",
+          "file": "tests/unit/mcp/external_client_test.cpp"
+        },
+        {
+          "name": "Refresh tools detects removals",
+          "file": "tests/unit/mcp/external_client_test.cpp"
+        },
+        {
+          "name": "Execute timeout returns error",
+          "file": "tests/unit/mcp/external_client_test.cpp"
+        },
+        {
+          "name": "Discover stdio entry from .mcp.json",
+          "file": "tests/unit/mcp/mcp_json_discovery_test.cpp"
+        },
+        {
+          "name": "Shadow warning skips existing server",
+          "file": "tests/unit/mcp/mcp_json_discovery_test.cpp"
+        },
+        {
+          "name": "Missing command skips stdio entry",
+          "file": "tests/unit/mcp/mcp_json_discovery_test.cpp"
+        },
+        {
+          "name": "Env blocklist filters dangerous variables",
+          "file": "tests/unit/mcp/mcp_json_discovery_test.cpp"
+        },
+        {
+          "name": "compute_socket_path is deterministic",
+          "file": "tests/unit/mcp/mcp_json_discovery_test.cpp"
+        },
+        {
+          "name": "Malformed JSON skips gracefully",
+          "file": "tests/unit/mcp/mcp_json_discovery_test.cpp"
+        },
+        {
+          "name": "Delay increases exponentially",
+          "file": "tests/unit/mcp/reconnect_policy_test.cpp"
+        },
+        {
+          "name": "Delay capped at max_delay",
+          "file": "tests/unit/mcp/reconnect_policy_test.cpp"
+        },
+        {
+          "name": "Jitter adds variance",
+          "file": "tests/unit/mcp/reconnect_policy_test.cpp"
+        },
+        {
+          "name": "Exhausted at max_retries",
+          "file": "tests/unit/mcp/reconnect_policy_test.cpp"
+        },
+        {
+          "name": "interrupt_external_tools is safe with no external connections",
+          "file": "tests/unit/mcp/server_manager_test.cpp"
+        },
+        {
+          "name": "StdioTransport sanitizes leading slash (BBCode collision)",
+          "file": "tests/unit/mcp/stdio_transport_test.cpp"
+        },
+        {
+          "name": "StdioTransport.send_request times out cleanly when child doesn't reply",
+          "file": "tests/unit/mcp/stdio_transport_test.cpp"
+        },
+        {
+          "name": "SSETransport rejects URLs with no scheme",
+          "file": "tests/unit/mcp/transport_sse_test.cpp"
+        },
+        {
+          "name": "SSETransport warns on cleartext HTTP to non-localhost host",
+          "file": "tests/unit/mcp/transport_sse_test.cpp"
+        },
+        {
+          "name": "SSETransport.close() is idempotent on an opened transport",
+          "file": "tests/unit/mcp/transport_sse_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-TYPE-005",
+      "req_name": "Config types declare their own defaults; optional means absent, not default",
+      "functions": [
+        {
+          "name": "parse_model_runtime_knobs",
+          "file": "src/config/loader.cpp",
+          "version": "2.14.7 [reviewed 2]",
+          "via": [
+            "parse_model_config"
+          ]
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "gh#141 app_context carries inline content",
+          "file": "tests/unit/config/app_context_content_test.cpp"
+        },
+        {
+          "name": "gh#141 every existing app_context spelling keeps its meaning",
+          "file": "tests/unit/config/app_context_content_test.cpp"
+        },
+        {
+          "name": "Comprehensive config exercises every parse_* helper",
+          "file": "tests/unit/config/loader_test.cpp"
+        },
+        {
+          "name": "gh#94: per-tier sampler knobs parse from YAML into TierConfig",
+          "file": "tests/unit/config/loader_test.cpp"
+        },
+        {
+          "name": "ModelConfig has correct defaults",
+          "file": "tests/unit/types/config_structs_test.cpp"
+        },
+        {
+          "name": "GenerationParams has correct defaults",
+          "file": "tests/unit/types/config_structs_test.cpp"
         }
       ]
     }
   ],
-  "unmapped": [],
-  "unmapped_files": []
+  "unmapped": [
+    {
+      "name": "parse_mcp_sections",
+      "file": "src/config/loader.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "execute",
+      "file": "src/mcp/servers/git.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "execute",
+      "file": "src/mcp/servers/git.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "execute",
+      "file": "src/mcp/servers/git.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "execute",
+      "file": "src/mcp/servers/git.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "execute",
+      "file": "src/mcp/servers/git.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "execute",
+      "file": "src/mcp/servers/git.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "execute",
+      "file": "src/mcp/servers/git.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "execute",
+      "file": "src/mcp/servers/git.cpp",
+      "reason": "no @req caller within 3 calls"
+    }
+  ],
+  "unmapped_files": [
+    "include/entropic/types/config.h"
+  ]
 }

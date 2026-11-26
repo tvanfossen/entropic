@@ -6,6 +6,8 @@
  */
 
 #include <entropic/mcp/servers/git.h>
+
+#include "process_run.h"
 #include <entropic/mcp/tool_base.h>
 #include <entropic/mcp/server_base.h>
 #include <entropic/types/logging.h>
@@ -24,89 +26,53 @@ static auto logger = entropic::log::get("mcp.git");
 
 namespace entropic {
 
-// ── shell helper ────────────────────────────────────────────────
+// ── process helper ────────────────────────────────────────────────
 
 /**
- * @brief Start `git -C <repo_dir> <args...>` with stdout+stderr on a pipe.
- * @param repo_dir Repository root.
- * @param args Arguments after "-C repo_dir", one element each.
- * @param[out] read_fd Read end of the child's output pipe (-1 on failure).
- * @return Child pid, or -1 when the pipe or fork failed.
- * @req REQ-MCP-023
- * @version 2.14.4
- */
-static pid_t spawn_git(const std::string& repo_dir,
-                       const std::vector<std::string>& args, int& read_fd) {
-    std::vector<std::string> owned = {"git", "-C", repo_dir};
-    owned.insert(owned.end(), args.begin(), args.end());
-    std::vector<char*> argv;
-    for (auto& a : owned) { argv.push_back(a.data()); }
-    argv.push_back(nullptr);
-    int fds[2] = {-1, -1};
-    const pid_t pid = (::pipe(fds) == 0) ? ::fork() : -1;
-    if (pid == 0) {
-        ::dup2(fds[1], STDOUT_FILENO);
-        ::dup2(fds[1], STDERR_FILENO);
-        ::close(fds[0]);
-        ::close(fds[1]);
-        ::execvp("git", argv.data());
-        ::_exit(127);
-    }
-    if (fds[1] >= 0) { ::close(fds[1]); }
-    read_fd = fds[0];
-    return pid;
-}
-
-/**
- * @brief Read a pipe to EOF and close it.
- * @param fd Read end (-1 = nothing to read).
- * @return Everything read.
- * @req REQ-MCP-023
- * @version 2.14.4
- */
-static std::string drain_and_close(int fd) {
-    std::string output;
-    std::array<char, 4096> buf{};
-    for (ssize_t n; fd >= 0 && (n = ::read(fd, buf.data(), buf.size())) > 0;) {
-        output.append(buf.data(), static_cast<size_t>(n));
-    }
-    if (fd >= 0) { ::close(fd); }
-    return output;
-}
-
-/**
- * @brief Run `git -C <repo_dir> <args...>` with NO shell (gh#211, v2.14.4).
+ * @brief Run `git -C <repo> <args...>` with NO shell, under the server's
+ *        timeout (gh#211 v2.14.4; gh#140 v2.14.8).
  *
  * The shared execution path behind all eight git tools. Every argument is
- * one argv element handed to execvp: nothing is parsed by a shell, so a
- * value carrying `;`, `$(...)`, quotes or spaces is passed to git exactly
- * as given. Until v2.14.4 this built a command line for popen(), unquoted,
- * and a model-supplied file name, ref or commit message — or a repository
- * path with a `;` in it — ran arbitrary commands as the user. Callers put
- * `--` before path arguments and refuse ref values that start with `-`, so
- * a value cannot become an option either.
+ * one argv element, so a value carrying `;`, `$(...)`, quotes or spaces
+ * reaches git exactly as given. Callers put `--` before path arguments and
+ * refuse ref values that start with `-`, so a value cannot become an
+ * option either.
  *
- * @param repo_dir Repository root directory.
- * @param args Arguments after "git -C repo_dir", one element each.
- * @return Combined stdout+stderr and the exit code; (message, -1) when git
- *         could not be started.
+ * v2.14.8 (gh#140): runs through process_run, like bash. The blocking
+ * waitpid had no deadline, so a hung git (hook, credential prompt, lock,
+ * network remote) held the turn forever. git now runs in its own process
+ * group with stdin on /dev/null. It is killed at `mcp.git.timeout_seconds`
+ * or when the run is cancelled, and the model is told which.
+ *
+ * @param server The git server (repo root and timeout).
+ * @param args Arguments after "git -C repo", one element each.
+ * @return Combined stdout+stderr and the exit code; a typed message and -1
+ *         on a timeout, a cancel, or a git that could not be started.
  * @req REQ-MCP-023
- * @version 2.14.4
+ * @version 2.14.8
  */
-static std::pair<std::string, int> run_git(
-    const std::string& repo_dir,
-    const std::vector<std::string>& args) {
-    int fd = -1;
-    const pid_t pid = spawn_git(repo_dir, args, fd);
-    const std::string output = drain_and_close(fd);
-    int status = 0;
-    const bool reaped = pid > 0 && ::waitpid(pid, &status, 0) == pid;
-    const int exit_code = (reaped && WIFEXITED(status)) ? WEXITSTATUS(status) : -1;
-    logger->info("Git: {} arg(s) [{}] exit={}, {} chars", args.size(),
-                 args.empty() ? std::string{} : args.front(), exit_code,
-                 output.size());
-    return reaped ? std::make_pair(output, exit_code)
-                  : std::make_pair(std::string("Failed to open git process"), -1);
+static std::pair<std::string, int> run_git(const GitServer& server,
+                                           const std::vector<std::string>& args) {
+    std::vector<std::string> argv = {"git", "-C", server.repo_dir().string()};
+    argv.insert(argv.end(), args.begin(), args.end());
+    const int limit = server.timeout_seconds();
+    auto run = run_process(argv, limit, "git");
+    logger->info("Git: {} arg(s) [{}] exit={}, {} chars, {} ms{}", args.size(),
+                 args.empty() ? std::string{} : args.front(), run.exit_code,
+                 run.output.size(), run.elapsed_ms,
+                 run.timed_out ? " TIMED OUT" : (run.cancelled ? " CANCELLED" : ""));
+    if (run.timed_out) {
+        run.output = "Error: git timed out after " + std::to_string(limit)
+            + " s and was killed (mcp.git.timeout_seconds). A git that waits "
+              "on a hook, a lock, a credential prompt or the network does "
+              "not return; output so far:\n" + run.output;
+        run.exit_code = -1;
+    } else if (run.cancelled) {
+        run.output = "Error: the session was interrupted while git ran; it "
+                     "was stopped. Output so far:\n" + run.output;
+        run.exit_code = -1;
+    }
+    return {run.output, run.exit_code};
 }
 
 /**
@@ -202,12 +168,12 @@ public:
      * @param args_json Unused.
      * @return ServerResponse with status output.
      * @utility
-     * @version 2.14.4
+     * @version 2.14.8
      */
     ServerResponse execute(const std::string& args_json) override {
         (void)args_json;
         auto [out, rc] = run_git(
-            server_.repo_dir().string(), {"status", "--short"});
+            server_, {"status", "--short"});
         logger->info("[git.status] exit={}", rc);
         return make_git_response(out, rc);
     }
@@ -251,7 +217,7 @@ public:
      * @param args_json JSON with optional "staged" and "file".
      * @return ServerResponse with diff output.
      * @utility
-     * @version 2.14.4
+     * @version 2.14.8
      */
     ServerResponse execute(const std::string& args_json) override {
         auto args = nlohmann::json::parse(args_json);
@@ -263,7 +229,7 @@ public:
             cmd.push_back("--");  // gh#211: a pathspec, never an option
             cmd.push_back(args["file"].get<std::string>());
         }
-        auto [out, rc] = run_git(server_.repo_dir().string(), cmd);
+        auto [out, rc] = run_git(server_, cmd);
         logger->info("[git.diff] exit={}", rc);
         return make_git_response(out, rc);
     }
@@ -307,7 +273,7 @@ public:
      * @param args_json JSON with optional "count" and "oneline".
      * @return ServerResponse with log output.
      * @utility
-     * @version 2.14.4
+     * @version 2.14.8
      */
     ServerResponse execute(const std::string& args_json) override {
         auto args = nlohmann::json::parse(args_json);
@@ -316,7 +282,7 @@ public:
         if (args.value("oneline", false)) {
             cmd.push_back("--oneline");
         }
-        auto [out, rc] = run_git(server_.repo_dir().string(), cmd);
+        auto [out, rc] = run_git(server_, cmd);
         logger->info("[git.log] exit={}", rc);
         return make_git_response(out, rc);
     }
@@ -349,14 +315,13 @@ public:
      * @param args_json JSON with "message" and optional "add_all".
      * @return ServerResponse with commit output.
      * @utility
-     * @version 2.14.4
+     * @version 2.14.8
      */
     ServerResponse execute(const std::string& args_json) override {
         auto args = nlohmann::json::parse(args_json);
-        auto repo = server_.repo_dir().string();
 
         if (args.value("add_all", false)) {
-            auto [out, rc] = run_git(repo, {"add", "-A"});
+            auto [out, rc] = run_git(server_, {"add", "-A"});
             if (rc != 0) {
                 logger->error("[git.commit] add -A failed: {}", out);
                 return make_git_response(out, rc);
@@ -366,7 +331,7 @@ public:
         std::string msg = args.at("message").get<std::string>();
         // gh#211: the message is ONE argv element — quotes, $() and
         // backticks in it are just text.
-        auto [out, rc] = run_git(repo, {"commit", "-m", msg});
+        auto [out, rc] = run_git(server_, {"commit", "-m", msg});
         logger->info("[git.commit] exit={}", rc);
         return make_git_response(out, rc);
     }
@@ -399,7 +364,7 @@ public:
      * @param args_json JSON with optional "create" branch name.
      * @return ServerResponse with branch output.
      * @utility
-     * @version 2.14.4
+     * @version 2.14.8
      */
     ServerResponse execute(const std::string& args_json) override {
         auto args = nlohmann::json::parse(args_json);
@@ -413,7 +378,7 @@ public:
             }
             cmd = {"checkout", "-b", name};
         }
-        auto [out, rc] = run_git(server_.repo_dir().string(), cmd);
+        auto [out, rc] = run_git(server_, cmd);
         logger->info("[git.branch] exit={}", rc);
         return make_git_response(out, rc);
     }
@@ -446,7 +411,7 @@ public:
      * @param args_json JSON with "target".
      * @return ServerResponse with checkout output.
      * @utility
-     * @version 2.14.4
+     * @version 2.14.8
      */
     ServerResponse execute(const std::string& args_json) override {
         auto args = nlohmann::json::parse(args_json);
@@ -454,7 +419,7 @@ public:
         if (!target.empty() && target.front() == '-') {
             return option_refusal("target", target);  // gh#211
         }
-        auto [out, rc] = run_git(server_.repo_dir().string(), {"checkout", target});
+        auto [out, rc] = run_git(server_, {"checkout", target});
         logger->info("[git.checkout] target='{}' exit={}", target, rc);
         return make_git_response(out, rc);
     }
@@ -487,14 +452,14 @@ public:
      * @param args_json JSON with "files" (space-separated string).
      * @return ServerResponse with add output.
      * @utility
-     * @version 2.14.4
+     * @version 2.14.8
      */
     ServerResponse execute(const std::string& args_json) override {
         auto args = nlohmann::json::parse(args_json);
         std::string files = args.at("files").get<std::string>();
         std::vector<std::string> cmd = {"add", "--"};  // gh#211: paths only
         for (auto& f : split_files(files)) { cmd.push_back(std::move(f)); }
-        auto [out, rc] = run_git(server_.repo_dir().string(), cmd);
+        auto [out, rc] = run_git(server_, cmd);
         logger->info("[git.add] files='{}' exit={}", files, rc);
         return make_git_response(out, rc);
     }
@@ -527,7 +492,7 @@ public:
      * @param args_json JSON with optional "files".
      * @return ServerResponse with reset output.
      * @utility
-     * @version 2.14.4
+     * @version 2.14.8
      */
     ServerResponse execute(const std::string& args_json) override {
         auto args = nlohmann::json::parse(args_json);
@@ -537,7 +502,7 @@ public:
                 cmd.push_back(std::move(f));
             }
         }
-        auto [out, rc] = run_git(server_.repo_dir().string(), cmd);
+        auto [out, rc] = run_git(server_, cmd);
         logger->info("[git.reset] exit={}", rc);
         return make_git_response(out, rc);
     }
@@ -556,21 +521,24 @@ private:
  *
  * @param repo_dir Repository root directory.
  * @param data_dir Path to bundled data directory.
+ * @param timeout_seconds Per-command wall-clock limit (gh#140).
  * @req REQ-MCP-001
  * @req REQ-MCP-023
- * @version 2.3.7
+ * @version 2.14.8
  */
 GitServer::GitServer(
     const std::filesystem::path& repo_dir,
-    const std::string& data_dir)
+    const std::string& data_dir,
+    int timeout_seconds)
     : MCPServerBase("git")
-    , repo_dir_(repo_dir) {
+    , repo_dir_(repo_dir)
+    , timeout_seconds_(timeout_seconds) {
 
     create_git_tools(data_dir + "/tools");
     register_git_tools();
 
-    logger->info("GitServer initialized: repo='{}'",
-                 repo_dir_.string());
+    logger->info("GitServer initialized: repo='{}' timeout={}s",
+                 repo_dir_.string(), timeout_seconds_);
 }
 
 /**

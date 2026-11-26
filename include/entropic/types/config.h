@@ -974,6 +974,20 @@ struct BashConfig {
 };
 
 /**
+ * @brief Git MCP server configuration (v2.14.8, gh#140).
+ *
+ * `mcp.git.timeout_seconds` is the wall-clock limit on one git command.
+ * On expiry git's process group is killed and the model is told the limit.
+ * Git had no limit at all, so a hook, a lock, a credential prompt or a
+ * network remote held the turn forever. Must be >= 1, as for bash.
+ *
+ * @version 2.14.8
+ */
+struct GitConfig {
+    int timeout_seconds = 60;  ///< Per-command wall-clock limit (>= 1)
+};
+
+/**
  * @brief Reconnection policy configuration for external MCP servers.
  * @version 1.8.7
  */
@@ -1008,6 +1022,7 @@ struct MCPConfig {
     bool enable_web = false;         ///< Web server — placeholder, off by default (v2.14.0, gh#174)
     FilesystemConfig filesystem;     ///< Filesystem server config
     BashConfig bash;                 ///< Bash server config (v2.13.0)
+    GitConfig git;                   ///< Git server config (v2.14.8, gh#140)
     ExternalMCPConfig external;      ///< External MCP server config (Entropic-as-server)
     /// @brief Seconds an external MCP server gets to come up: the initialize
     /// handshake and its tools/list, on first connect and on every reconnect

@@ -2,8 +2,6 @@
 
 | REQ | Name | Functions Changed |
 |-----|------|-------------------|
-| REQ-INFER-002 | Teardown releases every model, context and adapter handle | do_load_active |
-| REQ-INFER-019 | Model pool dedup and VRAM residency policy govern which tier is resident | resolve_offload, cpu_only_devices, apply_cpu_side_params |
-| REQ-INFER-027 | Expert-tensor offload places routed experts on the host while attention and KV stay resident (EXPERIMENTAL) | build_load_mparams, do_load_active |
+| REQ-INFER-019 | Model pool dedup and VRAM residency policy govern which tier is resident | try_smaller_ubatch, read_kv_cost, read_gguf_shape, kv_cell_cost, kv_cache_bytes, kv_term_bytes, estimate_vram_footprint, recommend_context_length |
 
-**Total: 3 requirement(s) affected, 6 function(s) changed**
+**Total: 1 requirement(s) affected, 8 function(s) changed**

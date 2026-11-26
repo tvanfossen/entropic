@@ -91,6 +91,8 @@ add_executable(entropic-inference-tests
     inference/tier_grammar_gate_test.cpp
     inference/empty_content_diagnosis_test.cpp
     inference/vram_footprint_test.cpp
+    # v2.14.7 (gh#235): KV priced from the attention shape.
+    inference/kv_shape_test.cpp
     # gh#136 (v2.10.4): 316 sanitized at INGRESS, not per-egress-site.
     inference/utf8_ingress_invariant_test.cpp
     # gh#134/gh#58 (v2.10.4): the new per-turn staged backend state must be

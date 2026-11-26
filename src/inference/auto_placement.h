@@ -154,7 +154,7 @@ inline uint64_t compute_allowance_bytes(const FootprintInputs& base,
  * @param[out] used Estimated bytes for this candidate.
  * @return True when the estimate is known and within budget.
  * @utility
- * @version 2.13.1
+ * @version 2.14.7
  */
 inline bool placement_fits(const FootprintInputs& base,
                            const GgufShape& shape,
@@ -171,6 +171,7 @@ inline bool placement_fits(const FootprintInputs& base,
     in.block_count = shape.block_count;
     in.block_bytes = shape.block_bytes;
     in.non_block_bytes = shape.non_block_bytes;
+    if (shape.kv.known) { in.kv = shape.kv; }  // gh#235
     in.host_expert_bytes =
         shape.expert_bytes_per_block() * static_cast<uint64_t>(cpu_moe_layers);
     const FootprintEstimate est = estimate_vram_footprint(in);
@@ -281,7 +282,7 @@ inline bool try_fewer_layers(const GgufShape& shape,
  * @param[out] out Filled in on success, including the chosen n_ubatch.
  * @return True when some reduced ubatch fits everything.
  * @req REQ-INFER-019
- * @version 2.13.2
+ * @version 2.14.7
  */
 inline bool try_smaller_ubatch(const GgufShape& shape,
                                const FootprintInputs& base,
@@ -293,7 +294,9 @@ inline bool try_smaller_ubatch(const GgufShape& shape,
         const uint64_t allowance = compute_allowance_bytes(base, ub);
         const uint64_t budget =
             free_vram_bytes > allowance ? free_vram_bytes - allowance : 0;
-        if (!try_fully_resident(shape, base, budget, out)) { continue; }
+        FootprintInputs at_ub = base;  // gh#235: SWA cells track the ubatch
+        at_ub.n_ubatch = ub;
+        if (!try_fully_resident(shape, at_ub, budget, out)) { continue; }
         out->n_ubatch = ub;
         out->reason = "fully resident at a reduced n_ubatch";
         return true;

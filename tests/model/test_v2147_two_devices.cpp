@@ -74,7 +74,9 @@ void write_handle_dir(const fs::path& dir, const std::string& model_block,
                "mcp:\n  working_dir: " + dir.string() + "\n"
                // Kept after the test: llama_ggml.log there records the real
                // model / KV / compute buffer sizes, the evidence for the
-               // gpu_layers auto estimate (gh#235 investigation).
+               // gpu_layers auto estimate (gh#235 investigation). It is only
+               // written with ggml_logging on; the first gate run omitted it.
+               "ggml_logging: true\n"
                "log_dir: " + (fs::path(TEST_REPORTS_DIR) / "logs"
                               / ("v2147_two_devices_" + dir.filename().string()))
                                  .string() + "\n"

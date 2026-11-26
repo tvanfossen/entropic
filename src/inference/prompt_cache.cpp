@@ -27,7 +27,7 @@ auto logger = entropic::log::get("inference.prompt_cache");
  * @param data Input byte range.
  * @param len Byte count.
  * @return 64-bit hash.
- * @utility
+ * @req REQ-INFER-017
  * @version 1.8.3
  */
 uint64_t fnv1a_64(const char* data, size_t len) {
@@ -61,7 +61,7 @@ PromptCache::PromptCache(size_t max_bytes)
  * @param prompt_text Full system prompt string.
  * @param model_path Model file path string.
  * @return CacheKey with combined hash.
- * @utility
+ * @req REQ-INFER-017
  * @version 1.8.3
  */
 CacheKey PromptCache::make_key(std::string_view prompt_text,
@@ -85,7 +85,7 @@ CacheKey PromptCache::make_key(std::string_view prompt_text,
  * @param data Raw KV cache bytes (moved).
  * @param token_count Prompt tokens covered.
  * @return true if stored, false if too large.
- * @utility
+ * @req REQ-INFER-017
  * @version 1.8.3
  */
 bool PromptCache::store(const CacheKey& key,
@@ -148,7 +148,7 @@ bool PromptCache::store(const CacheKey& key,
  *
  * @param key Hash to look up.
  * @return Pointer to entry on hit, nullptr on miss.
- * @utility
+ * @req REQ-INFER-017
  * @version 2.0.0
  */
 const CacheEntry* PromptCache::lookup(const CacheKey& key) {
@@ -177,7 +177,7 @@ const CacheEntry* PromptCache::lookup(const CacheKey& key) {
 
 /**
  * @brief Evict all entries.
- * @utility
+ * @req REQ-INFER-017
  * @version 1.8.3
  */
 void PromptCache::clear() {
@@ -192,7 +192,7 @@ void PromptCache::clear() {
 /**
  * @brief Current total bytes consumed.
  * @return Byte count.
- * @utility
+ * @req REQ-INFER-017
  * @version 1.8.3
  */
 size_t PromptCache::bytes_used() const {
@@ -203,7 +203,7 @@ size_t PromptCache::bytes_used() const {
 /**
  * @brief Number of cached entries.
  * @return Entry count.
- * @utility
+ * @req REQ-INFER-017
  * @version 1.8.3
  */
 size_t PromptCache::entry_count() const {
@@ -214,7 +214,7 @@ size_t PromptCache::entry_count() const {
 /**
  * @brief Cache performance statistics.
  * @return Copy of current stats.
- * @utility
+ * @req REQ-INFER-017
  * @version 1.8.3
  */
 CacheStats PromptCache::stats() const {
@@ -229,7 +229,7 @@ CacheStats PromptCache::stats() const {
  * until bytes_used_ + needed_bytes <= max_bytes_.
  *
  * @param needed_bytes Space required for the incoming entry.
- * @utility
+ * @req REQ-INFER-017
  * @version 1.8.3
  */
 void PromptCache::evict_until(size_t needed_bytes) {

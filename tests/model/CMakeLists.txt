@@ -198,6 +198,9 @@ set_tests_properties(model/test-v2147-todo-anchor PROPERTIES TIMEOUT 480)
 # v2.14.7 (gh#235): a CPU handle with MTP and a GPU handle generate at once.
 add_model_test(test-v2147-two-devices test_v2147_two_devices.cpp)
 set_tests_properties(model/test-v2147-two-devices PROPERTIES TIMEOUT 900)
+# v2.14.8 (gh#258): was a hidden unit case; now a gate runs it.
+add_model_test(test-gh58-two-gpu-handles test_gh58_two_gpu_handles.cpp)
+set_tests_properties(model/test-gh58-two-gpu-handles PROPERTIES TIMEOUT 480)
 set_tests_properties(model/test-v2147-length-loop PROPERTIES TIMEOUT 480)
 # v2.14.8 (gh#255): a phase switched mid-run reaches the backend.
 add_model_test(test-v2148-phase-apply test_v2148_phase_apply.cpp)

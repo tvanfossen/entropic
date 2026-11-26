@@ -388,7 +388,8 @@ private:
             fm += "max_iterations: "
                 + std::to_string(t.max_iterations) + "\n";
         }
-        if (t.max_consecutive_empty_turns > 0) {
+        // v2.14.8: 0 is meaningful (fail on the first empty turn); -1 = unset.
+        if (t.max_consecutive_empty_turns >= 0) {
             fm += "max_consecutive_empty_turns: "
                 + std::to_string(t.max_consecutive_empty_turns) + "\n";
         }

@@ -15,6 +15,8 @@
 
 #pragma once
 
+#include "completion_gate.h"
+
 #include <entropic/config/identity.h>
 #include <entropic/core/engine_types.h>
 
@@ -154,6 +156,47 @@ inline void read_dynamic_identity_fields(const nlohmann::json& j,
 }
 
 /**
+ * @brief Refuse an empty allowed_tools or bash_commands list (gh#211, gh#257).
+ *
+ * An empty list means "none" for a static identity, but IdentityConfig
+ * cannot tell that from "not declared". It is refused rather than left to
+ * silently mean every tool or every command.
+ *
+ * @param j Identity JSON object.
+ * @param cfg The fields read from it.
+ * @return "" when acceptable; otherwise the reason.
+ * @req REQ-IDEN-002
+ * @version 2.14.8
+ */
+inline std::string dynamic_empty_list_error(const nlohmann::json& j,
+                                            const IdentityConfig& cfg) {
+    std::string err;
+    if (j.contains("allowed_tools") && cfg.allowed_tools.empty()) {
+        err = "allowed_tools: an empty list is not supported on a dynamic "
+              "identity; omit the field to allow every tool";
+    } else if (j.contains("bash_commands") && cfg.bash_commands.empty()) {
+        err = "bash_commands: an empty list is not supported on a dynamic "
+              "identity; omit the field to allow every command";
+    }
+    return err;
+}
+
+/**
+ * @brief Refuse a dynamic identity that owes a completion it cannot call
+ *        (gh#213).
+ * @param cfg Parsed identity (an empty allowed_tools = not declared).
+ * @return "" when it can conclude; otherwise the refusal, naming it.
+ * @req REQ-LOOP-004
+ * @version 2.14.8
+ */
+inline std::string dynamic_completion_error(const IdentityConfig& cfg) {
+    std::optional<std::vector<std::string>> allowed;
+    if (!cfg.allowed_tools.empty()) { allowed = cfg.allowed_tools; }
+    return unfinishable_completion_error(cfg.name, cfg.explicit_completion,
+                                         allowed);
+}
+
+/**
  * @brief Build an IdentityConfig from create/update JSON (gh#225).
  *
  * Type errors throw nlohmann::json::exception; the caller maps that to
@@ -164,7 +207,7 @@ inline void read_dynamic_identity_fields(const nlohmann::json& j,
  * @param[out] cfg Filled config, origin DYNAMIC.
  * @return Empty on success; otherwise the reason, for last_error.
  * @req REQ-IDEN-002
- * @version 2.14.8
+ * @version 2.14.8 [reviewed 2]
  */
 inline std::string identity_config_from_json(const nlohmann::json& j,
                                              const std::string& name,
@@ -173,19 +216,8 @@ inline std::string identity_config_from_json(const nlohmann::json& j,
                                     : std::string("config must be an object");
     cfg.name = name;
     if (err.empty()) { read_dynamic_identity_fields(j, cfg); }
-    // An empty list means "no tools" for a static identity (gh#211), but
-    // IdentityConfig cannot tell that from "not declared". Refuse it rather
-    // than let [] silently mean every tool.
-    if (err.empty() && j.contains("allowed_tools")
-        && cfg.allowed_tools.empty()) {
-        err = "allowed_tools: an empty list is not supported on a dynamic "
-              "identity; omit the field to allow every tool";
-    }
-    if (err.empty() && j.contains("bash_commands")
-        && cfg.bash_commands.empty()) {  // gh#257, same reason
-        err = "bash_commands: an empty list is not supported on a dynamic "
-              "identity; omit the field to allow every command";
-    }
+    if (err.empty()) { err = dynamic_empty_list_error(j, cfg); }
+    if (err.empty()) { err = dynamic_completion_error(cfg); }  // gh#213
     if (err.empty() && j.contains("mcp_keys")) {
         err = parse_dynamic_mcp_keys(j.at("mcp_keys"), cfg.mcp_keys);
     }

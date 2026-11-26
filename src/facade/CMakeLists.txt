@@ -66,6 +66,7 @@ target_include_directories(entropic-facade
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
         ${CMAKE_SOURCE_DIR}/src/inference  # LlamaCppBackend for adapter wiring
+        ${CMAKE_SOURCE_DIR}/src/core       # gh#213: completion_gate.h
         ${CMAKE_SOURCE_DIR}/extern/llama.cpp/include       # llama.h
         ${CMAKE_SOURCE_DIR}/extern/llama.cpp/ggml/include  # ggml.h
 )

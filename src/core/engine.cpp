@@ -13,6 +13,7 @@
 #include <entropic/types/logging.h>
 
 #include "message_json.h"
+#include "completion_gate.h"
 #include "turn_failure.h"
 #include <entropic/types/run_scope.h>
 #include <entropic/types/tool_result.h>
@@ -1195,6 +1196,23 @@ bool AgentEngine::handle_terminal_finish_reasons(
 }
 
 /**
+ * @brief Split a comma-separated list (the get_tier_param form).
+ * @param csv Comma-separated names.
+ * @return The names, in order.
+ * @utility
+ * @version 2.14.8
+ */
+static std::vector<std::string> split_csv(const std::string& csv) {
+    std::vector<std::string> out;
+    std::stringstream in(csv);
+    std::string item;
+    while (std::getline(in, item, ',')) {
+        if (!item.empty()) { out.push_back(item); }
+    }
+    return out;
+}
+
+/**
  * @brief How many empty or tool-less turns a tier may take before failing.
  * @param tier Tier name.
  * @return max_consecutive_empty_turns for the tier, default 3 (gh#123).
@@ -1220,18 +1238,29 @@ int AgentEngine::empty_turn_ceiling(const std::string& tier) const {
  * @param ctx Loop context.
  * @param owes_call true when the tier requires explicit completion.
  * @return The [SYSTEM] correction text.
- * @utility
- * @version 2.14.6
+ * @req REQ-LOOP-004
+ * @version 2.14.8
  */
 std::string AgentEngine::empty_turn_nudge(const LoopContext& ctx,
                                           bool owes_call) const {
-    std::string tools_hint =
-        "(entropic.complete, entropic.delegate, or entropic.inspect)";
+    // gh#213 (v2.14.8): name only the concluding tools this tier can call.
+    // The hint used to be the whole allowlist, or a default that named
+    // entropic.inspect, which concludes nothing.
+    std::optional<std::vector<std::string>> allowed;
     if (tier_res_.get_tier_param != nullptr) {
-        auto allowed = tier_res_.get_tier_param(
+        auto csv = tier_res_.get_tier_param(
             ctx.locked_tier, "allowed_tools", tier_res_.user_data);
-        if (!allowed.empty()) { tools_hint = "(" + allowed + ")"; }
+        if (!csv.empty()) { allowed = split_csv(csv); }
     }
+    // With none callable (configure refuses that; only a direct engine
+    // caller reaches it), name the tools the tier has (gh#121).
+    auto named = callable_concluding_tools(allowed);
+    if (named.empty() && allowed) { named = *allowed; }
+    std::string tools_hint;
+    for (const auto& t : named) {
+        tools_hint += (tools_hint.empty() ? "(" : ", ") + t;
+    }
+    tools_hint += tools_hint.empty() ? "" : ")";
     return owes_call
         ? "[SYSTEM] Your previous response contained no tool call. "
           "You must end every turn with exactly one tool call "

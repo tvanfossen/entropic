@@ -357,6 +357,65 @@ SCENARIO("v2.14.8: a bundled identity's phases reach the engine",
     std::filesystem::remove(gguf);
 }
 
+// gh#213 (v2.14.8): explicit_completion with an allowlist that excludes every
+// concluding tool could never finish a turn; configure now refuses it.
+SCENARIO("v2.14.8: configure refuses a tier that owes a completion it cannot call",
+         "[api][facade][identity][gh213][2.14.8][REQ-LOOP-004]") {
+    namespace fs = std::filesystem;
+    auto dir = fs::temp_directory_path() / "entropic_v2148_gh213";
+    fs::create_directories(dir);
+    auto gguf = dir / "m.gguf";
+    { std::ofstream touch(gguf); }
+    auto write_identity = [&](const std::string& tools) {
+        std::ofstream f(dir / "identity_strict.md");
+        f << "---\ntype: identity\nversion: 1\nname: strict\nfocus:\n  - x\n"
+          << "explicit_completion: true\nallowed_tools: " << tools
+          << "\n---\nYou answer.\n";
+    };
+    auto configure = [&]() {
+        nlohmann::json cfg = {
+            {"log_level", "WARN"},
+            {"models", {{"default", "strict"}, {"defer_load", true},
+                        {"strict", {{"path", gguf.string()}, {"gpu_layers", 0},
+                                    {"identity", (dir / "identity_strict.md").string()}}}}},
+            {"routing", {{"fallback_tier", "strict"}}}};
+        entropic_handle_t h = nullptr;
+        REQUIRE(entropic_create(&h) == ENTROPIC_OK);
+        auto rc = entropic_configure(h, cfg.dump().c_str());
+        std::string err = entropic_last_error(h) ? entropic_last_error(h) : "";
+        entropic_destroy(h);
+        return std::make_pair(rc, err);
+    };
+    WHEN("allowed_tools is []") {
+        write_identity("[]");
+        auto [rc, err] = configure();
+        CHECK(rc == ENTROPIC_ERROR_INVALID_CONFIG);
+        CHECK(err.find("tier 'strict'") != std::string::npos);
+        CHECK(err.find("explicit_completion") != std::string::npos);
+    }
+    WHEN("allowed_tools holds only filesystem.read_file") {
+        write_identity("\n  - filesystem.read_file");
+        CHECK(configure().first == ENTROPIC_ERROR_INVALID_CONFIG);
+    }
+    WHEN("allowed_tools includes entropic.complete") {
+        write_identity("\n  - filesystem.read_file\n  - entropic.complete");
+        CHECK(configure().first == ENTROPIC_OK);
+    }
+    fs::remove_all(dir);
+}
+
+SCENARIO("v2.14.8: a dynamic identity that owes a completion it cannot call is refused",
+         "[api][facade][identity][gh213][2.14.8][REQ-LOOP-004]") {
+    ConfiguredHandle h;
+    REQUIRE(h.configured());
+    CHECK(entropic_create_identity(h,
+        R"({"name":"npc_mute","system_prompt":"Mute.","focus":["x"],)"
+        R"("allowed_tools":["filesystem.read_file"],"explicit_completion":true})")
+          == ENTROPIC_ERROR_INVALID_CONFIG);
+    const char* err = entropic_last_error(h);
+    CHECK(std::string(err ? err : "").find("tier 'npc_mute'") != std::string::npos);
+}
+
 // gh#257 (v2.14.8): populate_tier_info dropped a static identity's
 // top-level bash_commands (the bundled ones set it only per phase).
 SCENARIO("v2.14.8: a static identity's top-level bash_commands reaches the engine",
@@ -414,14 +473,16 @@ SCENARIO("v2.14.7: a dynamic identity is reachable by run_as from create "
     GIVEN("a dynamic identity created after configure") {
         REQUIRE(entropic_create_identity(h,
             R"({"name":"npc_guard","system_prompt":"You are a guard.",)"
-            R"("focus":["guard"],"allowed_tools":["filesystem.read_file"],)"
+            R"("focus":["guard"],)"
+            R"("allowed_tools":["filesystem.read_file","entropic.complete"],)"
             R"("explicit_completion":true})") == ENTROPIC_OK);
         THEN("the engine knows it, with its prompt and tool list") {
             CHECK(h.h->engine->has_tier("npc_guard"));
             CHECK(h.h->engine->tier_system_prompt("npc_guard")
                       .find("You are a guard.") != std::string::npos);
             CHECK(h.h->engine->get_tier_allowed_tools("npc_guard")
-                  == std::vector<std::string>{"filesystem.read_file"});
+                  == std::vector<std::string>{"filesystem.read_file",
+                                              "entropic.complete"});
         }
         AND_WHEN("it is updated") {
             REQUIRE(entropic_update_identity(h, "npc_guard",
@@ -1332,7 +1393,9 @@ TEST_CASE("gh#121 regression: configure populates engine's allowed_tools from id
         std::ofstream id(id_path);
         id << "---\ntype: identity\nversion: 1\nname: worker\n"
            << "focus:\n  - complete assigned tasks\n"
-           << "allowed_tools:\n  - editor.edit\n  - editor.append\n---\n"
+           << "allowed_tools:\n  - editor.edit\n  - editor.append\n"
+           // gh#213: explicit completion (the default) needs a concluding tool.
+           << "  - entropic.complete\n---\n"
            << "You are a worker tier.\n";
     }
 

@@ -489,6 +489,46 @@ SCENARIO("v2.14.7: a turn cut at max_output_tokens fails as "
     }
 }
 
+// gh#213 (v2.14.8): the nudge listed the whole allowlist, or a default that
+// named entropic.inspect, which concludes nothing. It now names only the
+// concluding tools the tier can call.
+SCENARIO("v2.14.8: the no-tool-call nudge names only concluding tools the tier can call",
+         "[engine][gh213][2.14.8][REQ-LOOP-004]")
+{
+    MockInference mock;
+    mock.response = "Here is my answer in prose.";
+    mock.tier = "lead";
+    mock.finish_reason = "stop";
+    mock.is_complete = false;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 4;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    TierResolutionInterface tri{};
+    tri.get_tier_param = [](const std::string& tier, const std::string& param,
+                            void* /*ud*/) -> std::string {
+        std::string v;
+        if (tier == "lead" && param == "explicit_completion") { v = "true"; }
+        if (tier == "lead" && param == "allowed_tools") {
+            v = "filesystem.read_file,entropic.complete";
+        }
+        return v;
+    };
+    engine.set_tier_resolution(tri);
+    auto out = engine.run(make_messages());
+    std::string nudge;
+    for (const auto& m : out) {
+        if (m.content.find("contained no tool call") != std::string::npos) {
+            nudge = m.content;
+        }
+    }
+    REQUIRE_FALSE(nudge.empty());
+    CHECK(nudge.find("(entropic.complete)") != std::string::npos);
+    CHECK(nudge.find("read_file") == std::string::npos);
+    CHECK(nudge.find("entropic.inspect") == std::string::npos);
+}
+
 SCENARIO("gh#209/#212: a turn that ends in ERROR records why, for the caller",
          "[engine][gh209][gh212][2.14.5]")
 {

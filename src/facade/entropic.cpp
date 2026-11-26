@@ -11,6 +11,7 @@
  */
 
 #include "engine_handle.h"
+#include "completion_gate.h"
 #include "dynamic_identity.h"
 #include "final_text.h"  // gh#209/#212 (v2.14.5)
 
@@ -2036,6 +2037,40 @@ static entropic_error_t validate_prompt_sources(
 }
 
 /**
+ * @brief Refuse a tier that owes a completion it cannot call (gh#213).
+ *
+ * Runs with validate_prompt_sources, before the model loads: it reads only
+ * identity frontmatter.
+ *
+ * @param h Engine handle carrying the parsed config.
+ * @param data_dir Resolved data directory.
+ * @return ENTROPIC_OK, or ENTROPIC_ERROR_INVALID_CONFIG with last_error
+ *         naming the tier.
+ * @req REQ-LOOP-004
+ * @version 2.14.8
+ */
+static entropic_error_t validate_completion_reachable(
+    entropic_handle_t h, const std::filesystem::path& data_dir) {
+    entropic_error_t rc = ENTROPIC_OK;
+    for (const auto& [name, tier] : h->config.models.tiers) {
+        if (rc != ENTROPIC_OK) { break; }
+        auto parsed = entropic::prompts::resolve_tier_identity_full(
+            tier, name, data_dir);
+        auto err = entropic::unfinishable_completion_error(
+            name,
+            entropic::prompts::derive_explicit_completion(
+                tier, parsed.frontmatter),
+            parsed.frontmatter.allowed_tools);
+        if (!err.empty()) {
+            h->last_error = err;
+            s_log->error("configure: {}", err);
+            rc = ENTROPIC_ERROR_INVALID_CONFIG;
+        }
+    }
+    return rc;
+}
+
+/**
  * @brief Warn about a tier grammar stem that resolves to nothing (gh#154).
  *
  * Runs AFTER thread_frontmatter_samplers — the common spelling of a tier
@@ -2077,10 +2112,12 @@ static void warn_tier_grammars_step(
  * refused at first use instead — the calls that register one need the
  * orchestrator this function is about to build.
  *
+ * v2.14.8 (gh#213): refuses an unfinishable explicit_completion tier.
+ *
  * @return ENTROPIC_OK on success, else the first failing step's
  *        error code.
  * @req REQ-API-004
- * @version 2.14.0
+ * @version 2.14.8
  */
 static entropic_error_t configure_common(entropic_handle_t h) {
     auto rc = reject_if_configured(h);
@@ -2096,6 +2133,9 @@ static entropic_error_t configure_common(entropic_handle_t h) {
     // cannot be loaded is a config error, and it is raised HERE — before
     // init_orchestrator loads the model.
     rc = validate_prompt_sources(h, data_dir);
+    if (rc == ENTROPIC_OK) {
+        rc = validate_completion_reachable(h, data_dir);  // gh#213
+    }
     if (rc == ENTROPIC_OK) {
         // gh#94 (v2.7.3): thread per-tier frontmatter samplers into the
         // config BEFORE the orchestrator snapshots it by value. The

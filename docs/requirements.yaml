@@ -5053,6 +5053,16 @@
 
     must fail loudly rather than burn the lead''s whole iteration budget.
 
+
+    v2.14.8 (gh#213): a tier that owes explicit completion but whose allowlist
+
+    excludes entropic.complete, entropic.delegate and entropic.pipeline is refused
+
+    at configure with ENTROPIC_ERROR_INVALID_CONFIG naming the tier (dynamic
+
+    identities too), and the no-tool-call nudge names only the concluding tools
+
+    the tier can call.
     '
   acceptance_criteria: 'Given a tier with explicit_completion and a model producing only
 
@@ -5094,7 +5104,7 @@
     /home/tvanfossen/Projects/entropic/tests/unit/core/engine_test.cpp
 
     '
-  version: 2.10.4
+  version: 2.14.8
 - id: REQ-LOOP-005
   name: Opt-in thinking-budget gating with nudge then a hard cut that carries the
     run's real output

@@ -628,12 +628,15 @@ add_executable(entropic-api-tests
     api/bridge_release_tool_test.cpp
     # gh#211 (v2.14.4): workspace_roots allowlist.
     api/workspace_roots_test.cpp
+    # v2.14.8 (gh#213): every bundled identity can finish a turn.
+    api/bundled_completion_test.cpp
 )
 
 # v2.1.1 (#3): serialize_messages_utf8_test.cpp #includes the private
 # json_serializers.h header from src/facade.
 target_include_directories(entropic-api-tests PRIVATE
     ${PROJECT_SOURCE_DIR}/src/facade
+    ${PROJECT_SOURCE_DIR}/src/core   # gh#213: completion_gate.h
 )
 
 # v2.1.2 (#4): api_version_test.cpp reads the repo-root VERSION file at

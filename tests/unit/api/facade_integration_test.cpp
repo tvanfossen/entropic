@@ -1315,23 +1315,18 @@ SCENARIO("entropic_get_default_compactor on NULL handle returns INVALID_HANDLE",
 // though the identity file declares allowed_tools.
 // GREEN after fix: swap fills h->tier_allowed_tools first.
 //
-// Requires gemma-4-E2B-it-Q8_0.gguf so we can load the lead tier and
-// reach wire_prompts_and_persistence. Tagged [.realmodel] to exclude
-// from the pre-commit unit suite; run explicitly or via the release gate.
+// v2.14.8 (gh#258): this was tagged [.realmodel] and loaded a real GGUF, so
+// no gate ran it, and it SKIPped when the file was missing. It tests
+// configure-time wiring only. With defer_load configure checks that the file
+// exists and loads nothing, so a placeholder serves and it now runs in the
+// unit suite.
 TEST_CASE("gh#121 regression: configure populates engine's allowed_tools from identity frontmatter",
-          "[api][facade][gh121][regression][2.9.19][.realmodel]") {
-    const char* home_cstr = std::getenv("HOME");
-    REQUIRE(home_cstr != nullptr);
-    std::filesystem::path gguf = std::filesystem::path(home_cstr)
-        / ".entropic" / "models" / "gemma-4-E2B-it-Q8_0.gguf";
-    if (!std::filesystem::is_regular_file(gguf)) {
-        SKIP("gemma-4-E2B-it-Q8_0.gguf not present — run `entropic download gemma4_e2b`");
-    }
-
-    // Write a minimal identity file with allowed_tools frontmatter.
+          "[api][facade][gh121][regression][2.9.19][2.14.8]") {
     auto tmp_dir = std::filesystem::temp_directory_path()
         / "entropic_gh121_reg_test";
     std::filesystem::create_directories(tmp_dir);
+    auto gguf = tmp_dir / "placeholder.gguf";
+    { std::ofstream touch(gguf); }
     auto id_path = tmp_dir / "identity_worker.md";
     {
         std::ofstream id(id_path);
@@ -1341,29 +1336,23 @@ TEST_CASE("gh#121 regression: configure populates engine's allowed_tools from id
            << "You are a worker tier.\n";
     }
 
-    // lead = default tier (loads the real model); worker = same GGUF (shared
-    // backend — no extra load) with the test identity. Only lead activates
-    // at configure time, so the test measures purely the init-order bug.
+    // lead = default tier; worker = same GGUF with the test identity.
     std::string gs = gguf.string();
     std::string is = id_path.string();
     std::string cfg =
         "{\"log_level\":\"WARN\",\"models\":{"
-        "\"default\":\"lead\","
+        "\"default\":\"lead\",\"defer_load\":true,"
         "\"lead\":{\"path\":\"" + gs + "\",\"adapter\":\"gemma4\","
-        "\"gpu_layers\":40,\"context_length\":8192},"
+        "\"gpu_layers\":0,\"context_length\":8192},"
         "\"worker\":{\"path\":\"" + gs + "\",\"adapter\":\"gemma4\","
-        "\"identity\":\"" + is + "\"}}}";
+        "\"identity\":\"" + is + "\"}},"
+        "\"routing\":{\"fallback_tier\":\"lead\"}}";
 
     entropic_handle_t h = nullptr;
     REQUIRE(entropic_create(&h) == ENTROPIC_OK);
     REQUIRE(h != nullptr);
-
-    auto rc = entropic_configure(h, cfg.c_str());
-    if (rc != ENTROPIC_OK || !h->engine) {
-        entropic_destroy(h);
-        std::filesystem::remove_all(tmp_dir);
-        SKIP("configure failed — env issue");
-    }
+    REQUIRE(entropic_configure(h, cfg.c_str()) == ENTROPIC_OK);
+    REQUIRE(h->engine);
 
     // RED before fix: populate_tier_info ran before cache_tier_allowed_tools;
     // engine's ChildContextInfo.allowed_tools is empty.

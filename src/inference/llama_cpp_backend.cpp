@@ -442,7 +442,7 @@ int model_expert_count(const llama_model* model) {
  *
  * @param config Validated model config.
  * @return true on success.
- * @utility
+ * @req REQ-INFER-001
  * @version 2.13.0 [reviewed]
  */
 bool LlamaCppBackend::do_load(const ModelConfig& config) {
@@ -593,7 +593,7 @@ llama_context_params build_cparams(const entropic::ModelConfig& cfg) {
  * v2.2.9 extracted the cparams builder to satisfy the SLOC gate.
  *
  * @return true on success.
- * @utility
+ * @req REQ-INFER-001
  * @version 2.14.7
  */
 bool LlamaCppBackend::do_activate() {
@@ -1009,7 +1009,7 @@ bool LlamaCppBackend::build_mtp_head(const std::string& head_path) {
  * deactivation; a failed warm-reload now nulls the handle (recoverable
  * via the next activate, which reloads from scratch).
  *
- * @utility
+ * @req REQ-INFER-001
  * @version 2.12.0
  */
 void LlamaCppBackend::do_deactivate() {
@@ -1054,7 +1054,7 @@ void LlamaCppBackend::do_deactivate() {
  * Extracted from do_deactivate to keep it under the knots ABC gate. On
  * success rebinds model_/vocab_/tokenizer_; on failure leaves model_ null
  * (recoverable — the next activate reloads from scratch).
- * @utility
+ * @req REQ-INFER-001
  * @version 2.13.0 [reviewed]
  */
 void LlamaCppBackend::reload_model_cpu_only() {
@@ -1079,7 +1079,7 @@ void LlamaCppBackend::reload_model_cpu_only() {
 /**
  * @brief Whole-file tier-model loads in this process (gh#148). See header.
  * @return Cumulative count.
- * @utility
+ * @req REQ-INFER-019
  * @version 2.13.0
  */
 std::uint64_t LlamaCppBackend::model_file_loads() {
@@ -1088,7 +1088,7 @@ std::uint64_t LlamaCppBackend::model_file_loads() {
 
 /**
  * @brief Reset the whole-file load counter (gh#148, test surface).
- * @utility
+ * @req REQ-INFER-019
  * @version 2.13.0
  */
 void LlamaCppBackend::reset_model_file_loads() {
@@ -1291,7 +1291,7 @@ std::vector<int32_t> LlamaCppBackend::tokenize_text(
  * @param tokens Token IDs to evaluate.
  * @param n_tokens Number of tokens (minimum 2).
  * @return LogprobResult with per-transition logprobs and perplexity.
- * @utility
+ * @req REQ-INFER-024
  * @version 1.10.2
  */
 LogprobResult LlamaCppBackend::do_evaluate_logprobs(
@@ -1346,7 +1346,7 @@ LogprobResult LlamaCppBackend::do_evaluate_logprobs(
  * concurrent demand (≤ n_parallel for a valid batch).
  *
  * @return Unused seq_id (starts at 1, 0 is generation).
- * @utility
+ * @req REQ-INFER-024
  * @version 2.8.0
  */
 llama_seq_id LlamaCppBackend::allocate_temp_seq_id() {
@@ -1362,7 +1362,7 @@ llama_seq_id LlamaCppBackend::allocate_temp_seq_id() {
 /**
  * @brief Release a temporary sequence ID back to the pool.
  * @param seq_id The seq_id to release.
- * @utility
+ * @req REQ-INFER-024
  * @version 1.10.2
  */
 void LlamaCppBackend::release_temp_seq_id(llama_seq_id seq_id) {
@@ -1380,7 +1380,7 @@ void LlamaCppBackend::release_temp_seq_id(llama_seq_id seq_id) {
  * @param next_token Token to score.
  * @param n_vocab Vocabulary size.
  * @return log P(next_token | context).
- * @utility
+ * @req REQ-INFER-024
  * @version 1.9.10
  */
 float LlamaCppBackend::extract_token_logprob(
@@ -2228,7 +2228,7 @@ std::string LlamaCppBackend::step_token(
  * @param on_token Per-token callback (nullptr for batch).
  * @param cancel Cancel flag (nullptr for batch).
  * @return GenerationResult.
- * @utility
+ * @req REQ-INFER-004
  * @version 2.8.0
  */
 GenerationResult LlamaCppBackend::decode_loop(
@@ -2336,7 +2336,8 @@ GenerationResult LlamaCppBackend::generate_after_prefill(
 
 /**
  * @brief Build a single error GenerationResult (gh#98 batch failures).
- * @utility
+ * @return A GenerationResult carrying the error.
+ * @req REQ-INFER-018
  * @version 2.8.0
  */
 static GenerationResult batch_error_result(const std::string& msg) {
@@ -2364,7 +2365,7 @@ static void fill_batch_cell(llama_batch& b, int k, llama_token tok,
 /**
  * @brief Build per-request sampler chains + KV sequence ids (gh#98).
  * @return false if any sampler chain could not be built.
- * @utility
+ * @req REQ-INFER-018
  * @version 2.13.0
  */
 bool LlamaCppBackend::prepare_batch_seqs(
@@ -2395,7 +2396,8 @@ bool LlamaCppBackend::prepare_batch_seqs(
 
 /**
  * @brief Prefill the shared prefix into seq 0 and seq_cp it to the others.
- * @utility
+ * @return false when a decode or sequence copy failed.
+ * @req REQ-INFER-018
  * @version 2.13.0
  */
 bool LlamaCppBackend::prefill_shared_and_fanout(
@@ -2423,7 +2425,8 @@ bool LlamaCppBackend::prefill_shared_and_fanout(
  *
  * Each sequence's suffix tokens are decoded at their real positions; only the
  * last token of each carries logits, recorded as that seq's first sample idx.
- * @utility
+ * @return false when the batch decode failed.
+ * @req REQ-INFER-018
  * @version 2.8.0
  */
 bool LlamaCppBackend::prefill_batch_suffixes(
@@ -2459,7 +2462,7 @@ bool LlamaCppBackend::prefill_batch_suffixes(
 
 /**
  * @brief Sample + accept + classify each still-active sequence (gh#98).
- * @utility
+ * @req REQ-INFER-018
  * @version 2.8.0
  */
 void LlamaCppBackend::sample_batch_active(std::vector<BatchSeq>& seqs) {
@@ -2487,7 +2490,7 @@ void LlamaCppBackend::sample_batch_active(std::vector<BatchSeq>& seqs) {
  * tokens — the multi-seq throughput win. `last_gen_decode_calls_` counts the
  * decodes (≈ longest output), the observable that batching engaged (vs N·len
  * for a serial fallback).
- * @utility
+ * @req REQ-INFER-018
  * @version 2.8.0
  */
 void LlamaCppBackend::run_batch_gen_loop(
@@ -2515,7 +2518,8 @@ void LlamaCppBackend::run_batch_gen_loop(
 
 /**
  * @brief Detokenize each sequence into a GenerationResult (gh#98).
- * @utility
+ * @return One GenerationResult per request, in request order.
+ * @req REQ-INFER-018
  * @version 2.8.0
  */
 std::vector<GenerationResult> LlamaCppBackend::build_batch_results(
@@ -2534,7 +2538,7 @@ std::vector<GenerationResult> LlamaCppBackend::build_batch_results(
 
 /**
  * @brief Release every batch sequence's temp seq_id (seq 0 excluded, gh#98).
- * @utility
+ * @req REQ-INFER-018
  * @version 2.13.0
  */
 void LlamaCppBackend::release_temp_seqs(std::vector<BatchSeq>& seqs) {
@@ -2557,7 +2561,8 @@ void LlamaCppBackend::release_temp_seqs(std::vector<BatchSeq>& seqs) {
  * own grammar). `last_prefill_tokens_` holds `shared + Σ suffix` (prefix
  * prefilled once); `last_gen_decode_calls_` holds the batched step count.
  *
- * @utility
+ * @return One GenerationResult per request, in request order.
+ * @req REQ-INFER-018
  * @version 2.13.0
  */
 std::vector<GenerationResult> LlamaCppBackend::run_batched_decode(
@@ -2614,7 +2619,7 @@ std::vector<GenerationResult> LlamaCppBackend::run_batched_decode(
  * @param params Per-request generation params.
  * @param cancel Cancel flag.
  * @return One result per request, in input order.
- * @utility
+ * @req REQ-INFER-018
  * @version 2.8.0
  */
 std::vector<GenerationResult> LlamaCppBackend::do_generate_batch(
@@ -3228,7 +3233,8 @@ namespace {
 
 /**
  * @brief True when any message carries an IMAGE content part.
- * @utility
+ * @return true when any message has an image part.
+ * @req REQ-INFER-025
  * @version 2.1.8
  */
 bool any_image_in(const std::vector<Message>& messages) {
@@ -3247,7 +3253,7 @@ bool any_image_in(const std::vector<Message>& messages) {
  *
  * @param messages Original messages.
  * @return New message vector with image parts removed.
- * @utility
+ * @req REQ-INFER-025
  * @version 2.1.8
  */
 std::vector<Message> strip_image_parts(
@@ -3558,7 +3564,7 @@ void LlamaCppBackend::bind_session_slot(const GenerationParams& params) {
  * @param messages Conversation history.
  * @param params Generation parameters.
  * @return GenerationResult.
- * @utility
+ * @req REQ-INFER-004
  * @version 2.12.0
  */
 GenerationResult LlamaCppBackend::do_generate(
@@ -3581,7 +3587,8 @@ GenerationResult LlamaCppBackend::do_generate(
 
 /**
  * @brief Text-only generate body (v2.1.8, extracted for knots SLOC).
- * @utility
+ * @return The generation result.
+ * @req REQ-INFER-004
  * @version 2.13.2
  */
 GenerationResult LlamaCppBackend::do_generate_text_only(
@@ -3637,7 +3644,8 @@ GenerationResult LlamaCppBackend::do_generate_text_only(
  * a null on_token (it already polls cancel). Text-only branch goes
  * through `do_generate_text_only(messages, params, cancel)`.
  *
- * @utility
+ * @return The generation result.
+ * @req REQ-INFER-004
  * @version 2.4.2
  */
 GenerationResult LlamaCppBackend::do_generate(
@@ -3733,7 +3741,7 @@ GenerationResult LlamaCppBackend::do_generate_text_only(
  * @param on_token Per-token callback.
  * @param cancel Atomic cancel flag.
  * @return GenerationResult.
- * @utility
+ * @req REQ-INFER-004
  * @version 2.1.8
  */
 GenerationResult LlamaCppBackend::do_generate_streaming(
@@ -3822,7 +3830,7 @@ GenerationResult LlamaCppBackend::do_generate_streaming_text_only(
  * `generate_speculative_with_draft` directly. (v2.1.11, gh#36)
  *
  * @return GenerationResult with NOT_SUPPORTED.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11 [reviewed]
  */
 GenerationResult LlamaCppBackend::do_generate_speculative(
@@ -4021,7 +4029,7 @@ common_params_sampling to_common_sampling(
  * @param ctx llama_context to prefill.
  * @param tokens Full input token sequence.
  * @return true on success, false on llama_decode failure.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 bool spec_prefill_minus_last(
@@ -4130,7 +4138,7 @@ static void spec_cleanup(SpeculativeRunState& state) {
 /**
  * @brief Build the target batch [id_last, draft0, ..., draftN-1].
  * @param state Kernel state.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 static void spec_build_batch(SpeculativeRunState& state) {
@@ -4149,7 +4157,7 @@ static void spec_build_batch(SpeculativeRunState& state) {
  * @brief Decode the speculative batch on both contexts. Populates
  *        state.error_* on failure.
  * @return true on success, false on decode failure.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11 [reviewed]
  */
 static bool spec_decode_both(SpeculativeRunState& state) {
@@ -4180,7 +4188,7 @@ static bool spec_decode_both(SpeculativeRunState& state) {
 /**
  * @brief Trigger draft generation via common_speculative_draft.
  * @return Number of draft tokens proposed.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.13.0
  */
 static int spec_run_draft(SpeculativeRunState& state) {
@@ -4206,7 +4214,8 @@ static int spec_run_draft(SpeculativeRunState& state) {
  *  - "length"  reached max_tokens
  *  - "cancel"  cancel flag set (sets error_code=CANCELLED)
  *
- * @utility
+ * @return The stop signal: "" to continue, or eos, stop, length or cancel.
+ * @req REQ-INFER-016
  * @version 2.9.2
  */
 static std::string spec_emit_token(
@@ -4255,7 +4264,7 @@ static std::string spec_emit_token(
  */
 /**
  * @brief Snapshot draft state before drafting (when use_ckpt_dft).
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 static void spec_ckpt_save_dft(SpeculativeRunState& state) {
@@ -4275,7 +4284,7 @@ static void spec_ckpt_save_dft(SpeculativeRunState& state) {
 /**
  * @brief Snapshot target state right before the target decode of
  *        the speculative batch (when use_ckpt_tgt + non-empty draft).
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 static void spec_ckpt_save_tgt(SpeculativeRunState& state) {
@@ -4289,7 +4298,7 @@ static void spec_ckpt_save_tgt(SpeculativeRunState& state) {
 /**
  * @brief Restore the draft's pre-draft state so the upcoming
  *        target-batch decode on the draft re-fills cleanly.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 static void spec_ckpt_restore_dft(SpeculativeRunState& state) {
@@ -4308,7 +4317,7 @@ static void spec_ckpt_restore_dft(SpeculativeRunState& state) {
  *        outer loop to re-decode with the partial accept as the new
  *        draft. Matches speculative-simple's partial-acceptance
  *        path lines 258-281.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 static void spec_rollback_partial(
@@ -4351,7 +4360,7 @@ static void spec_rollback_partial(
  * no-op (their KV is restored via the checkpoint dance in
  * `spec_rollback_partial` instead).
  *
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11 [reviewed]
  */
 static void spec_trim_rejected_drafts(SpeculativeRunState& state) {
@@ -4364,7 +4373,8 @@ static void spec_trim_rejected_drafts(SpeculativeRunState& state) {
 /**
  * @brief Walk accepted ids, emit tokens via callback, update state.
  *        Returns true if the outer loop should stop.
- * @utility
+ * @return true when the outer loop should stop.
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 static bool spec_commit_accepted(
@@ -4399,7 +4409,7 @@ static bool spec_commit_accepted(
  *
  * @param state Speculative run state.
  * @return Number of tokens drafted this round.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.3.7
  */
 static int spec_prepare_draft(SpeculativeRunState& state) {
@@ -4417,7 +4427,8 @@ static int spec_prepare_draft(SpeculativeRunState& state) {
 
 /**
  * @brief Run one speculative accept round; return false to stop.
- * @utility
+ * @return false when the loop should stop.
+ * @req REQ-INFER-016
  * @version 2.3.7
  */
 static bool spec_accept_round(
@@ -4476,7 +4487,7 @@ static bool spec_accept_round(
  * NO-seq_rm targets/drafts cannot be supported.
  *
  * @return Empty string on success, diagnostic on failure.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11 [reviewed]
  */
 static std::string spec_check_preconditions(
@@ -4535,7 +4546,7 @@ static std::string spec_check_preconditions(
  * @param n_draft_max Draft cap (<=0 → 16).
  * @param draft_path Draft model path (gates DRAFT_SIMPLE upstream).
  * @return Empty on success, diagnostic on failure.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.10.4
  */
 static std::string spec_init_sampler_and_decoder(
@@ -4582,7 +4593,8 @@ static std::string spec_init_sampler_and_decoder(
 
 /**
  * @brief Initialize speculative run state (prefill + sampler + decoder).
- * @utility
+ * @return "" on success, otherwise the error message.
+ * @req REQ-INFER-016
  * @version 2.10.4
  */
 static std::string spec_init_run(
@@ -4610,7 +4622,7 @@ static std::string spec_init_run(
 
 /**
  * @brief Run the accept-round loop until completion / EOS / cancel.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 static void spec_run_loop(
@@ -4753,7 +4765,7 @@ static GenerationResult spec_finalize(
  * @param draft_path Draft model path.
  * @param t0 Start timestamp for timing.
  * @return GenerationResult.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.10.4
  */
 static GenerationResult spec_run_from_tokens(
@@ -4788,7 +4800,8 @@ static GenerationResult spec_run_from_tokens(
  * v2.14.6: reads the tool grammar through active_tool_grammar(), so a
  * toolless call is not handed the sticky capture of an earlier tooled one.
  *
- * @utility
+ * @return The generation result.
+ * @req REQ-INFER-016
  * @version 2.14.6
  */
 GenerationResult LlamaCppBackend::generate_speculative_with_draft(
@@ -4853,7 +4866,7 @@ namespace {
  * The impl reads dp.id_last/n_past + the carried pending_h; the draft
  * tokens land in state.draft.
  * @return Number of draft tokens proposed.
- * @utility
+ * @req REQ-INFER-015
  * @version 2.13.0
  */
 int mtp_run_draft(SpeculativeRunState& state, int n_max) {
@@ -4876,7 +4889,7 @@ int mtp_run_draft(SpeculativeRunState& state, int n_max) {
  * very same batch (it harvests the rows the next draft needs). The
  * caller never decodes ctx_dft (shared-KV: process() skips it).
  * @return true on success; sets state.error_* on failure.
- * @utility
+ * @req REQ-INFER-015
  * @version 2.9.0
  */
 bool mtp_decode_and_process(SpeculativeRunState& state) {
@@ -4937,7 +4950,8 @@ bool mtp_accept_round(
  *
  * Built with common_batch_add (full seq metadata) — process() asserts
  * n_seq_id[k]==1, which llama_batch_get_one cannot satisfy.
- * @utility
+ * @return false when the target decode or the MTP process step failed.
+ * @req REQ-INFER-015
  * @version 2.9.0
  */
 bool mtp_process_chunk(SpeculativeRunState& state, int off, int chunk) {
@@ -5287,7 +5301,7 @@ GenerationResult LlamaCppBackend::generate_mtp(
  * @param prompt Raw prompt string.
  * @param params Generation parameters.
  * @return GenerationResult.
- * @utility
+ * @req REQ-INFER-004
  * @version 2.12.0
  */
 GenerationResult LlamaCppBackend::do_complete(
@@ -5370,7 +5384,7 @@ bool LlamaCppBackend::do_supports(BackendCapability cap) const {
 /**
  * @brief Return backend name.
  * @return "llama.cpp".
- * @utility
+ * @req REQ-INFER-024
  * @version 1.9.13
  */
 std::string LlamaCppBackend::do_backend_name() const {
@@ -5380,7 +5394,7 @@ std::string LlamaCppBackend::do_backend_name() const {
 /**
  * @brief Populate backend metadata from llama.cpp model.
  * @return BackendInfo with model-specific details.
- * @utility
+ * @req REQ-INFER-024
  * @version 1.9.13
  */
 BackendInfo LlamaCppBackend::do_info() const {
@@ -5414,7 +5428,7 @@ BackendInfo LlamaCppBackend::do_info() const {
  * @brief Clear KV cache or recurrent hidden state.
  * @param seq_id Sequence ID, or -1 for all sequences.
  * @return true on success.
- * @utility
+ * @req REQ-INFER-024
  * @version 1.9.13
  */
 bool LlamaCppBackend::do_clear_state(int seq_id) {
@@ -5443,7 +5457,7 @@ bool LlamaCppBackend::do_clear_state(int seq_id) {
  * @param seq_id llama sequence id (the C API path passes 0).
  * @param buffer Output; resized to the exact state size.
  * @return true when llama.cpp emitted the full sized blob.
- * @utility
+ * @req REQ-INFER-024
  * @version 2.4.0
  */
 bool LlamaCppBackend::do_save_state(
@@ -5470,7 +5484,7 @@ bool LlamaCppBackend::do_save_state(
  * @return true when llama_state_seq_set_data reports a non-zero
  *         accepted size (per the llama.cpp contract: positive=ok,
  *         zero=failed to load).
- * @utility
+ * @req REQ-INFER-024
  * @version 2.4.0
  */
 bool LlamaCppBackend::do_restore_state(

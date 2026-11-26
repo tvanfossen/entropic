@@ -23,6 +23,21 @@
       "functions": [
         {
           "name": "entropic_create_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_destroy_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_create_identity",
           "file": "src/facade/entropic.cpp",
           "version": "2.14.7"
         },
@@ -34,6 +49,17 @@
         {
           "name": "entropic_destroy_identity",
           "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-COMPACT-001",
+      "req_name": "Threshold compaction preserving task-bearing messages, snapshot first",
+      "functions": [
+        {
+          "name": "save_snapshot",
+          "file": "src/core/compaction.cpp",
           "version": "2.14.7"
         }
       ]
@@ -54,11 +80,6 @@
       "req_name": "Delegation admission guards reject before a child loop runs",
       "functions": [
         {
-          "name": "is_delegation_repeat_blocked",
-          "file": "src/core/engine.cpp",
-          "version": "2.3.0"
-        },
-        {
           "name": "delegation_pair_block_reason",
           "file": "src/core/engine.cpp",
           "version": "2.14.7"
@@ -69,24 +90,9 @@
           "version": "2.14.7"
         },
         {
-          "name": "push_delegation_cycle_rejected",
-          "file": "src/core/engine.cpp",
-          "version": "2.0.6-rc16"
-        },
-        {
-          "name": "push_delegation_repeat_blocked",
-          "file": "src/core/engine.cpp",
-          "version": "2.3.0"
-        },
-        {
           "name": "push_delegation_pair_blocked",
           "file": "src/core/engine.cpp",
           "version": "2.14.7"
-        },
-        {
-          "name": "push_delegation_isolation_unsafe",
-          "file": "src/core/engine.cpp",
-          "version": "2.13.0"
         },
         {
           "name": "reject_delegation_if_guarded",
@@ -105,14 +111,24 @@
       "req_name": "Delegation lifecycle from preconditions to result fold-back",
       "functions": [
         {
-          "name": "persist_run_conversation",
-          "file": "src/core/engine.cpp",
+          "name": "save_child_conversation",
+          "file": "src/core/delegation.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "push_delegation_result",
+          "name": "run_child",
+          "file": "src/core/delegation.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "build_child_result",
+          "file": "src/core/delegation.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "persist_run_conversation",
           "file": "src/core/engine.cpp",
-          "version": "2.0.2"
+          "version": "2.14.7"
         },
         {
           "name": "execute_pending_delegation",
@@ -122,13 +138,29 @@
       ]
     },
     {
-      "req_id": "REQ-DELEG-005",
-      "req_name": "Opt-in delegation sandbox isolation, wired end to end",
+      "req_id": "REQ-DELEG-003",
+      "req_name": "Relay-single-delegate promotion with coverage-gap suppression",
       "functions": [
         {
-          "name": "push_delegation_isolation_unsafe",
-          "file": "src/core/engine.cpp",
-          "version": "2.13.0"
+          "name": "build_child_result",
+          "file": "src/core/delegation.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-HOOK-001",
+      "req_name": "Thread-safe hook dispatch with priority, chaining and isolation",
+      "functions": [
+        {
+          "name": "fire_pre",
+          "file": "include/entropic/core/hook_registry.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "fire_pre",
+          "file": "src/core/hook_registry.cpp",
+          "version": "2.14.7"
         }
       ]
     },
@@ -136,6 +168,11 @@
       "req_id": "REQ-HOOK-002",
       "req_name": "Engine fires hooks at every lifecycle boundary, including a vetoable completion",
       "functions": [
+        {
+          "name": "set_hooks",
+          "file": "include/entropic/inference/secondary_model_loader.h",
+          "version": "2.14.7"
+        },
         {
           "name": "set_hooks",
           "file": "src/inference/orchestrator.cpp",
@@ -163,7 +200,22 @@
           "version": "2.14.7"
         },
         {
+          "name": "seed_system_prompt_for_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
           "name": "set_tier_info",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "has_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "get_tier_allowed_tools",
           "file": "src/core/engine.cpp",
           "version": "2.14.7"
         },
@@ -174,6 +226,16 @@
         },
         {
           "name": "tri_resolve_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "tri_tier_exists",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "tri_get_tier_param",
           "file": "src/core/engine.cpp",
           "version": "2.14.7"
         },
@@ -189,6 +251,21 @@
       "req_name": "Identity lifecycle separates immutable static from dynamic identities",
       "functions": [
         {
+          "name": "entropic_create_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_destroy_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
           "name": "remove_tier_info",
           "file": "src/core/engine.cpp",
           "version": "2.14.7"
@@ -197,6 +274,16 @@
           "name": "validate_phases",
           "file": "src/core/identity_manager.cpp",
           "version": "2.14.8"
+        },
+        {
+          "name": "identity_config_from_json",
+          "file": "src/facade/dynamic_identity.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "child_info_for_identity",
+          "file": "src/facade/dynamic_identity.h",
+          "version": "2.14.7"
         },
         {
           "name": "register_dynamic_identity",
@@ -272,13 +359,34 @@
       ]
     },
     {
+      "req_id": "REQ-INFER-002",
+      "req_name": "Teardown releases every model, context and adapter handle",
+      "functions": [
+        {
+          "name": "do_load_active",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
       "req_id": "REQ-INFER-010",
       "req_name": "One template-first / adapter-second rule parses every raw emission",
       "functions": [
         {
-          "name": "iface_parse_tool_calls",
-          "file": "src/inference/interface_factory.cpp",
-          "version": "2.10.3"
+          "name": "try_template_parse",
+          "file": "src/inference/response_parse.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "prefer_complete_calls",
+          "file": "src/inference/response_parse.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "parse_model_response",
+          "file": "src/inference/response_parse.cpp",
+          "version": "2.14.7"
         }
       ]
     },
@@ -287,6 +395,21 @@
       "req_name": "Model pool dedup and VRAM residency policy govern which tier is resident",
       "functions": [
         {
+          "name": "resolve_offload",
+          "file": "src/inference/cpu_only_offload.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "cpu_only_devices",
+          "file": "src/inference/cpu_only_offload.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "apply_cpu_side_params",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        },
+        {
           "name": "refuse_residency",
           "file": "src/inference/orchestrator.cpp",
           "version": "2.14.7"
@@ -294,6 +417,17 @@
         {
           "name": "apply_tier_profile",
           "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-020",
+      "req_name": "Tier routing, handoff rules and secondary model roles",
+      "functions": [
+        {
+          "name": "ensure_loaded",
+          "file": "src/inference/secondary_model_loader.cpp",
           "version": "2.14.7"
         }
       ]
@@ -336,6 +470,22 @@
       ]
     },
     {
+      "req_id": "REQ-INFER-027",
+      "req_name": "Expert-tensor offload places routed experts on the host while attention and KV stay resident (EXPERIMENTAL)",
+      "functions": [
+        {
+          "name": "build_load_mparams",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "do_load_active",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
       "req_id": "REQ-LOOP-001",
       "req_name": "Agent state machine with observable, dual-channel transitions",
       "functions": [
@@ -343,11 +493,6 @@
           "name": "run",
           "file": "src/core/engine.cpp",
           "version": "2.14.7"
-        },
-        {
-          "name": "set_state_observer",
-          "file": "src/core/engine.cpp",
-          "version": "2.1.10"
         }
       ]
     },
@@ -367,9 +512,9 @@
       "req_name": "Fixed per-iteration pipeline with pre-generate cancellation",
       "functions": [
         {
-          "name": "parse_tool_calls",
+          "name": "process_tool_results",
           "file": "src/core/engine.cpp",
-          "version": "2.9.8"
+          "version": "2.14.7"
         },
         {
           "name": "execute_pending_delegation",
@@ -379,6 +524,17 @@
         {
           "name": "generate_batch",
           "file": "src/core/response_generator.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-004",
+      "req_name": "Empty-turn allowance and tool-call correction nudge",
+      "functions": [
+        {
+          "name": "get_tier_allowed_tools",
+          "file": "src/core/engine.cpp",
           "version": "2.14.7"
         }
       ]
@@ -414,9 +570,9 @@
       "req_name": "Engine-authored transcript shaping keeps the system prompt bit-stable",
       "functions": [
         {
-          "name": "defang_meta_action_envelope",
+          "name": "process_tool_results",
           "file": "src/core/engine.cpp",
-          "version": "2.7.1"
+          "version": "2.14.7"
         },
         {
           "name": "prepare_prompts",
@@ -432,6 +588,124 @@
         {
           "name": "generate_streaming",
           "file": "src/core/response_generator.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-009",
+      "req_name": "Per-session-key run concurrency, on by default, with one lock on the generation path",
+      "functions": [
+        {
+          "name": "execute",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-001",
+      "req_name": "MCPServerBase holds the shared logic; concrete servers override only deltas",
+      "functions": [
+        {
+          "name": "inject_anchor_if_needed",
+          "file": "src/mcp/server_base.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-002",
+      "req_name": "Tool results always cross boundaries as a ServerResponse JSON envelope",
+      "functions": [
+        {
+          "name": "serialize_response",
+          "file": "src/mcp/server_base.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "build_directive",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "extract_and_process_directives",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-008",
+      "req_name": "Plugin tools are argument-validated on the same terms as built-ins",
+      "functions": [
+        {
+          "name": "check_schema",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-013",
+      "req_name": "Tool arguments are validated against the declared JSON schema before dispatch",
+      "functions": [
+        {
+          "name": "check_schema",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-015",
+      "req_name": "Duplicates, errors, and denials return corrective guidance, not bare failure",
+      "functions": [
+        {
+          "name": "skip_duplicate_check",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-024",
+      "req_name": "Engine-level entropic.* tools validate their arguments and emit typed directives",
+      "functions": [
+        {
+          "name": "execute",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "execute",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "execute",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "build_directive",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "extract_and_process_directives",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-PROD-001",
+      "req_name": "Single `entropic` command with a closed, stable subcommand surface",
+      "functions": [
+        {
+          "name": "fetch_to",
+          "file": "src/cli/download.cpp",
           "version": "2.14.7"
         }
       ]

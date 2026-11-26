@@ -2,13 +2,14 @@
 
 | REQ | Name | Functions Changed |
 |-----|------|-------------------|
-| REQ-HOOK-002 | Engine fires hooks at every lifecycle boundary, including a vetoable completion | set_hooks, fire_vram_pressure |
-| REQ-INFER-007 | Named grammars are registered, validated, and resolved by a fixed precedence | load_bundled_grammars, load_grammars_from, refuse_unresolved_batch_grammars |
-| REQ-INFER-016 | Speculative decoding is gated on compatibility and must not change the output | run_generate_dispatch, try_speculative_route, resolve_target_model |
-| REQ-INFER-018 | Same-prefix batch generation is gated, per-request-constrained and seq-safe | generate_batch, stage_batch_arms |
-| REQ-INFER-019 | Model pool dedup and VRAM residency policy govern which tier is resident | create_tier_backends, refuse_residency, apply_tier_profile, budget_resolves_at_init, tier_footprint_bytes, set_residency_observer, make_residency_entry, residency_snapshot_json |
-| REQ-INFER-020 | Tier routing, handoff rules and secondary model roles | generate, generate, last_used_tier, available_models |
-| REQ-INFER-021 | Per-tier sampler configuration applies only where the caller did not decide | apply_if_default, apply_tier_sampler_overrides |
-| REQ-INFER-023 | LoRA adapters hot-swap under a single-HOT-per-context constraint | deactivate_if_active |
+| REQ-API-007 | Per-handle error state and a stable, append-only error enum | entropic_set_error_callback |
+| REQ-BRIDGE-001 | External bridge exposes the engine over a peer-authenticated unix socket | TurnTicket, ~TurnTicket, read_line |
+| REQ-CFG-006 | Fail-loud validation — reject bad or inert configuration at load time | validate_server_timeout, throw_yaml_error |
+| REQ-INFER-017 | Prompt-prefix KV reuse never serves a stale or desynchronised cache | parse_prompt_cache_config |
+| REQ-LOOP-009 | Per-session-key run concurrency, on by default, with one lock on the generation path | key, claimed |
+| REQ-MCP-021 | Filesystem tools are root-confined, read-before-write gated, and size-bounded | parse_filesystem_config |
+| REQ-MCP-025 | External servers are discovered safely, directive-stripped, and health-monitored | parse_tool_descriptions, parse_external_mcp_config, parse_external_server_entry, parse_external_servers, parse_mcpjson_enablement |
+| REQ-STOR-001 | Owned SQLite connection with forward-only schema migration | SqliteDatabase, ~SqliteDatabase, raw_handle |
+| REQ-STOR-008 | Append-only JSONL audit log with rotation and untruncated payloads | utc_timestamp |
 
-**Total: 8 requirement(s) affected, 25 function(s) changed**
+**Total: 9 requirement(s) affected, 19 function(s) changed**

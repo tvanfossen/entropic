@@ -2,175 +2,151 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-HOOK-002",
-      "req_name": "Engine fires hooks at every lifecycle boundary, including a vetoable completion",
+      "req_id": "REQ-API-007",
+      "req_name": "Per-handle error state and a stable, append-only error enum",
       "functions": [
         {
-          "name": "set_hooks",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "fire_vram_pressure",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.14.7"
+          "name": "entropic_set_error_callback",
+          "file": "src/types/error.cpp",
+          "version": "2.11.0"
         }
       ]
     },
     {
-      "req_id": "REQ-INFER-007",
-      "req_name": "Named grammars are registered, validated, and resolved by a fixed precedence",
+      "req_id": "REQ-BRIDGE-001",
+      "req_name": "External bridge exposes the engine over a peer-authenticated unix socket",
       "functions": [
         {
-          "name": "load_bundled_grammars",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.0.6"
-        },
-        {
-          "name": "load_grammars_from",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.0.6"
-        },
-        {
-          "name": "refuse_unresolved_batch_grammars",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.13.0"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-016",
-      "req_name": "Speculative decoding is gated on compatibility and must not change the output",
-      "functions": [
-        {
-          "name": "run_generate_dispatch",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.9.4"
-        },
-        {
-          "name": "try_speculative_route",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.9.4"
-        },
-        {
-          "name": "resolve_target_model",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.1.11"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-018",
-      "req_name": "Same-prefix batch generation is gated, per-request-constrained and seq-safe",
-      "functions": [
-        {
-          "name": "generate_batch",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.13.0"
-        },
-        {
-          "name": "stage_batch_arms",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.13.0"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-019",
-      "req_name": "Model pool dedup and VRAM residency policy govern which tier is resident",
-      "functions": [
-        {
-          "name": "create_tier_backends",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "refuse_residency",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "apply_tier_profile",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "budget_resolves_at_init",
-          "file": "src/inference/orchestrator.cpp",
+          "name": "TurnTicket",
+          "file": "src/facade/external_bridge.cpp",
           "version": "2.14.0"
         },
         {
-          "name": "tier_footprint_bytes",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.2.4"
+          "name": "~TurnTicket",
+          "file": "src/facade/external_bridge.cpp",
+          "version": "2.14.0"
         },
         {
-          "name": "set_residency_observer",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.2.4"
+          "name": "read_line",
+          "file": "src/facade/external_bridge.cpp",
+          "version": "2.0.8"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-CFG-006",
+      "req_name": "Fail-loud validation \u2014 reject bad or inert configuration at load time",
+      "functions": [
+        {
+          "name": "validate_server_timeout",
+          "file": "src/config/loader.cpp",
+          "version": "2.14.0"
         },
         {
-          "name": "make_residency_entry",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.3.7"
+          "name": "throw_yaml_error",
+          "file": "src/config/yaml_util.cpp",
+          "version": "2.14.4"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-017",
+      "req_name": "Prompt-prefix KV reuse never serves a stale or desynchronised cache",
+      "functions": [
+        {
+          "name": "parse_prompt_cache_config",
+          "file": "src/config/loader.cpp",
+          "version": "1.8.3"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-009",
+      "req_name": "Per-session-key run concurrency, on by default, with one lock on the generation path",
+      "functions": [
+        {
+          "name": "key",
+          "file": "src/facade/engine_handle.h",
+          "version": "2.13.0"
         },
         {
-          "name": "residency_snapshot_json",
-          "file": "src/inference/orchestrator.cpp",
+          "name": "claimed",
+          "file": "src/facade/engine_handle.h",
+          "version": "2.12.0"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-021",
+      "req_name": "Filesystem tools are root-confined, read-before-write gated, and size-bounded",
+      "functions": [
+        {
+          "name": "parse_filesystem_config",
+          "file": "src/config/loader.cpp",
+          "version": "2.14.4"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-025",
+      "req_name": "External servers are discovered safely, directive-stripped, and health-monitored",
+      "functions": [
+        {
+          "name": "parse_tool_descriptions",
+          "file": "src/config/loader.cpp",
+          "version": "2.12.0"
+        },
+        {
+          "name": "parse_external_mcp_config",
+          "file": "src/config/loader.cpp",
+          "version": "2.14.6"
+        },
+        {
+          "name": "parse_external_server_entry",
+          "file": "src/config/loader.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "parse_external_servers",
+          "file": "src/config/loader.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "parse_mcpjson_enablement",
+          "file": "src/config/loader.cpp",
           "version": "2.14.0"
         }
       ]
     },
     {
-      "req_id": "REQ-INFER-020",
-      "req_name": "Tier routing, handoff rules and secondary model roles",
+      "req_id": "REQ-STOR-001",
+      "req_name": "Owned SQLite connection with forward-only schema migration",
       "functions": [
         {
-          "name": "generate",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.13.0"
+          "name": "SqliteDatabase",
+          "file": "src/storage/database.cpp",
+          "version": "1.8.8"
         },
         {
-          "name": "generate",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.13.0"
+          "name": "~SqliteDatabase",
+          "file": "src/storage/database.cpp",
+          "version": "1.8.8"
         },
         {
-          "name": "last_used_tier",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "1.8.2"
-        },
-        {
-          "name": "available_models",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.1.11"
+          "name": "raw_handle",
+          "file": "src/storage/database.cpp",
+          "version": "1.8.8"
         }
       ]
     },
     {
-      "req_id": "REQ-INFER-021",
-      "req_name": "Per-tier sampler configuration applies only where the caller did not decide",
+      "req_id": "REQ-STOR-008",
+      "req_name": "Append-only JSONL audit log with rotation and untruncated payloads",
       "functions": [
         {
-          "name": "apply_if_default",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.14.8"
-        },
-        {
-          "name": "apply_tier_sampler_overrides",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "2.14.8"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-023",
-      "req_name": "LoRA adapters hot-swap under a single-HOT-per-context constraint",
-      "functions": [
-        {
-          "name": "deactivate_if_active",
-          "file": "src/inference/orchestrator.cpp",
-          "version": "1.9.2"
+          "name": "utc_timestamp",
+          "file": "src/storage/audit_logger.cpp",
+          "version": "1.9.5"
         }
       ]
     }

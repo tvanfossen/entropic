@@ -159,7 +159,7 @@ static constexpr std::array<Migration, 4> MIGRATIONS = {{
 /**
  * @brief Construct with database file path.
  * @param db_path Path to SQLite file.
- * @utility
+ * @req REQ-STOR-001
  * @version 1.8.8
  */
 SqliteDatabase::SqliteDatabase(const std::filesystem::path& db_path)
@@ -167,7 +167,7 @@ SqliteDatabase::SqliteDatabase(const std::filesystem::path& db_path)
 
 /**
  * @brief Destructor — closes connection if open.
- * @utility
+ * @req REQ-STOR-001
  * @version 1.8.8
  */
 SqliteDatabase::~SqliteDatabase() {
@@ -375,7 +375,7 @@ size_t SqliteDatabase::fetch_all(
 /**
  * @brief Get the underlying sqlite3 handle.
  * @return Raw sqlite3 pointer.
- * @utility
+ * @req REQ-STOR-001
  * @version 1.8.8
  */
 sqlite3* SqliteDatabase::raw_handle() const {

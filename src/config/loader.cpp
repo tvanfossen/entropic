@@ -536,7 +536,7 @@ static std::string parse_absolute_path_list(
  * @return Empty string on success, error message on failure — v2.13.0
  *         the outside-root keys can now fail, and a bad value there must
  *         reach the operator rather than fall back.
- * @utility
+ * @req REQ-MCP-021
  * @version 2.14.4
  */
 static std::string parse_filesystem_config(
@@ -577,7 +577,7 @@ static std::string parse_filesystem_config(
  *
  * @param node YAML node for the "tool_descriptions" map.
  * @param[out] config Output external MCP config.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.12.0
  */
 static void parse_tool_descriptions(
@@ -601,7 +601,7 @@ static void parse_tool_descriptions(
  * @param node YAML node for "external" section.
  * @param[out] config Output external MCP config.
  * @return Empty string on success, error message on failure.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.14.6
  */
 static std::string parse_external_mcp_config(
@@ -668,7 +668,7 @@ static std::string parse_bash_config(
  * @brief Parse one declared external server (v2.14.0).
  * @param node YAML node for one `mcp.external_servers.<name>` entry.
  * @return The entry; an empty command AND url means "not usable".
- * @utility
+ * @req REQ-MCP-025
  * @version 2.14.0
  */
 static ExternalServerEntry parse_external_server_entry(ryml::ConstNodeRef node) {
@@ -696,7 +696,7 @@ static ExternalServerEntry parse_external_server_entry(ryml::ConstNodeRef node) 
  * @param node YAML node for the "mcp" section.
  * @param[in,out] config MCP config to populate.
  * @return Empty on success, else the first bad entry's error.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.14.0
  */
 static std::string parse_external_servers(ryml::ConstNodeRef node,
@@ -723,7 +723,7 @@ static std::string parse_external_servers(ryml::ConstNodeRef node,
  * @brief Parse the `.mcp.json` enablement keys (v2.14.0, gh#199).
  * @param node YAML node for the "mcp" section.
  * @param[in,out] config MCP config to populate.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.14.0
  */
 static void parse_mcpjson_enablement(ryml::ConstNodeRef node,
@@ -744,7 +744,7 @@ static void parse_mcpjson_enablement(ryml::ConstNodeRef node,
  *
  * @param config Parsed MCP config.
  * @return Empty when valid, else the error.
- * @utility
+ * @req REQ-CFG-006
  * @version 2.14.0
  */
 static std::string validate_server_timeout(const MCPConfig& config) {
@@ -875,7 +875,7 @@ static std::string parse_lsp_config(
  * @param node YAML node for "inference.prompt_cache" section.
  * @param[out] config Output prompt cache config.
  * @return Empty string on success, error message on failure.
- * @utility
+ * @req REQ-INFER-017
  * @version 1.8.3
  */
 static std::string parse_prompt_cache_config(

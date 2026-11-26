@@ -518,14 +518,15 @@ public:
     /**
      * @brief The session this guard claims for.
      * @return Session key; `""` for the default session.
-     * @utility
+     * @req REQ-LOOP-009
      * @version 2.13.0
      */
     const std::string& key() const { return key_; }
 
     /**
      * @brief Whether this guard owns the turn.
-     * @utility
+     * @return true when this guard claimed the session's turn.
+     * @req REQ-LOOP-009
      * @version 2.12.0
      */
     bool claimed() const { return claimed_; }

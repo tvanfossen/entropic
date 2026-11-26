@@ -2,78 +2,523 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-PROD-004",
-      "req_name": "A patch release runs at least the tests its change-impact report selects",
+      "req_id": "REQ-COMPACT-001",
+      "req_name": "Threshold compaction preserving task-bearing messages, snapshot first",
       "functions": [
         {
-          "name": "pinned_clew_rev",
-          "file": "scripts/impact_select.py",
+          "name": "json_escape_char",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.9"
+        },
+        {
+          "name": "json_escape",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.9"
+        },
+        {
+          "name": "serialize_messages",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.9"
+        },
+        {
+          "name": "serialize_config",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.9"
+        },
+        {
+          "name": "json_skip_ws",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.9"
+        },
+        {
+          "name": "json_unescape_char",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.9"
+        },
+        {
+          "name": "json_read_string",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.9"
+        },
+        {
+          "name": "json_skip_composite",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.11"
+        },
+        {
+          "name": "json_skip_value",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.11"
+        },
+        {
+          "name": "json_read_content_part_field",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.11"
+        },
+        {
+          "name": "json_parse_content_part",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.11"
+        },
+        {
+          "name": "append_text_part",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.11"
+        },
+        {
+          "name": "json_skip_to_element",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.11"
+        },
+        {
+          "name": "json_read_one_content_part",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.11"
+        },
+        {
+          "name": "json_extract_text_from_array",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.11"
+        },
+        {
+          "name": "json_read_field",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.11"
+        },
+        {
+          "name": "json_parse_message",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.9"
+        },
+        {
+          "name": "json_parse_array",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.9"
+        },
+        {
+          "name": "parse_messages",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.9"
+        },
+        {
+          "name": "CompactorRegistry",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.9"
+        },
+        {
+          "name": "wrap_c_compactor",
+          "file": "src/core/compactor_registry.cpp",
+          "version": "1.9.9"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-COMPACT-002",
+      "req_name": "Fill-gated tool-result pruning and persistent context anchors",
+      "functions": [
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-001",
+      "req_name": "Delegation admission guards reject before a child loop runs",
+      "functions": [
+        {
+          "name": "delegation_pair_block_reason",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "record_delegation_outcome",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "push_delegation_pair_blocked",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "reject_delegation_if_guarded",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "reject_repeated_delegation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-002",
+      "req_name": "Delegation lifecycle from preconditions to result fold-back",
+      "functions": [
+        {
+          "name": "persist_run_conversation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "execute_pending_delegation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-005",
+      "req_name": "Opt-in delegation sandbox isolation, wired end to end",
+      "functions": [
+        {
+          "name": "shell_quote",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "run_capture",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "sandbox_root",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "make_session_id",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "pid_is_alive",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "parse_session_pid",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "is_git_repo",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "SandboxManager",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "~SandboxManager",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "path_in_session_base",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "safe_remove",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "prune_stale_sessions",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "ensure_base_snapshot",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "snapshot_git_project",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "snapshot_plain_copy",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "snapshot_tree",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "create_sandbox",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "capture_diff",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "trim_path_prefix",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.3.7"
+        },
+        {
+          "name": "diff_files",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.3.7"
+        },
+        {
+          "name": "finalize_sandbox",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "discard_sandbox",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "write_pending_patch",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "project_dir",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "session_base",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "ScopedSandbox",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.1.5"
+        },
+        {
+          "name": "~ScopedSandbox",
+          "file": "src/core/sandbox.cpp",
+          "version": "2.13.0"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-001",
+      "req_name": "Tier resolution contract and per-tier loop overrides",
+      "functions": [
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "seed_system_prompt_for_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "set_tier_info",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "has_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "get_tier_allowed_tools",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "tier_system_prompt",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "tri_resolve_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "tri_tier_exists",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "tri_get_tier_param",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-002",
+      "req_name": "Identity lifecycle separates immutable static from dynamic identities",
+      "functions": [
+        {
+          "name": "remove_tier_info",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-004",
+      "req_name": "An identity's active phase sets the sampler fields it declares",
+      "functions": [
+        {
+          "name": "dir_phase",
+          "file": "src/core/engine.cpp",
           "version": "2.14.8"
         },
         {
-          "name": "pinned_clew",
-          "file": "scripts/impact_select.py",
+          "name": "refuse_phase_change",
+          "file": "src/core/engine.cpp",
           "version": "2.14.8"
         },
         {
-          "name": "impact_report",
-          "file": "scripts/impact_select.py",
+          "name": "resolve_phase",
+          "file": "src/core/engine.cpp",
           "version": "2.14.8"
         },
         {
-          "name": "model_test_names",
-          "file": "scripts/impact_select.py",
+          "name": "declared_phases",
+          "file": "src/core/engine.cpp",
           "version": "2.14.8"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-026",
+      "req_name": "A prompt that cannot fit the tier context is refused, never decoded",
+      "functions": [
+        {
+          "name": "handle_terminal_finish_reasons",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-001",
+      "req_name": "Agent state machine with observable, dual-channel transitions",
+      "functions": [
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-002",
+      "req_name": "Bounded loop termination with synthetic completion that carries the run's last real output",
+      "functions": [
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-003",
+      "req_name": "Fixed per-iteration pipeline with pre-generate cancellation",
+      "functions": [
+        {
+          "name": "process_tool_results",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "unit_tests_in",
-          "file": "scripts/impact_select.py",
-          "version": "2.14.8"
+          "name": "execute_pending_delegation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-004",
+      "req_name": "Empty-turn allowance and tool-call correction nudge",
+      "functions": [
+        {
+          "name": "get_tier_allowed_tools",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-006",
+      "req_name": "Interrupt and pause semantics across nested loops",
+      "functions": [
+        {
+          "name": "handle_terminal_finish_reasons",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-007",
+      "req_name": "Engine-authored transcript shaping keeps the system prompt bit-stable",
+      "functions": [
+        {
+          "name": "process_tool_results",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-024",
+      "req_name": "Engine-level entropic.* tools validate their arguments and emit typed directives",
+      "functions": [
+        {
+          "name": "register_handler",
+          "file": "src/core/directives.cpp",
+          "version": "1.8.4"
         },
         {
-          "name": "add_file_tests",
-          "file": "scripts/impact_select.py",
-          "version": "2.14.8"
+          "name": "process",
+          "file": "src/core/directives.cpp",
+          "version": "2.0.0"
         },
         {
-          "name": "add_covering_tests",
-          "file": "scripts/impact_select.py",
-          "version": "2.14.8"
+          "name": "fire_directive_hook",
+          "file": "src/core/directives.cpp",
+          "version": "1.9.1"
         },
         {
-          "name": "apply_unmapped",
-          "file": "scripts/impact_select.py",
-          "version": "2.14.8"
+          "name": "dir_stop",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4"
         },
         {
-          "name": "apply_unmapped_file",
-          "file": "scripts/impact_select.py",
-          "version": "2.14.8"
+          "name": "dir_clear_todos",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4"
         },
         {
-          "name": "select",
-          "file": "scripts/impact_select.py",
-          "version": "2.14.8"
+          "name": "dir_inject",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4"
         },
         {
-          "name": "ctest_regex",
-          "file": "scripts/impact_select.py",
-          "version": "2.14.8"
-        },
-        {
-          "name": "unregistered",
-          "file": "scripts/impact_select.py",
-          "version": "2.14.8"
-        },
-        {
-          "name": "describe",
-          "file": "scripts/impact_select.py",
-          "version": "2.14.8"
-        },
-        {
-          "name": "_run_impact",
-          "file": "tasks.py",
-          "version": "2.14.8"
+          "name": "dir_notify",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4"
         }
       ]
     }

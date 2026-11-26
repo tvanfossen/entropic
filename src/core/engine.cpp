@@ -1731,7 +1731,7 @@ void AgentEngine::register_directive_handlers() {
 
 /**
  * @brief Handle stop_processing directive.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.8.4
  */
 void AgentEngine::dir_stop(
@@ -1841,7 +1841,7 @@ void AgentEngine::dir_complete(
 
 /**
  * @brief Handle clear_self_todos directive (no-op).
- * @utility
+ * @req REQ-MCP-024
  * @version 1.8.4
  */
 void AgentEngine::dir_clear_todos(
@@ -1851,7 +1851,7 @@ void AgentEngine::dir_clear_todos(
 
 /**
  * @brief Handle inject_context directive.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.8.4
  */
 void AgentEngine::dir_inject(
@@ -1969,7 +1969,7 @@ void AgentEngine::refuse_phase_change(const LoopContext& ctx,
 
 /**
  * @brief Handle notify_presenter directive.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.8.4
  */
 void AgentEngine::dir_notify(

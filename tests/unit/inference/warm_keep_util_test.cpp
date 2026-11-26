@@ -54,7 +54,7 @@ TEST_CASE("warm_keep_cut: divergence mid-history caps reuse at the cut",
 }
 
 TEST_CASE("warm_keep_cut: no shared prefix falls back (tier/system swap)",
-          "[gh96][warm_keep]") {
+          "[gh96][warm_keep][REQ-INFER-017]") {
     Toks resident{10, 11, 12};
     Toks incoming{77, 78, 79};  // different system prompt → diverges at 0
     CHECK(warm_keep_cut(resident, incoming, /*pos_max=*/2) == 0u);
@@ -74,7 +74,7 @@ TEST_CASE("warm_keep_cut: occupancy gate catches out-of-band KV wipe",
 }
 
 TEST_CASE("warm_keep_cut: degenerate inputs fall back",
-          "[gh96][warm_keep]") {
+          "[gh96][warm_keep][REQ-INFER-017]") {
     CHECK(warm_keep_cut(Toks{}, Toks{1, 2}, 5) == 0u);          // no resident
     CHECK(warm_keep_cut(Toks{1}, Toks{1}, 0) == 0u);            // incoming < 2
     CHECK(warm_keep_cut(Toks{1, 2}, Toks{1}, 1) == 0u);        // incoming < 2

@@ -363,7 +363,7 @@ TEST_CASE("ON_ADAPTER_SWAP hook fires during swap", "[adapter][hooks][REQ-INFER-
     REQUIRE(hook_fired);
 }
 
-TEST_CASE("ON_ADAPTER_SWAP hook can cancel swap", "[adapter][hooks]") {
+TEST_CASE("ON_ADAPTER_SWAP hook can cancel swap", "[adapter][hooks][REQ-INFER-023]") {
     mock_adapter::reset();
 
     /**

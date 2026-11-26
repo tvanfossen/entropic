@@ -171,7 +171,7 @@ TEST_CASE("prune_old_tool_results engages once fill crosses threshold",
 
 TEST_CASE("prune_old_tool_results preserves original_content in metadata "
           "for validator evidence (#5)",
-          "[context_manager][regression][2.1.3][issue-5]") {
+          "[context_manager][regression][2.1.3][issue-5][REQ-COMPACT-002]") {
     // Issue #5: validator runs against post-prune messages and
     // false-flags valid file:line citations as hallucinated because
     // the prune stub is the only evidence visible to it. The fix
@@ -206,7 +206,7 @@ TEST_CASE("prune_old_tool_results preserves original_content in metadata "
 
 TEST_CASE("prune_old_tool_results respects warning_threshold_percent=0 "
           "(restores pre-2.1.3 always-prune)",
-          "[context_manager][regression][2.1.3][issue-6]") {
+          "[context_manager][regression][2.1.3][issue-6][REQ-COMPACT-002]") {
     // Operators who relied on the pre-2.1.3 always-prune behaviour
     // (e.g. tight VRAM budgets where every char of context matters
     // regardless of fill) can restore it by setting

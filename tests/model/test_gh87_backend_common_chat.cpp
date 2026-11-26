@@ -130,7 +130,7 @@ Outcome run_variant(entropic::LlamaCppBackend& backend, const std::string& label
 // the raw output, as the failure it is.
 TEST_CASE("gh#87 Increment-2: backend render_with_tools → parse_response "
           "extracts a gemma4 tool call (thinking on, off, and grammar-forced)",
-          "[gh87][model][e2e]") {
+          "[gh87][model][e2e][REQ-INFER-009]") {
     auto path = gemma4_a4b_path();
     if (!std::filesystem::is_regular_file(path)) {
         SKIP("gemma4 a4b GGUF not present at " + path.string());

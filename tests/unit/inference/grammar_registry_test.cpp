@@ -193,7 +193,7 @@ SCENARIO("Validate accepts well-formed GBNF",
 }
 
 SCENARIO("Validate rejects malformed GBNF",
-         "[grammar][validate]")
+         "[grammar][validate][REQ-INFER-007]")
 {
     THEN("invalid grammar returns non-empty error") {
         auto err = entropic::GrammarRegistry::validate(INVALID_GBNF);

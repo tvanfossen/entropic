@@ -589,7 +589,7 @@ TEST_CASE("entropic_inference_generate_with_cancel rejects NULL handle / result"
 }
 
 TEST_CASE("entropic_inference_generate_with_cancel completes when not cancelled",
-          "[inference_c_api][v2.4.2][gh81]")
+          "[inference_c_api][v2.4.2][gh81][REQ-INFER-005]")
 {
     ApiMockBackend mock;
     mock.generate_content = "uninterrupted result";

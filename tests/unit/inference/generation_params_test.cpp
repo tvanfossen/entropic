@@ -368,7 +368,7 @@ SCENARIO("logit_bias is independent of other sampler knobs",
 }
 
 SCENARIO("logit_bias empty leaves the sampler stage disabled (backward-compat)",
-         "[params][logit_bias][gh23][backward-compat]")
+         "[params][logit_bias][gh23][backward-compat][REQ-INFER-006]")
 {
     // The new sampler stage in `create_sampler` is gated on
     // `!params.logit_bias.empty()`. Empty (default) MUST skip it so

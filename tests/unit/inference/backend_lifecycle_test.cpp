@@ -438,7 +438,7 @@ TEST_CASE("v2.3.10 backend topup — lifecycle error paths",
 }
 
 TEST_CASE("v2.3.10 backend topup — generation rejects non-ACTIVE",
-          "[v2.3.10][inference][backend_topup]")
+          "[v2.3.10][inference][backend_topup][REQ-INFER-001]")
 {
     StateInjectMock be;
     REQUIRE(be.load(make_config()));  // WARM

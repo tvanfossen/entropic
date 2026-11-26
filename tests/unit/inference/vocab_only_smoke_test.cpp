@@ -278,7 +278,7 @@ SCENARIO("LlamaCppBackend::load with a nonexistent path drives the failure branc
 }
 
 SCENARIO("LlamaCppBackend unload after failed load is a safe no-op",
-         "[v2.3.10][inference][vocab_only_smoke][backend][failure-mode][REQ-INFER-002]")
+         "[v2.3.10][inference][vocab_only_smoke][backend][failure-mode][REQ-INFER-002][REQ-INFER-001]")
 {
     entropic::LlamaCppBackend backend;
     entropic::ModelConfig cfg;

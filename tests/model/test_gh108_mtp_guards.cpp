@@ -228,7 +228,7 @@ TEST_CASE("gh#108 MTP greedy holds across a multi-turn context",
 }
 
 TEST_CASE("gh#108 MTP + flash attention succeeds (v2.9.3, upstream #25148)",
-          "[model][gh108][mtp][flash]") {
+          "[model][gh108][mtp][flash][REQ-INFER-015]") {
     auto target = gh87verify::model_path("gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf");
     auto head = gh87verify::model_path("mtp-gemma-4-E4B-it.gguf");
     if (!std::filesystem::is_regular_file(target) ||
@@ -265,7 +265,7 @@ TEST_CASE("gh#108 MTP + flash attention succeeds (v2.9.3, upstream #25148)",
 
 TEST_CASE("gh#108 MTP + flash + q4 KV succeeds on E4B QAT Q4 "
           "(the target consumer config)",
-          "[model][gh108][mtp][flash]") {
+          "[model][gh108][mtp][flash][REQ-INFER-015]") {
     // This is the exact config gh#108 asked for: Gemma-4 E4B Q2-mobile
     // (TQ2_0 QAT) + MTP + flash_attn + quantized (q4_0) KV + windowed SWA
     // (already the build_cparams default since v2.9.2). Quantized KV cache

@@ -125,7 +125,7 @@ SCENARIO("async_sentinel_dir is empty when handle is null",
 
 SCENARIO("write_sentinel writes one file per terminal status, "
          "with the correct suffix",
-         "[external_bridge][2.1.4][issue-12]")
+         "[external_bridge][2.1.4][issue-12][REQ-BRIDGE-001]")
 {
     // Use set_async_sentinel_root to drive the sentinel write path
     // without needing a fully-configured engine handle.
@@ -184,7 +184,7 @@ SCENARIO("run_async_ask writes a sentinel atomically with status",
 
 SCENARIO("cleanup_expired_tasks removes sentinel files for "
          "expired tasks",
-         "[external_bridge][2.1.4][issue-12]")
+         "[external_bridge][2.1.4][issue-12][REQ-BRIDGE-001]")
 {
     namespace fs = std::filesystem;
     auto root = fs::temp_directory_path()

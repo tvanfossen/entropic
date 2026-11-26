@@ -134,7 +134,7 @@ TEST_CASE("gh#108 MTP loud error propagates through orchestrator (no fallback)",
 }
 
 TEST_CASE("gh#108 MTP engages with tools staged through orchestrator (agent loop)",
-          "[model][gh108][mtp][route][tools]") {
+          "[model][gh108][mtp][route][tools][REQ-INFER-015]") {
     // The reachability fix: the agent loop stages tools, and v2.9.2 no longer
     // refuses MTP for tooled tiers (MTP+tools is lossless-correct). So a tooled
     // generate through the orchestrator must ENGAGE MTP, not loud-fail.

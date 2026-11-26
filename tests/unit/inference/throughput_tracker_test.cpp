@@ -163,7 +163,7 @@ SCENARIO("recommend_tokens respects floor", "[throughput_tracker]") {
 }
 
 SCENARIO("recommend_tokens returns floor with no data",
-         "[throughput_tracker]") {
+         "[throughput_tracker][REQ-INFER-021]") {
     ThroughputTracker tracker;
 
     WHEN("recommend_tokens is called on empty tracker") {

@@ -1383,7 +1383,7 @@ static entropic::Message make_complete_result_msg() {
 
 SCENARIO("fold_complete_into_assistant: happy path folds summary "
          "into empty assistant message (gh#68)",
-         "[engine][gh68][complete-shape]") {
+         "[engine][gh68][complete-shape][REQ-LOOP-007]") {
     MockInference mock;
     auto iface = make_mock_interface(mock);
     LoopConfig lc;

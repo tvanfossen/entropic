@@ -969,11 +969,11 @@
 
     SCENARIO("Cleanup removes expired tasks but keeps fresh ones")
 
-    SCENARIO("write_sentinel writes one file per terminal status")
+    SCENARIO("write_sentinel writes one file per terminal status, with the correct suffix")
 
     SCENARIO("run_async_ask writes a sentinel atomically with status")
 
-    SCENARIO("cleanup_expired_tasks removes sentinel files")
+    SCENARIO("cleanup_expired_tasks removes sentinel files for expired tasks")
 
     SCENARIO("ExternalBridge constructs with explicit socket_path")'
   version: 2.10.4
@@ -1517,9 +1517,9 @@
 
     "prune_old_tool_results engages once fill crosses threshold";
 
-    "prune_old_tool_results preserves original_content in metadata";
+    "prune_old_tool_results preserves original_content in metadata for validator evidence (#5)";
 
-    "prune_old_tool_results respects warning_threshold_percent=0";
+    "prune_old_tool_results respects warning_threshold_percent=0 (restores pre-2.1.3 always-prune)";
 
     "prune_tool_results stubs old results"; "prune_tool_results keeps
 
@@ -2689,13 +2689,13 @@
 
     "Load failure keeps COLD state" and TEST_CASE "v2.3.10 backend topup —
 
-    lifecycle error paths" / "generation rejects non-ACTIVE" —
+    lifecycle error paths" / "v2.3.10 backend topup — generation rejects non-ACTIVE" —
 
     tests/unit/inference/backend_lifecycle_test.cpp;
 
     SCENARIO "LlamaCppBackend::load against a vocab-only GGUF exercises
 
-    do_load" / "unload after failed load is a safe no-op" / "re-load after
+    do_load" / "LlamaCppBackend unload after failed load is a safe no-op" / "re-load after
 
     unload reuses do_load" — tests/unit/inference/vocab_only_smoke_test.cpp;
 
@@ -2833,7 +2833,7 @@
     requests, Then the per-request results are returned in input order.
 
     '
-  verified_by: 'TEST_CASE "(v2.10.3) MTP + grammar + streaming through …", "(v2.10.3)
+  verified_by: 'TEST_CASE "gh#108 (v2.10.3) MTP + grammar + streaming through orchestrator->generate_streaming", "(v2.10.3)
 
     CONTROL: plain-decode streaming on the same tier", "(v2.10.3) CONTROL:
 
@@ -2890,7 +2890,7 @@
     '
   verified_by: 'TEST_CASE "entropic_inference_generate_with_cancel aborts mid-decode when
 
-    flag set" / "completes when not cancelled" / "honors a NULL cancel
+    flag set" / "entropic_inference_generate_with_cancel completes when not cancelled" / "honors a NULL cancel
 
     pointer", "entropic_inference_generate_streaming respects cancel flag" —
 
@@ -2966,7 +2966,7 @@
 
     exactly", "presence_penalty default still gates the penalties sampler
 
-    OFF", "logit_bias empty leaves the sampler stage disabled" —
+    OFF", "logit_bias empty leaves the sampler stage disabled (backward-compat)" —
 
     tests/unit/inference/generation_params_test.cpp
 
@@ -3063,7 +3063,7 @@
 
     registration fails", "Invalid grammar registered with error metadata",
 
-    "Validate accepts well-formed GBNF" / "rejects malformed GBNF" / "rejects
+    "Validate accepts well-formed GBNF" / "Validate rejects malformed GBNF" / "rejects
 
     empty string", "Load bundled grammars from directory", "Register grammar
 
@@ -3198,7 +3198,7 @@
 
     TEST_CASE "gh#134 (v2.10.4) require_tool_call forces a tool call under
 
-    MTP" / "A/B: the knob, not the model, produces the call" —
+    MTP" / "gh#134 (v2.10.4) A/B: the knob, not the model, produces the call" —
 
     tests/model/test_gh108_mtp_stream_grammar.cpp;
 
@@ -3260,7 +3260,7 @@
     Then parse_response returns the raw text as content with no calls.
 
     '
-  verified_by: 'TEST_CASE "gh#87 Increment-2: backend render_with_tools → parse_response"
+  verified_by: 'TEST_CASE "gh#87 Increment-2: backend render_with_tools → parse_response extracts a gemma4 tool call (thinking on, off, and grammar-forced)"
 
     — tests/model/test_gh87_backend_common_chat.cpp;
 
@@ -3532,7 +3532,7 @@
 
     gemma …" — tests/model/test_gh88_envelope_priming.cpp;
 
-    SCENARIO "gh#90: gemma <|\"|> escape on a numeric value keeps string
+    SCENARIO "gh#90: gemma <|\"|> escape on a numeric value keeps string typing"|> escape on a numeric value keeps string
 
     typing" — tests/model/test_gh90_string_typing.cpp
 
@@ -3669,9 +3669,9 @@
     '
   verified_by: 'TEST_CASE "gh#108 MTP envelope: the safe case yields no error", "tools are
 
-    NOT guarded", "all conditions are now open", "temperature is not guarded
+    NOT guarded", "gh#108 MTP envelope: all conditions are now open (full envelope)", "temperature is not guarded
 
-    at any value", "grammar is not guarded", "streaming is not guarded",
+    at any value", "gh#108: grammar is not guarded (propagated via to_common_sampling)", "gh#108: streaming is not guarded (StreamThinkFilter handles live strip)",
 
     "gh#107: looks_like_mtp_head detects small-layer GGUFs" / "message
 
@@ -3679,7 +3679,7 @@
 
     TEST_CASE "gh#108 MTP guards: out-of-envelope requests fail loud",
 
-    "MTP + flash attention succeeds", "MTP + flash + q4 KV succeeds" —
+    "gh#108 MTP + flash attention succeeds (v2.9.3, upstream #25148)", "gh#108 MTP + flash + q4 KV succeeds on E4B QAT Q4 (the target consumer config)" —
 
     tests/model/test_gh108_mtp_guards.cpp;
 
@@ -3687,7 +3687,7 @@
 
     fallback)", "gh#108 per-tier speculative_mtp=false overrides the global
 
-    flag", "gh#108 MTP engages with tools staged through orchestrator" —
+    flag", "gh#108 MTP engages with tools staged through orchestrator (agent loop)" —
 
     tests/model/test_gh106_mtp_route.cpp
 
@@ -3750,15 +3750,15 @@
     '
   verified_by: 'TEST_CASE "speculative compat: matching pair returns compatible", "null
 
-    handles rejected", "recurrent target is rejected", "hybrid target is
+    handles rejected", "speculative compat: recurrent target is rejected", "hybrid target is
 
-    rejected", "vocab type mismatch rejected", "BOS mismatch rejected", "BOS-
+    rejected", "speculative compat: vocab type mismatch rejected", "speculative compat: BOS mismatch rejected", "BOS-
 
-    add behavior mismatch rejected", "EOS mismatch rejected", "vocab size
+    add behavior mismatch rejected", "speculative compat: EOS mismatch rejected", "vocab size
 
-    delta within tolerance" / "over tolerance rejected", "token text mismatch
+    delta within tolerance" / "speculative compat: vocab size delta over tolerance rejected", "token text mismatch
 
-    rejected", "token text in skipped range ignored" —
+    rejected", "speculative compat: token text in skipped range ignored" —
 
     tests/unit/inference/speculative_compat_test.cpp;
 
@@ -3844,9 +3844,9 @@
 
     happy path reuses the shared prefix" / "divergence mid-history caps reuse
 
-    at the cut" / "no shared prefix falls back" / "occupancy gate catches
+    at the cut" / "warm_keep_cut: no shared prefix falls back (tier/system swap)" / "occupancy gate catches
 
-    out-of-band KV wipe" / "degenerate inputs fall back" / "identical sequence
+    out-of-band KV wipe" / "warm_keep_cut: degenerate inputs fall back" / "identical sequence
 
     still decodes the last token" —
 
@@ -4312,11 +4312,11 @@
 
     TEST_CASE "SecondaryModelLoader: empty loader has no roles", "release of
 
-    unknown role is false", "ensure_loaded with bogus path fails cleanly",
+    unknown role is false", "SecondaryModelLoader: ensure_loaded with bogus path fails cleanly",
 
-    "shutdown is idempotent on empty", "clear_all_prompt_caches no-op when
+    "SecondaryModelLoader: shutdown is idempotent on empty", "clear_all_prompt_caches no-op when
 
-    empty", "v2.3.10 topup — failure isolation + idempotency" —
+    empty", "SecondaryModelLoader v2.3.10 topup — failure isolation + idempotency" —
 
     tests/unit/inference/secondary_model_loader_test.cpp;
 
@@ -4397,7 +4397,7 @@
 
     EWMA", "Degenerate samples are ignored", "recommend_tokens with headroom"
 
-    / "respects floor" / "returns floor with no data", "EWMA adapts to
+    / "respects floor" / "recommend_tokens returns floor with no data", "EWMA adapts to
 
     sustained throughput change", "Concurrent record and read are thread-safe"
 
@@ -4485,7 +4485,7 @@
 
     unknown adapter fails", "Swap to already active adapter is no-op",
 
-    "ON_ADAPTER_SWAP hook fires during swap" / "can cancel swap", "State
+    "ON_ADAPTER_SWAP hook fires during swap" / "ON_ADAPTER_SWAP hook can cancel swap", "State
 
     queries during swap are thread-safe" —
 
@@ -5377,7 +5377,7 @@
 
     /home/tvanfossen/Projects/entropic/tests/unit/core/response_generator_test.cpp;
 
-    SCENARIO "fold_complete_into_assistant: happy path folds summary"
+    SCENARIO "fold_complete_into_assistant: happy path folds summary into empty assistant message (gh#68)"
 
     (+ the five refusal scenarios); "defang_meta_action_envelope:
 

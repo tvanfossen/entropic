@@ -44,6 +44,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <cstdlib>  // std::atoi — GGUF expert_count arrives as a string
 #include <cstring>
@@ -4951,11 +4952,28 @@ bool mtp_process_chunk(SpeculativeRunState& state, int off, int chunk) {
 }
 
 /**
+ * @brief Milliseconds since @p t0.
+ * @param t0 Start time.
+ * @return Elapsed milliseconds.
+ * @utility
+ * @version 2.14.7
+ */
+static long long ms_since(std::chrono::steady_clock::time_point t0) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - t0).count();
+}
+
+/**
  * @brief Prefill prompt-minus-last on ctx_tgt, processing each chunk so
  *        pending_h is seeded before the first draft.
+ *
+ * v2.14.7 (gh#235): logs each chunk. A CPU-only MTP handle went silent for
+ * 15 minutes after "MTP: N input tokens" with no way to tell prefill from
+ * decode.
+ *
  * @return true on success.
- * @utility
- * @version 2.9.0
+ * @req REQ-INFER-015
+ * @version 2.14.7
  */
 bool mtp_prefill_and_seed(SpeculativeRunState& state, int start = 0) {
     int total = static_cast<int>(state.prompt_tgt.size());
@@ -4964,12 +4982,15 @@ bool mtp_prefill_and_seed(SpeculativeRunState& state, int start = 0) {
     // resident and provably unchanged — the caller matched them against the
     // KV's own occupancy before choosing the cut.
     int n_batch = llama_n_batch(state.ctx_tgt);
+    const auto t0 = std::chrono::steady_clock::now();
     for (int off = start; off < total; off += n_batch) {
         int chunk = std::min(n_batch, total - off);
         if (!mtp_process_chunk(state, off, chunk)) { return false; }
         // gh#144 (v2.12.0): count what this path actually decodes, so
         // last_prefill_tokens() is meaningful under speculative.mtp.
         state.n_prefilled += chunk;
+        logger->info("[MTP] prefill {}/{} tokens, {} ms", off + chunk, total,
+                     ms_since(t0));
     }
     return true;
 }
@@ -5060,16 +5081,46 @@ std::string mtp_init_run(
     return "";
 }
 
+/// @brief MTP decode progress is logged every this many generated tokens.
+constexpr int kMtpProgressEvery = 32;
+
+/**
+ * @brief Log MTP decode progress when another kMtpProgressEvery tokens are done.
+ * @param state Run state.
+ * @param t0 Decode start.
+ * @param[in,out] next Token count at which to log next.
+ * @utility
+ * @version 2.14.7
+ */
+static void mtp_log_progress(const SpeculativeRunState& state,
+                             std::chrono::steady_clock::time_point t0,
+                             int& next) {
+    if (next > state.n_generated) { return; }
+    const long long ms = ms_since(t0);
+    logger->info("[MTP] decode: generated={} drafted={} accepted={} {} ms "
+                 "({:.1f} tok/s)", state.n_generated, state.n_drafted,
+                 state.n_accepted, ms,
+                 ms > 0 ? 1000.0 * state.n_generated / static_cast<double>(ms)
+                        : 0.0);
+    next = state.n_generated + kMtpProgressEvery;
+}
+
 /**
  * @brief Run the MTP accept-round loop until completion / EOS / cancel.
- * @utility
- * @version 2.9.0
+ *
+ * v2.14.7 (gh#235): logs progress every kMtpProgressEvery tokens.
+ *
+ * @req REQ-INFER-015
+ * @version 2.14.7
  */
 void mtp_run_loop(
     SpeculativeRunState& state, int n_max, const llama_vocab* vocab,
     int max_tokens, std::function<void(std::string_view)>& on_token,
     std::atomic<bool>& cancel) {
+    const auto t0 = std::chrono::steady_clock::now();
+    int next_log = kMtpProgressEvery;
     while (state.n_generated < max_tokens) {
+        mtp_log_progress(state, t0, next_log);
         if (cancel.load(std::memory_order_acquire)) {
             state.error_code = ENTROPIC_ERROR_CANCELLED;
             state.finish_reason = "cancelled";

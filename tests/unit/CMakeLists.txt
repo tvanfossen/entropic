@@ -723,3 +723,19 @@ catch_discover_tests(entropic-identity-tests)
 if(ENTROPIC_STORAGE_SQLITE)
     catch_discover_tests(entropic-storage-tests)
 endif()
+
+# ── Python lane (v2.14.8, user decision 2026-11-26) ─────────────────
+# The Python tests (bindings generator, ABI manifest, pythonic facade,
+# install-engine) ran in no gate. One ctest entry runs them with the
+# project venv, so `inv test` (pre-commit) and CI both do. A missing venv
+# is a FAILING test naming the problem, never a skip.
+set(ENTROPIC_VENV_PYTHON "${PROJECT_SOURCE_DIR}/.venv/bin/python")
+if(EXISTS "${ENTROPIC_VENV_PYTHON}")
+    add_test(NAME python/pytest
+        COMMAND "${ENTROPIC_VENV_PYTHON}" -m pytest -q -p no:cacheprovider
+                "${PROJECT_SOURCE_DIR}/tests/unit"
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+else()
+    add_test(NAME python/pytest
+        COMMAND sh -c "echo 'python/pytest: ${ENTROPIC_VENV_PYTHON} not found; create the venv (pip install -e .[dev])'; exit 1")
+endif()

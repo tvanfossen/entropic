@@ -2,12 +2,22 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-PROD-004",
-      "req_name": "A patch release runs at least the tests its change-impact report selects",
+      "req_id": "REQ-PROD-003",
+      "req_name": "Every release publishes CPU and CUDA tarballs, each with a .sha256 companion",
       "functions": [
         {
-          "name": "_run_impact",
-          "file": "tasks.py",
+          "name": "_verify_existing",
+          "file": "python/src/entropic/install_engine.py",
+          "version": "2.14.8"
+        },
+        {
+          "name": "install",
+          "file": "python/src/entropic/install_engine.py",
+          "version": "2.14.8"
+        },
+        {
+          "name": "_install_locked",
+          "file": "python/src/entropic/install_engine.py",
           "version": "2.14.8"
         }
       ],
@@ -17,47 +27,6 @@
       "tests": []
     }
   ],
-  "unmapped": [
-    {
-      "name": "test",
-      "file": "tasks.py",
-      "reason": "no @req caller within 3 calls"
-    },
-    {
-      "name": "_gcda_files",
-      "file": "tasks.py",
-      "reason": "no @req caller within 3 calls"
-    },
-    {
-      "name": "_newest_source_mtime",
-      "file": "tasks.py",
-      "reason": "no @req caller within 3 calls"
-    },
-    {
-      "name": "_has_gcov_data",
-      "file": "tasks.py",
-      "reason": "no @req caller within 3 calls"
-    },
-    {
-      "name": "_clear_gcov_data",
-      "file": "tasks.py",
-      "reason": "no @req caller within 3 calls"
-    },
-    {
-      "name": "_check_library_coverage",
-      "file": "tasks.py",
-      "reason": "no @req caller within 3 calls"
-    },
-    {
-      "name": "_generate_coverage_report",
-      "file": "tasks.py",
-      "reason": "no @req caller within 3 calls"
-    },
-    {
-      "name": "check_coverage",
-      "file": "tasks.py",
-      "reason": "no @req caller within 3 calls"
-    }
-  ],
+  "unmapped": [],
   "unmapped_files": []
 }

@@ -11,13 +11,18 @@ Behaviour:
     5. Extract under the install root (tarballs lay out
        ``{root}/entropic/{bin,lib,include,share}``).
 
-Idempotent: if a previous install matches the published checksum, the
-download and extraction are skipped.
+Idempotent: the download and extraction are skipped only when the stamp
+records this version, backend and published checksum AND the version's
+library is on disk (gh#219, v2.14.8). A sha-only stamp, or the right stamp
+over another version's files, reinstalls and says why. One install at a time
+holds a lock on the root.
 """
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -28,6 +33,11 @@ import urllib.request
 from pathlib import Path
 
 from entropic import __version__
+
+#: gh#219: the stamp records what was installed, not just a hash.
+STAMP_NAME = ".entropic-engine.json"
+#: Serialises installs into one root (rmtree, extract and stamp interleaved).
+LOCK_NAME = ".entropic-install.lock"
 
 RELEASE_URL_TEMPLATE = (
     "https://github.com/tvanfossen/entropic/releases/download/"
@@ -98,16 +108,30 @@ def _expected_sha256(version: str, backend: str, scratch: Path) -> str:
     return sha_file.read_text().split()[0].strip()
 
 
-## @brief If a stamp file matches expected_hash, install is current.
-## @return True when the install's stamp file records expected_hash.
+## @brief Whether the install under root is this version, backend and hash.
+## gh#219 (v2.14.8): a sha-only stamp trusted a sidecar that says nothing
+## about the files. A consumer got "already installed" for 2.13.2 with only
+## librentropic.so.2.14.5 on disk. Now the stamp must name the version,
+## backend and hash, and the version's library must exist.
+## @return (True, "") when current; otherwise (False, why) for the log.
 ## @req REQ-PROD-003
-## @version 2.1.0
-def _verify_existing(root: Path, expected_hash: str) -> bool:
-    """If a stamp file matches expected_hash, install is current."""
-    stamp = root / ".entropic-engine-sha256"
-    if not stamp.is_file():
-        return False
-    return stamp.read_text().strip() == expected_hash
+## @version 2.14.8
+def _verify_existing(
+    root: Path, expected_hash: str, version: str, backend: str
+) -> tuple[bool, str]:
+    """True only when the stamp and the files on disk both match."""
+    stamp = root / STAMP_NAME
+    lib = root / "entropic" / "lib" / f"librentropic.so.{version}"
+    want = {"version": version, "backend": backend, "sha256": expected_hash}
+    try:
+        recorded = json.loads(stamp.read_text())
+    except (OSError, ValueError):
+        recorded = None
+    if recorded != want:
+        return False, f"no stamp for {version}/{backend} with the published sha256"
+    if not lib.is_file():
+        return False, f"stamp matches but {lib} is missing"
+    return True, ""
 
 
 ## @brief Wipe root/entropic then extract tarball into root.
@@ -124,11 +148,13 @@ def _extract_to(tarball: Path, root: Path) -> None:
 
 
 ## @brief Install the engine tarball; return process-style exit code.
-## @return 0 on success or when the stamped install already matches the
-##         published sha256; 2 when the downloaded bytes do not match the
-##         .sha256 sidecar (nothing is extracted).
+## v2.14.8 (gh#219): holds a lock on the root for the whole install, skips
+## only a verified install, and stamps version, backend and hash.
+## @return 0 on success or when the install is verified current; 2 when the
+##         downloaded bytes do not match the .sha256 sidecar (nothing is
+##         extracted).
 ## @req REQ-PROD-003
-## @version 2.1.0
+## @version 2.14.8
 def install(version: str | None = None, backend: str | None = None) -> int:
     """Install the engine tarball; return process-style exit code."""
     version = version or __version__
@@ -138,15 +164,26 @@ def install(version: str | None = None, backend: str | None = None) -> int:
         f"entropic install-engine: version={version} backend={backend} " f"root={root}",
         file=sys.stderr,
     )
+    root.mkdir(parents=True, exist_ok=True)
+    with open(root / LOCK_NAME, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # one install into a root at a time
+        return _install_locked(root, version, backend)
 
+
+## @brief The install body, run under the root's lock (gh#219).
+## @return install()'s exit code.
+## @req REQ-PROD-003
+## @version 2.14.8
+def _install_locked(root: Path, version: str, backend: str) -> int:
+    """Verify, or download, check, extract and stamp."""
     with tempfile.TemporaryDirectory() as tmp_str:
         tmp = Path(tmp_str)
         expected = _expected_sha256(version, backend, tmp)
-
-        if _verify_existing(root, expected):
-            print("  already installed (sha256 matches); skipping", file=sys.stderr)
+        current, why = _verify_existing(root, expected, version, backend)
+        if current:
+            print("  already installed (stamp and library verified); skipping", file=sys.stderr)
             return 0
-
+        print(f"  installing: {why}", file=sys.stderr)
         url = RELEASE_URL_TEMPLATE.format(version=version, backend=backend)
         tarball = tmp / "entropic.tar.gz"
         _download(url, tarball)
@@ -157,9 +194,9 @@ def install(version: str | None = None, backend: str | None = None) -> int:
                 file=sys.stderr,
             )
             return 2
-
         _extract_to(tarball, root)
-        (root / ".entropic-engine-sha256").write_text(expected + "\n")
+        stamp = {"version": version, "backend": backend, "sha256": expected}
+        (root / STAMP_NAME).write_text(json.dumps(stamp) + "\n")
         print(f"  installed to {root / 'entropic'}", file=sys.stderr)
     return 0
 

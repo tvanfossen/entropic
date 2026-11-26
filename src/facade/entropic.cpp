@@ -12,6 +12,8 @@
 
 #include "engine_handle.h"
 #include "completion_gate.h"
+#include "gguf_metadata.h"   // gh#146: model identity for saved state
+#include "state_header.h"    // gh#146
 #include "dynamic_identity.h"
 #include "final_text.h"  // gh#209/#212 (v2.14.5)
 
@@ -3937,9 +3939,34 @@ entropic_error_t entropic_context_usage(
 }
 
 /**
+ * @brief What a tier's saved KV state must have been written by (gh#146).
+ * @param handle Engine handle.
+ * @param tier_name Tier.
+ * @return The identity; model is "" for an unknown tier or unreadable GGUF.
+ * @req REQ-INFER-024
+ * @version 2.14.8
+ */
+static entropic::StateIdentity tier_state_identity(entropic_handle_t handle,
+                                                   const char* tier_name) {
+    entropic::StateIdentity id;
+    id.llama_revision = CONFIG_ENTROPIC_LLAMA_REVISION;
+    auto it = handle->config.models.tiers.find(tier_name);
+    if (it != handle->config.models.tiers.end()) {
+        id.model = entropic::gguf_identity_digest(it->second.path.string());
+        id.cache_type_k = it->second.cache_type_k;
+        id.cache_type_v = it->second.cache_type_v;
+    }
+    return id;
+}
+
+/**
  * @brief Save tier's KV cache to file body (gh#23 v2.3.25).
+ *
+ * v2.14.8 (gh#146): the file starts with a header naming the model,
+ * llama.cpp revision and cache types (state_header.h).
+ *
  * @utility
- * @version 2.13.0
+ * @version 2.14.8
  */
 static entropic_error_t do_state_save(
     entropic_handle_t handle, const char* tier_name, const char* path) {
@@ -3947,10 +3974,13 @@ static entropic_error_t do_state_save(
     auto* backend = require_ready_backend(handle, tier_name);
     std::vector<uint8_t> buf;
     if (!backend->save_state(0, buf)) { return ENTROPIC_ERROR_INTERNAL; }
+    auto blob = entropic::state_header_bytes(
+        tier_state_identity(handle, tier_name));
+    blob.insert(blob.end(), buf.begin(), buf.end());
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     bool ok = out.is_open()
-        && out.write(reinterpret_cast<const char*>(buf.data()),
-                     static_cast<std::streamsize>(buf.size())).good();
+        && out.write(reinterpret_cast<const char*>(blob.data()),
+                     static_cast<std::streamsize>(blob.size())).good();
     return ok ? ENTROPIC_OK : ENTROPIC_ERROR_IO;
 }
 
@@ -4003,18 +4033,59 @@ static bool read_state_file(const char* path, std::vector<uint8_t>& out_buf) {
 }
 
 /**
+ * @brief Why a saved state cannot be loaded into a tier, or "" (gh#146).
+ * @param handle Engine handle.
+ * @param tier_name Tier.
+ * @param buf The whole file.
+ * @param[out] payload_at Offset of the llama.cpp state.
+ * @return "" when the header matches the tier; otherwise the reason.
+ * @req REQ-INFER-024
+ * @version 2.14.8
+ */
+static std::string state_load_refusal(entropic_handle_t handle,
+                                      const char* tier_name,
+                                      const std::vector<uint8_t>& buf,
+                                      size_t& payload_at) {
+    entropic::StateIdentity got;
+    std::string err = entropic::read_state_header(buf, got, payload_at);
+    if (err.empty()) {
+        err = entropic::state_identity_mismatch(
+            tier_state_identity(handle, tier_name), got);
+    }
+    return err;
+}
+
+/**
  * @brief Load tier's KV cache from file body (gh#23 v2.3.25).
+ *
+ * v2.14.8 (gh#146): the header is checked BEFORE the tier's model is
+ * needed, so a stale or foreign blob is refused with
+ * ENTROPIC_ERROR_STATE_INCOMPATIBLE and last_error naming the field,
+ * without loading anything.
+ *
  * @utility
- * @version 2.13.0
+ * @version 2.14.8
  */
 static entropic_error_t do_state_load(
     entropic_handle_t handle, const char* tier_name, const char* path) {
     if (!handle->orchestrator) { return ENTROPIC_ERROR_INVALID_STATE; }
-    auto* backend = require_ready_backend(handle, tier_name);
     std::vector<uint8_t> buf;
     if (!read_state_file(path, buf)) { return ENTROPIC_ERROR_IO; }
-    return backend->restore_state(0, buf)
-        ? ENTROPIC_OK : ENTROPIC_ERROR_INTERNAL;
+    size_t at = 0;
+    const std::string refusal = state_load_refusal(handle, tier_name, buf, at);
+    entropic_error_t rc = ENTROPIC_ERROR_STATE_INCOMPATIBLE;
+    if (refusal.empty()) {
+        auto* backend = require_ready_backend(handle, tier_name);
+        const std::vector<uint8_t> payload(
+            buf.begin() + static_cast<long>(at), buf.end());
+        rc = backend->restore_state(0, payload) ? ENTROPIC_OK
+                                                : ENTROPIC_ERROR_INTERNAL;
+    } else {
+        handle->last_error = refusal;
+        s_log->error("entropic_state_load('{}', '{}'): {}", tier_name, path,
+                     refusal);
+    }
+    return rc;
 }
 
 /**

@@ -2,29 +2,1030 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-PROD-003",
-      "req_name": "Every release publishes CPU and CUDA tarballs, each with a .sha256 companion",
+      "req_id": "REQ-ABI-001",
+      "req_name": "Pure C at every .so boundary \u2014 opaque handles and explicit ownership",
       "functions": [
         {
-          "name": "_verify_existing",
-          "file": "python/src/entropic/install_engine.py",
+          "name": "entropic_state_save",
+          "file": "include/entropic/entropic.h",
           "version": "2.14.8"
         },
         {
-          "name": "install",
-          "file": "python/src/entropic/install_engine.py",
+          "name": "entropic_state_load",
+          "file": "include/entropic/entropic.h",
           "version": "2.14.8"
         },
         {
-          "name": "_install_locked",
-          "file": "python/src/entropic/install_engine.py",
+          "name": "do_state_save",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.8",
+          "via": [
+            "entropic_state_save"
+          ]
+        },
+        {
+          "name": "do_state_load",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.8",
+          "via": [
+            "entropic_state_load"
+          ]
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "API version is queryable at runtime",
+          "file": "tests/unit/api/api_version_test.cpp"
+        },
+        {
+          "name": "Library version matches the canonical VERSION file",
+          "file": "tests/unit/api/api_version_test.cpp"
+        },
+        {
+          "name": "Compile-time API version matches runtime",
+          "file": "tests/unit/api/api_version_test.cpp"
+        },
+        {
+          "name": "entropic_plugin_api_version returns the wire version",
+          "file": "tests/unit/inference/inference_c_api_test.cpp"
+        },
+        {
+          "name": "entropic_inference_load catches exceptions and returns LOAD_FAILED",
+          "file": "tests/unit/inference/inference_c_api_test.cpp"
+        },
+        {
+          "name": "entropic_inference_generate catches backend exceptions",
+          "file": "tests/unit/inference/inference_c_api_test.cpp"
+        },
+        {
+          "name": "entropic_inference_free tolerates nullptr",
+          "file": "tests/unit/inference/inference_c_api_test.cpp"
+        },
+        {
+          "name": "entropic_inference_destroy with nullptr is a no-op",
+          "file": "tests/unit/inference/inference_c_api_test.cpp"
+        },
+        {
+          "name": "inference C ABI: exception paths + parse_params field sweep",
+          "file": "tests/unit/inference/inference_c_api_test.cpp"
+        },
+        {
+          "name": "C API handle lifecycle",
+          "file": "tests/unit/storage/c_interface_test.cpp"
+        },
+        {
+          "name": "C API NULL handle returns error",
+          "file": "tests/unit/storage/c_interface_test.cpp"
+        },
+        {
+          "name": "Storage handle round-trips a conversation through the C ABI",
+          "file": "tests/unit/storage/c_interface_test.cpp"
+        },
+        {
+          "name": "Storage handle exercises delegation create/complete/get through the C ABI",
+          "file": "tests/unit/storage/c_interface_test.cpp"
+        },
+        {
+          "name": "Storage handle saves snapshot + queries stats through the C ABI",
+          "file": "tests/unit/storage/c_interface_test.cpp"
+        },
+        {
+          "name": "Storage C ABI rejects every NULL-handle entry-point",
+          "file": "tests/unit/storage/c_interface_test.cpp"
+        },
+        {
+          "name": "Storage C ABI safely returns nullptr on create with NULL db_path",
+          "file": "tests/unit/storage/c_interface_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-ABI-002",
+      "req_name": "C++ exceptions never cross any .so boundary",
+      "functions": [
+        {
+          "name": "do_state_save",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.8",
+          "via": [
+            "entropic_state_save"
+          ]
+        },
+        {
+          "name": "do_state_load",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.8",
+          "via": [
+            "entropic_state_load"
+          ]
+        },
+        {
+          "name": "entropic_list_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "entropic_serialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "entropic_create_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "entropic_configure_dir with empty string path returns an error code, not an exception",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_configure_dir on /dev/null subpath returns an error, not an exception",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_run_messages with malformed JSON returns GENERATE_FAILED",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-API-004",
+      "req_name": "Three configure entry points, one shared body, one-shot per handle",
+      "functions": [
+        {
+          "name": "populate_tier_info",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.8 [reviewed 2]",
+          "via": [
+            "wire_prompts_and_persistence",
+            "configure_common"
+          ]
+        },
+        {
+          "name": "wire_hooks_and_validator",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7",
+          "via": [
+            "wire_prompts_and_persistence",
+            "configure_common"
+          ]
+        },
+        {
+          "name": "wire_prompts_and_persistence",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7",
+          "via": [
+            "configure_common"
+          ]
+        },
+        {
+          "name": "validate_prompt_sources",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "configure_common",
+          "file": "src/facade/entropic.cpp",
           "version": "2.14.8"
         }
       ],
       "reviewers": [
         "@tvanfossen"
       ],
-      "tests": []
+      "tests": [
+        {
+          "name": "entropic_configure rejects NULL handle",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_configure_from_file rejects missing file",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_configure_dir on a tmp dir runs the loader path",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "Configure from JSON string",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "Configure with null JSON returns error",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "Double-configure on one handle is refused",
+          "file": "tests/unit/api/multi_handle_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-API-005",
+      "req_name": "Uniform precondition guard on every exported entry point",
+      "functions": [
+        {
+          "name": "entropic_state_save",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "entropic_state_load",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "entropic_create_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_destroy_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "do_state_save",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.8",
+          "via": [
+            "entropic_state_save"
+          ]
+        },
+        {
+          "name": "do_state_load",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.8",
+          "via": [
+            "entropic_state_load"
+          ]
+        },
+        {
+          "name": "entropic_list_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "entropic_grant_mcp_key_from",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        },
+        {
+          "name": "entropic_serialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "entropic_deserialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        },
+        {
+          "name": "entropic_create_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "entropic_list_mcp_servers on an unconfigured handle returns NULL",
+          "file": "tests/unit/api/entropic_mcp_test.cpp"
+        },
+        {
+          "name": "entropic_storage_close before any open is a safe no-op",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "Load identity with null handle",
+          "file": "tests/unit/api/identity_api_test.cpp"
+        },
+        {
+          "name": "queue: NULL handle is rejected on every entry point",
+          "file": "tests/unit/api/message_queue_abi_test.cpp"
+        },
+        {
+          "name": "queue: clear on unconfigured handle is OK no-op",
+          "file": "tests/unit/api/message_queue_abi_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-API-008",
+      "req_name": "Single cross-boundary allocator pair and explicit ownership transfer",
+      "functions": [
+        {
+          "name": "entropic_list_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "entropic_serialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "entropic_alloc / entropic_free round-trip",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "Grammar register and get round-trip",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "MCP key serialize/deserialize round-trip",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "List identities returns JSON array",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-API-013",
+      "req_name": "Identity frontmatter threaded into config before the orchestrator snapshot",
+      "functions": [
+        {
+          "name": "cache_tier_allowed_tools",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.8"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "Raw grammar string takes precedence over grammar_key",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        },
+        {
+          "name": "Unknown grammar_key leaves unconstrained",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        },
+        {
+          "name": "Frontmatter grammar with .gbnf extension normalized",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        },
+        {
+          "name": "Frontmatter grammar without extension used as-is",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        },
+        {
+          "name": "grammar_key takes precedence over frontmatter",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-002",
+      "req_name": "Identity lifecycle separates immutable static from dynamic identities",
+      "functions": [
+        {
+          "name": "entropic_create_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_destroy_identity",
+          "file": "include/entropic/entropic.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "register_dynamic_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_create_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "create duplicate rejected",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "create exceeds max rejected",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "create registers MCP keys",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "create with allow_dynamic=false rejected",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "update static rejected",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "update refreshes MCP keys",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "destroy static rejected",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "destroy in-use rejected",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "destroy unregisters MCP keys",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "cache invalidator fires on create/update/destroy",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "uppercase name rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "name with spaces rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "leading digit rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "empty name rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "name too long rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "reserved names rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "special chars rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "empty focus rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "nonexistent grammar_id rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "phase negative tokens rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-019",
+      "req_name": "Model pool dedup and VRAM residency policy govern which tier is resident",
+      "functions": [
+        {
+          "name": "block_index_of",
+          "file": "src/inference/gguf_metadata.cpp",
+          "version": "2.13.1",
+          "via": [
+            "read_gguf_shape"
+          ]
+        },
+        {
+          "name": "per_layer_ints",
+          "file": "src/inference/gguf_metadata.cpp",
+          "version": "2.14.7",
+          "via": [
+            "read_kv_cost"
+          ]
+        },
+        {
+          "name": "per_layer_bools",
+          "file": "src/inference/gguf_metadata.cpp",
+          "version": "2.14.7",
+          "via": [
+            "read_kv_cost"
+          ]
+        },
+        {
+          "name": "read_kv_cost",
+          "file": "src/inference/gguf_metadata.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "read_gguf_shape",
+          "file": "src/inference/gguf_metadata.cpp",
+          "version": "2.14.7"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "measure_cold_prefill",
+          "file": "tests/model/test_gh108_config_benchmark.cpp"
+        },
+        {
+          "name": "run_prefill_residency_bench",
+          "file": "tests/model/test_gh108_config_benchmark.cpp"
+        },
+        {
+          "name": "gh#164: release then reload decodes correctly on gemma4 (plain KV)",
+          "file": "tests/model/test_gh164_release_reload.cpp"
+        },
+        {
+          "name": "gh#164: release then reload decodes correctly on a hybrid arch",
+          "file": "tests/model/test_gh164_release_reload.cpp"
+        },
+        {
+          "name": "gh#164: entropic_release_model frees VRAM through the C ABI",
+          "file": "tests/model/test_gh164_release_reload.cpp"
+        },
+        {
+          "name": "gh#164 entropic_release_model rejects a NULL handle",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "gh#164 entropic_release_model needs a configured engine",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "gh#164 entropic_release_model names an unknown tier",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "gh#164 entropic_release_model refuses to unload mid-turn",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "gh#148: gpu_layers accepts a count or the word auto",
+          "file": "tests/unit/config/loader_test.cpp"
+        },
+        {
+          "name": "v2.14.7: a gpu_layers 0 tier keeps KV and ops off the GPU",
+          "file": "tests/unit/inference/cpu_threads_test.cpp"
+        },
+        {
+          "name": "gh#157: defer_load decides whether init touches the model at all",
+          "file": "tests/unit/inference/deferred_load_test.cpp"
+        },
+        {
+          "name": "gh#157: a deferred tier answers vision from config while unloaded",
+          "file": "tests/unit/inference/deferred_load_test.cpp"
+        },
+        {
+          "name": "gh#157: the first use loads exactly once, through the gate",
+          "file": "tests/unit/inference/deferred_load_test.cpp"
+        },
+        {
+          "name": "v2.14.7: A4B's KV is priced as llama.cpp allocates it",
+          "file": "tests/unit/inference/kv_shape_test.cpp"
+        },
+        {
+          "name": "v2.14.7: the A4B estimate covers the buffers that failed to fit",
+          "file": "tests/unit/inference/kv_shape_test.cpp"
+        },
+        {
+          "name": "v2.14.7: an incomplete attention shape falls back to the flat rate",
+          "file": "tests/unit/inference/kv_shape_test.cpp"
+        },
+        {
+          "name": "v2.14.7: a tier naming an unregistered profile is refused",
+          "file": "tests/unit/inference/orchestrator_test.cpp"
+        },
+        {
+          "name": "v2.14.7: the bundled profiles exist after initialize",
+          "file": "tests/unit/inference/orchestrator_test.cpp"
+        },
+        {
+          "name": "Orchestrator residency observer set/clear + speculative setters",
+          "file": "tests/unit/inference/orchestrator_test.cpp"
+        },
+        {
+          "name": "Orchestrator VRAM budget env override is read at initialize",
+          "file": "tests/unit/inference/orchestrator_test.cpp"
+        },
+        {
+          "name": "Orchestrator residency_snapshot_json reports configured budget",
+          "file": "tests/unit/inference/orchestrator_test.cpp"
+        },
+        {
+          "name": "gh#148: use_mlock on an oversized model is refused, not flipped",
+          "file": "tests/unit/inference/partial_offload_test.cpp"
+        },
+        {
+          "name": "gh#148: an offload with no room for compute buffers is refused",
+          "file": "tests/unit/inference/partial_offload_test.cpp"
+        },
+        {
+          "name": "Load bundled profiles",
+          "file": "tests/unit/inference/profile_registry_test.cpp"
+        },
+        {
+          "name": "Get unknown name falls back to balanced",
+          "file": "tests/unit/inference/profile_registry_test.cpp"
+        },
+        {
+          "name": "load_bundled is idempotent",
+          "file": "tests/unit/inference/profile_registry_test.cpp"
+        },
+        {
+          "name": "Concurrent register and get are thread-safe",
+          "file": "tests/unit/inference/profile_registry_test.cpp"
+        },
+        {
+          "name": "gh#164: releasing an unknown tier is refused, not silently ignored",
+          "file": "tests/unit/inference/release_model_test.cpp"
+        },
+        {
+          "name": "gh#164: release evicts the model and the next use brings it back",
+          "file": "tests/unit/inference/release_model_test.cpp"
+        },
+        {
+          "name": "Residency snapshot on a default-constructed orchestrator",
+          "file": "tests/unit/inference/residency_test.cpp"
+        },
+        {
+          "name": "Residency observer slot accepts and clears callables",
+          "file": "tests/unit/inference/residency_test.cpp"
+        },
+        {
+          "name": "Last residency error defaults to OK and clears on demand",
+          "file": "tests/unit/inference/residency_test.cpp"
+        },
+        {
+          "name": "ENTROPIC_ERROR_TIER_MODEL_TOO_LARGE has a stable name",
+          "file": "tests/unit/inference/residency_test.cpp"
+        },
+        {
+          "name": "Residency event enum matches the public C ABI",
+          "file": "tests/unit/inference/residency_test.cpp"
+        },
+        {
+          "name": "gh#142 KV is priced by its cache type, not a flat rate",
+          "file": "tests/unit/inference/vram_footprint_test.cpp"
+        },
+        {
+          "name": "gh#142 offload placement decides whether weights count against VRAM",
+          "file": "tests/unit/inference/vram_footprint_test.cpp"
+        },
+        {
+          "name": "gh#142 the vision projector is counted \u2014 it is what actually failed",
+          "file": "tests/unit/inference/vram_footprint_test.cpp"
+        },
+        {
+          "name": "gh#142 the config that aborted the process is refused instead",
+          "file": "tests/unit/inference/vram_footprint_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-024",
+      "req_name": "Backends declare capabilities and expose state and log-probability introspection",
+      "functions": [
+        {
+          "name": "tier_state_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "state_load_refusal",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "state_header_bytes",
+          "file": "src/facade/state_header.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "read_state_header",
+          "file": "src/facade/state_header.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "state_identity_mismatch",
+          "file": "src/facade/state_header.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "gguf_canonical_metadata",
+          "file": "src/inference/gguf_metadata.cpp",
+          "version": "2.14.8",
+          "via": [
+            "gguf_identity_digest"
+          ]
+        },
+        {
+          "name": "fnv1a64_hex",
+          "file": "src/inference/gguf_metadata.cpp",
+          "version": "2.14.8",
+          "via": [
+            "gguf_identity_digest"
+          ]
+        },
+        {
+          "name": "gguf_identity_digest",
+          "file": "src/inference/gguf_metadata.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "gguf_identity_digest",
+          "file": "src/inference/gguf_metadata.h",
+          "version": "2.14.8"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "BackendInfo is correctly populated for the loaded model",
+          "file": "tests/model/test_backend_capabilities.cpp"
+        },
+        {
+          "name": "v2.14.8: a saved KV state round-trips and a stale header is refused",
+          "file": "tests/model/test_v2148_state_header.cpp"
+        },
+        {
+          "name": "v2.14.8: a state header round-trips and leaves the payload after it",
+          "file": "tests/unit/api/state_header_test.cpp"
+        },
+        {
+          "name": "v2.14.8: a blob without a header is named as written before v2.14.8",
+          "file": "tests/unit/api/state_header_test.cpp"
+        },
+        {
+          "name": "v2.14.8: each disagreeing field is named",
+          "file": "tests/unit/api/state_header_test.cpp"
+        },
+        {
+          "name": "v2.14.8: entropic_state_load refuses a stale blob before loading a model",
+          "file": "tests/unit/api/state_header_test.cpp"
+        },
+        {
+          "name": "Base class defaults to no capabilities",
+          "file": "tests/unit/inference/backend_capabilities_test.cpp"
+        },
+        {
+          "name": "Overridden capabilities are reported correctly",
+          "file": "tests/unit/inference/backend_capabilities_test.cpp"
+        },
+        {
+          "name": "Default backend info has name only",
+          "file": "tests/unit/inference/backend_capabilities_test.cpp"
+        },
+        {
+          "name": "Overridden backend info populates fields",
+          "file": "tests/unit/inference/backend_capabilities_test.cpp"
+        },
+        {
+          "name": "Default state operations return false",
+          "file": "tests/unit/inference/backend_capabilities_test.cpp"
+        },
+        {
+          "name": "State operations require loaded model",
+          "file": "tests/unit/inference/backend_capabilities_test.cpp"
+        },
+        {
+          "name": "Overridden clear_state works when loaded",
+          "file": "tests/unit/inference/backend_capabilities_test.cpp"
+        },
+        {
+          "name": "_COUNT equals number of real capabilities",
+          "file": "tests/unit/inference/backend_capabilities_test.cpp"
+        },
+        {
+          "name": "AUDIO capability advertised when projector supports audio",
+          "file": "tests/unit/inference/backend_capabilities_test.cpp"
+        },
+        {
+          "name": "Basic logprob evaluation returns correct structure",
+          "file": "tests/unit/inference/logprob_evaluation_test.cpp"
+        },
+        {
+          "name": "Perplexity matches manual computation",
+          "file": "tests/unit/inference/logprob_evaluation_test.cpp"
+        },
+        {
+          "name": "total_logprob equals sum of logprobs",
+          "file": "tests/unit/inference/logprob_evaluation_test.cpp"
+        },
+        {
+          "name": "Minimum sequence (2 tokens) succeeds",
+          "file": "tests/unit/inference/logprob_evaluation_test.cpp"
+        },
+        {
+          "name": "Single token is rejected",
+          "file": "tests/unit/inference/logprob_evaluation_test.cpp"
+        },
+        {
+          "name": "Zero tokens is rejected",
+          "file": "tests/unit/inference/logprob_evaluation_test.cpp"
+        },
+        {
+          "name": "Non-ACTIVE model is rejected",
+          "file": "tests/unit/inference/logprob_evaluation_test.cpp"
+        },
+        {
+          "name": "Deterministic results across calls",
+          "file": "tests/unit/inference/logprob_evaluation_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-004",
+      "req_name": "Empty-turn allowance and tool-call correction nudge",
+      "functions": [
+        {
+          "name": "validate_completion_reachable",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.8"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "v2.14.8: every bundled identity passes the completion gate as a tier",
+          "file": "tests/unit/api/bundled_completion_test.cpp"
+        },
+        {
+          "name": "v2.14.8: configure refuses a tier that owes a completion it cannot call",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "v2.14.8: a dynamic identity that owes a completion it cannot call is refused",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "v2.14.8: the no-tool-call nudge names only concluding tools the tier can call",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "zero-tool-call with explicit_completion halts within retry cap",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#121: zero-tool-call correction names tier's actual tools",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#123 part 1: zero-tool-call counter resets after genuine tool call progress",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#123 part 2: zero-tool-call ceiling is per-tier configurable",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#123 part 3: prose-only nudge turn does NOT set failure_reason in metadata",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#123 part 4: ChildContextInfo.max_consecutive_empty_turns_override wired through engine",
+          "file": "tests/unit/core/engine_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-010",
+      "req_name": "Per-identity MCP key authorization is opt-in but default-deny once enabled",
+      "functions": [
+        {
+          "name": "entropic_list_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "entropic_grant_mcp_key_from",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        },
+        {
+          "name": "entropic_serialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "entropic_deserialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "Unregistered identity passes authorization",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Registered empty identity denies all",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Grant then check succeeds",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Revoke then check fails",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Grant from valid granter succeeds",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Grant from insufficient level denied",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Grant from missing key denied",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Grant from unregistered granter returns NOT_FOUND",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Serialize all roundtrip",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Unregister disables enforcement",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "is_enforced correct",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "MCPKeySet empty denies all",
+          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
+        },
+        {
+          "name": "MCPKeySet READ does not authorize WRITE",
+          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
+        },
+        {
+          "name": "MCPKeySet WRITE implies READ",
+          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
+        },
+        {
+          "name": "MCPKeySet most specific wins: exact over wildcard",
+          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
+        },
+        {
+          "name": "MCPKeySet most specific wins: server over full",
+          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
+        },
+        {
+          "name": "MCPKeySet serialize roundtrip",
+          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
+        },
+        {
+          "name": "MCPKeySet deserialize skips invalid entries",
+          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
+        }
+      ]
     }
   ],
   "unmapped": [],

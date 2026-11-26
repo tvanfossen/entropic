@@ -630,6 +630,8 @@ add_executable(entropic-api-tests
     api/workspace_roots_test.cpp
     # v2.14.8 (gh#213): every bundled identity can finish a turn.
     api/bundled_completion_test.cpp
+    # v2.14.8 (gh#146): saved KV state carries and checks a header.
+    api/state_header_test.cpp
 )
 
 # v2.1.1 (#3): serialize_messages_utf8_test.cpp #includes the private

@@ -4537,6 +4537,16 @@
 
     state, and is deterministic across repeated calls.
 
+
+    v2.14.8 (gh#146): a state saved through entropic_state_save starts with a
+
+    header naming the tier''s model (a GGUF metadata digest), the vendored llama.cpp
+
+    revision and the cache types; entropic_state_load refuses a missing or
+
+    disagreeing header with ENTROPIC_ERROR_STATE_INCOMPATIBLE naming the field,
+
+    before the tier''s model is loaded.
     '
   acceptance_criteria: 'Given a base backend, Then no capability is reported and info carries
     only
@@ -4587,7 +4597,7 @@
     tests/model/test_backend_capabilities.cpp
 
     '
-  version: 2.10.4
+  version: 2.14.8
 - id: REQ-INFER-025
   name: Multimodal input is bounded, tier-gated and degrades gracefully
   module: Inference Backends

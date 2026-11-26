@@ -1552,15 +1552,16 @@ ENTROPIC_EXPORT entropic_error_t entropic_context_usage(
  *         - ENTROPIC_ERROR_INTERNAL — backend save_state returned false.
  *
  * @par Format
- * Opaque binary blob — bit-for-bit the llama.cpp `llama_state_get_data`
- * output. Not portable across llama.cpp commits OR model files. The
- * caller is responsible for re-loading the same model before
- * `entropic_state_load`.
+ * v2.14.8 (gh#146): a header, then the llama.cpp `llama_state_get_data`
+ * bytes. The header is `ENTROPIC-KV\n`, a little-endian uint32 length, and
+ * JSON naming the tier's model (a GGUF metadata digest), the vendored
+ * llama.cpp revision and the cache types. `entropic_state_load` checks it.
+ * Files written before v2.14.8 carry no header and are refused.
  *
  * @threadsafety Serialized per-handle (api_mutex).
  * @req REQ-API-005
  * @req REQ-ABI-001
- * @version 2.3.25
+ * @version 2.14.8
  */
 ENTROPIC_EXPORT entropic_error_t entropic_state_save(
     entropic_handle_t handle,
@@ -1570,8 +1571,10 @@ ENTROPIC_EXPORT entropic_error_t entropic_state_save(
 /**
  * @brief Restore a tier's KV-cache state from a file (gh#23 MVP item 13).
  *
- * Counterpart to `entropic_state_save`. The model+tier must match the
- * one used at save time (llama.cpp state blobs are not portable).
+ * Counterpart to `entropic_state_save`. v2.14.8 (gh#146): the file's
+ * header must name this tier's model, the same llama.cpp revision and the
+ * same cache types. It is checked before the tier's model is loaded, so a
+ * stale or foreign file is refused without loading anything.
  *
  * @param handle Engine handle.
  * @param tier_name Tier whose backend KV cache to restore.
@@ -1581,13 +1584,15 @@ ENTROPIC_EXPORT entropic_error_t entropic_state_save(
  *         - ENTROPIC_ERROR_INVALID_ARGUMENT — tier_name or path is NULL.
  *         - ENTROPIC_ERROR_INVALID_STATE — tier not active.
  *         - ENTROPIC_ERROR_IO — file read failure or empty file.
- *         - ENTROPIC_ERROR_INTERNAL — backend restore_state returned false
- *           (typically a model/format mismatch with the save site).
+ *         - ENTROPIC_ERROR_STATE_INCOMPATIBLE — no header (saved before
+ *           v2.14.8), or the header names another model, llama.cpp
+ *           revision or cache type; entropic_last_error names the field.
+ *         - ENTROPIC_ERROR_INTERNAL — backend restore_state returned false.
  *
  * @threadsafety Serialized per-handle (api_mutex).
  * @req REQ-API-005
  * @req REQ-ABI-001
- * @version 2.3.25
+ * @version 2.14.8
  */
 ENTROPIC_EXPORT entropic_error_t entropic_state_load(
     entropic_handle_t handle,

@@ -16,7 +16,7 @@
  *
  * Requires: GPU + gemma4_e4b_qat (+ Qwen3.5-0.8B for #2). Run: ctest -L model -R gh93
  *
- * @version 2.8.0
+ * @version 2.14.8
  */
 
 #include <catch2/catch_test_macros.hpp>
@@ -25,6 +25,8 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -81,14 +83,18 @@ SCENARIO("gh#94: enable_thinking:false suppresses think blocks (facade)",
     }
 }
 
+// v2.14.8 (gh#176): this asserted out.find("path") and out.find("content")
+// on the transcript. Both words are in the prompt, so it passed whatever the
+// model did, and serialize_message never emits tool_calls, so the parse was
+// not observable either. The probe is now the file the call writes: it exists
+// with the requested content only if BOTH parameters reached write_file.
 SCENARIO("gh#93: autoparser family parses a multi-parameter tool call",
-         "[model][gh93][autoparser][REQ-INFER-010]")
+         "[model][gh93][gh176][autoparser][2.14.8][REQ-INFER-010]")
 {
     GIVEN("a Qwen3.5 tier (hand-rolled multi-parameter adapter)") {
         fs::path gguf = model_gguf("Qwen3.5-0.8B-Q8_0.gguf");
-        if (!fs::is_regular_file(gguf)) {
-            SKIP("Qwen3.5-0.8B GGUF absent at " + gguf.string());
-        }
+        // A missing model is a failure, never a skip.
+        REQUIRE(fs::is_regular_file(gguf));
 
         FacadeProject proj("gh93_autoparser");
         TierSpec t{"lead", "qwen3_5_0_8b", "qwen35",
@@ -96,19 +102,24 @@ SCENARIO("gh#93: autoparser family parses a multi-parameter tool call",
         t.context_length = 16384;
         entropic_handle_t h = proj.setup({t});
         REQUIRE(h != nullptr);
+        const fs::path probe = proj.dir() / "gh93_probe.txt";
+        fs::remove(probe);
 
         WHEN("asked to call a 2-argument tool across two turns") {
             // Turn 1 primes the session; turn 2 asks for the multi-param call.
             run(h, "Acknowledge you can use the filesystem.write_file tool.");
             std::string out = run(
-                h, "Call filesystem.write_file with path=/tmp/a.txt and "
-                   "content=hello. Emit only the tool call.");
-            THEN("BOTH parameters survive the parse (not just the first)") {
+                h, "Call filesystem.write_file with path=gh93_probe.txt and "
+                   "content=both-params-7731. Emit only the tool call.");
+            THEN("BOTH parameters reached the tool (not just the first)") {
                 INFO("out=[" << out << "]");
                 // The autoparser bug drops everything after the first
-                // <parameter=>; the hand-rolled adapter keeps both.
-                CHECK(out.find("path") != std::string::npos);
-                CHECK(out.find("content") != std::string::npos);
+                // <parameter=>: the path alone writes nothing useful.
+                REQUIRE(fs::is_regular_file(probe));  // the call executed
+                std::ifstream f(probe);
+                std::string body((std::istreambuf_iterator<char>(f)),
+                                 std::istreambuf_iterator<char>());
+                CHECK(body.find("both-params-7731") != std::string::npos);
             }
         }
     }

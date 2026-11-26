@@ -208,6 +208,9 @@ set_tests_properties(model/test-v2148-phase-apply PROPERTIES TIMEOUT 480)
 # v2.14.8 (gh#257): bash_commands enforced across turns.
 add_model_test(test-v2148-bash-commands test_v2148_bash_commands.cpp)
 set_tests_properties(model/test-v2148-bash-commands PROPERTIES TIMEOUT 480)
+# v2.14.8 (gh#221): a mismatched MTP head is a typed error, not an abort.
+add_model_test(test-v2148-mtp-head-mismatch test_v2148_mtp_head_mismatch.cpp)
+set_tests_properties(model/test-v2148-mtp-head-mismatch PROPERTIES TIMEOUT 480)
 add_model_test(test-v2146-gemma4-required-grammar
                test_v2146_gemma4_required_grammar.cpp)
 target_link_libraries(test-v2146-gemma4-required-grammar PRIVATE llama)

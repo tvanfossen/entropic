@@ -951,13 +951,14 @@ static int effective_n_draft(int n_max) {
  * @return true when the head context is live; false, with last_error_, on a
  *         refusal or a failed load.
  * @req REQ-INFER-015
- * @version 2.14.7
+ * @version 2.14.8
  */
 bool LlamaCppBackend::setup_mtp_draft(const std::string& head_path, int n_max) {
     mtp_n_max_ = effective_n_draft(n_max);
     if (mtp_draft_ctx_ != nullptr && mtp_head_path_ == head_path) {
         return true;  // live head already bound to this ctx_
     }
+    mtp_setup_error_ = ENTROPIC_ERROR_SPECULATIVE_INCOMPATIBLE_CONFIG;
     const auto& cfg = config();
     const bool gpu_present =
         ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU) != nullptr
@@ -973,8 +974,31 @@ bool LlamaCppBackend::setup_mtp_draft(const std::string& head_path, int n_max) {
         logger->error("{}", last_error_);
         return false;
     }
+    mtp_setup_error_ = ENTROPIC_ERROR_LOAD_FAILED;  // build_mtp_head refines
     teardown_mtp_draft();
     return build_mtp_head(head_path);
+}
+
+/**
+ * @brief Why a loaded head cannot drive the trunk, or "" (gh#221).
+ * @param trunk The trunk model.
+ * @param head The head model (nullptr: not loaded, nothing to compare).
+ * @param trunk_path Trunk GGUF, for the message.
+ * @param head_path Head GGUF, for the message.
+ * @return The mismatch, naming both files; "" when compatible.
+ * @req REQ-INFER-015
+ * @version 2.14.8
+ */
+static std::string mtp_pair_mismatch(const llama_model* trunk,
+                                     const llama_model* head,
+                                     const std::string& trunk_path,
+                                     const std::string& head_path) {
+    if (trunk == nullptr || head == nullptr) { return ""; }
+    return mtp_head_mismatch(
+        llama_model_n_embd(trunk), llama_model_n_embd_out(head),
+        llama_vocab_n_tokens(llama_model_get_vocab(trunk)),
+        llama_vocab_n_tokens(llama_model_get_vocab(head)),
+        trunk_path, head_path);
 }
 
 /**
@@ -1006,7 +1030,7 @@ static llama_model_params mtp_head_mparams(const entropic::ModelConfig& cfg) {
 /**
  * @brief Load the MTP head GGUF + create its shared-KV context (gh#106).
  * @utility
- * @version 2.14.7 [reviewed 2]
+ * @version 2.14.8
  */
 bool LlamaCppBackend::build_mtp_head(const std::string& head_path) {
     if (ctx_ == nullptr) {
@@ -1022,7 +1046,11 @@ bool LlamaCppBackend::build_mtp_head(const std::string& head_path) {
     }
     llama_model_params mparams = mtp_head_mparams(config());
     mtp_draft_model_ = llama_model_load_from_file(head_path.c_str(), mparams);
-    if (mtp_draft_model_ != nullptr) {
+    // gh#221 (v2.14.8): check the pair before building a context, which is
+    // where a mismatched head reached GGML_ASSERT and killed the process.
+    const std::string mismatch = mtp_pair_mismatch(
+        model_, mtp_draft_model_, config().path.string(), head_path);
+    if (mtp_draft_model_ != nullptr && mismatch.empty()) {
         llama_context_params cparams = build_cparams(config());
         cparams.ctx_type = LLAMA_CONTEXT_TYPE_MTP;
         cparams.ctx_other = ctx_;   // share the target's KV memory
@@ -1035,10 +1063,27 @@ bool LlamaCppBackend::build_mtp_head(const std::string& head_path) {
         logger->info("MTP head ready: {} (n_max={}, ctx_other=target, "
                      "shared-KV)", head_path, mtp_n_max_);
     } else {
-        last_error_ = "MTP head setup failed: " + head_path;
-        teardown_mtp_draft();
+        fail_mtp_setup(head_path, mismatch);
     }
     return ok;
+}
+
+/**
+ * @brief Record why MTP setup failed and tear the head down (gh#221).
+ * @param head_path Head GGUF.
+ * @param mismatch The head/trunk mismatch, or "" for a failed load.
+ * @utility
+ * @version 2.14.8
+ */
+void LlamaCppBackend::fail_mtp_setup(const std::string& head_path,
+                                     const std::string& mismatch) {
+    last_error_ = mismatch.empty() ? "MTP head setup failed: " + head_path
+                                   : mismatch;
+    mtp_setup_error_ = mismatch.empty()
+        ? ENTROPIC_ERROR_LOAD_FAILED
+        : ENTROPIC_ERROR_SPECULATIVE_INCOMPATIBLE_CONFIG;
+    logger->error("{}", last_error_);
+    teardown_mtp_draft();
 }
 
 /**
@@ -5252,7 +5297,7 @@ GenerationResult mtp_run_from_tokens(
  *         knob), or LOAD_FAILED (head GGUF would not load). Never a signal
  *         to fall back to plain decode.
  * @req REQ-INFER-015
- * @version 2.11.0
+ * @version 2.14.8
  */
 GenerationResult LlamaCppBackend::mtp_guard(
     const GenerationParams& params,
@@ -5286,7 +5331,9 @@ GenerationResult LlamaCppBackend::mtp_guard(
             + ") exceeds n_batch (" + std::to_string(llama_n_batch(ctx_))
             + "); reduce n_draft or raise n_batch");
     } else if (!setup_mtp_draft(head_path, n_max)) {
-        r = spec_error(ENTROPIC_ERROR_LOAD_FAILED, last_error_);
+        // gh#221: a mismatched or mis-loaded pair is a config error; only a
+        // head that would not load is LOAD_FAILED.
+        r = spec_error(mtp_setup_error_, last_error_);
     }
     return r;
 }

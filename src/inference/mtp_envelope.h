@@ -167,4 +167,41 @@ inline std::string mtp_head_classical_path_error(int n_layer) {
              "the target-owned shared-KV MTP path instead of crashing.";
 }
 
+/**
+ * @brief Why an MTP head cannot drive a trunk, or "" when it can (gh#221).
+ *
+ * The head consumes the trunk's hidden states and drafts tokens from the
+ * trunk's vocabulary, so its output width must equal the trunk's embedding
+ * width and the vocabularies must match. A mismatched pair (the E4B trunk
+ * with the E2B head: 2560 against 1536) reached
+ * GGML_ASSERT(ggml_can_mul_mat) and killed the process, every session of a
+ * served engine with it.
+ *
+ * @param trunk_n_embd The trunk's llama_model_n_embd.
+ * @param head_n_embd_out The head's llama_model_n_embd_out.
+ * @param trunk_vocab The trunk's vocabulary size.
+ * @param head_vocab The head's vocabulary size.
+ * @param trunk_path Trunk GGUF, for the message.
+ * @param head_path Head GGUF, for the message.
+ * @return "" when compatible; otherwise a message naming both files.
+ * @req REQ-INFER-015
+ * @version 2.14.8
+ */
+inline std::string mtp_head_mismatch(int trunk_n_embd, int head_n_embd_out,
+                                     int trunk_vocab, int head_vocab,
+                                     const std::string& trunk_path,
+                                     const std::string& head_path) {
+    std::string why;
+    if (trunk_n_embd != head_n_embd_out) {
+        why = "embedding width " + std::to_string(trunk_n_embd)
+            + " (trunk) vs " + std::to_string(head_n_embd_out) + " (head)";
+    } else if (trunk_vocab != head_vocab) {
+        why = "vocabulary " + std::to_string(trunk_vocab) + " (trunk) vs "
+            + std::to_string(head_vocab) + " (head)";
+    }
+    return why.empty() ? why
+        : "MTP head '" + head_path + "' does not match trunk '" + trunk_path
+          + "': " + why + "; use the head built for this trunk";
+}
+
 }  // namespace entropic

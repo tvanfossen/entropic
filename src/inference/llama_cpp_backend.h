@@ -827,6 +827,8 @@ protected:
     llama_model* mtp_draft_model_ = nullptr;   ///< MTP head GGUF (separate, trunk-sharing)
     llama_context* mtp_draft_ctx_ = nullptr;   ///< MTP context (ctx_type=MTP, ctx_other=ctx_)
     std::string mtp_head_path_;                ///< Path the live mtp_draft_ctx_ was built from
+    /// @brief gh#221: the typed error the last failed MTP setup maps to.
+    entropic_error_t mtp_setup_error_ = ENTROPIC_ERROR_LOAD_FAILED;
     int mtp_n_max_ = 16;                        ///< MTP draft window (n_max) of the live head
     std::mutex mtp_mutex_;                      ///< gh#108: serialises MTP head setup/teardown vs in-flight generate_mtp (no deactivate-during-generate UAF)
 
@@ -1505,6 +1507,16 @@ protected:
      * @version 2.9.0
      */
     bool setup_mtp_draft(const std::string& head_path, int n_max);
+
+    /**
+     * @brief Record why MTP setup failed and tear the head down (gh#221).
+     * @param head_path Head GGUF.
+     * @param mismatch The head/trunk mismatch, or "" for a failed load.
+     * @utility
+     * @version 2.14.8
+     */
+    void fail_mtp_setup(const std::string& head_path,
+                        const std::string& mismatch);
 
     /**
      * @brief Load the MTP head GGUF + create its shared-KV context (gh#106).

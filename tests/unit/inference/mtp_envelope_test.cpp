@@ -124,3 +124,18 @@ TEST_CASE("gh#107: looks_like_mtp_head message mentions mtp flag",
     REQUIRE(reason.find("mtp") != std::string::npos);
     REQUIRE(reason.find("layer") != std::string::npos);
 }
+
+// gh#221 (v2.14.8): the E4B trunk with the E2B head aborted the process.
+SCENARIO("v2.14.8: an MTP head built for another trunk is named as a mismatch",
+         "[inference][mtp][gh221][2.14.8][REQ-INFER-015]") {
+    using entropic::mtp_head_mismatch;
+    // Widths from the GGUFs: E4B trunk 2560; E4B head out 2560; E2B head out 1536.
+    CHECK(mtp_head_mismatch(2560, 2560, 262144, 262144, "e4b", "mtp-e4b").empty());
+    const auto err = mtp_head_mismatch(2560, 1536, 262144, 262144,
+                                       "gemma-4-E4B.gguf", "mtp-gemma-4-E2B-it.gguf");
+    CHECK(err.find("2560 (trunk) vs 1536 (head)") != std::string::npos);
+    CHECK(err.find("mtp-gemma-4-E2B-it.gguf") != std::string::npos);
+    CHECK(err.find("gemma-4-E4B.gguf") != std::string::npos);
+    CHECK(mtp_head_mismatch(2560, 2560, 262144, 32000, "t", "h")
+              .find("vocabulary") != std::string::npos);
+}

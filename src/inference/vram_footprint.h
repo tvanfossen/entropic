@@ -59,6 +59,8 @@
 
 #pragma once
 
+#include "kv_shape.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <string>
@@ -126,6 +128,16 @@ struct FootprintInputs {
     /// llama.cpp's expert pattern rather than guessed as a fraction.
     uint64_t host_expert_bytes = 0;
     /// @}
+
+    /// @brief KV cost per cell from the GGUF's attention shape (gh#235).
+    ///        Not known: the flat kBaseKvPerTokenF16 rate is used.
+    /// @version 2.14.7
+    KvCellCost kv;
+
+    /// @brief Physical batch; sliding-window layers hold window + ubatch
+    ///        cells. 0 assumes llama.cpp's default of 512 (gh#235).
+    /// @version 2.14.7
+    int n_ubatch = 0;
 };
 
 /// @brief An estimate, or an explicit admission that there isn't one.
@@ -209,12 +221,46 @@ inline double kv_bytes_per_token(const FootprintInputs& in) {
 }
 
 /**
+ * @brief KV-cache bytes for a tier (gh#144 sessions, gh#235 shape).
+ *
+ * gh#144 (v2.12.0): context_length is per session, so the pool allocates
+ * ctx * sessions cells.
+ *
+ * v2.14.7 (gh#235): priced from the GGUF's attention shape when it was read
+ * (kv_shape.h). The flat kBaseKvPerTokenF16 rate was documented here as a
+ * deliberate over-count for Gemma-4. Measured, it under-counted the 26B-A4B
+ * by 306 MiB (64 MiB priced, 370 MiB allocated), so `auto` admitted
+ * placements whose compute buffer then failed to allocate. The flat rate is
+ * now only the fallback for a model whose shape could not be read.
+ *
+ * @param in Tier footprint inputs.
+ * @return Bytes of KV cache across every session.
+ * @req REQ-INFER-019
+ * @version 2.14.7
+ */
+inline uint64_t kv_term_bytes(const FootprintInputs& in) {
+    const int ctx = in.context_length > 0 ? in.context_length : 0;
+    const int sessions = in.max_sessions > 0 ? in.max_sessions : 1;
+    if (in.kv.known) {
+        const int ubatch = in.n_ubatch > 0 ? in.n_ubatch : 512;
+        return kv_cache_bytes(in.kv, ctx, ubatch, sessions,
+                              2.0 * kv_scale_for_cache_type(in.cache_type_k),
+                              2.0 * kv_scale_for_cache_type(in.cache_type_v));
+    }
+    return static_cast<uint64_t>(
+        static_cast<double>(ctx) * static_cast<double>(sessions)
+        * kv_bytes_per_token(in));
+}
+
+/**
  * @brief Estimate the VRAM a tier will occupy, or report that it cannot.
+ *
+ * v2.14.7 (gh#235): the KV term is kv_term_bytes.
  *
  * @param in Tier footprint inputs.
  * @return The estimate, with `known == false` when the placement is unpriceable.
  * @req REQ-INFER-019
- * @version 2.13.1
+ * @version 2.14.7
  */
 inline FootprintEstimate estimate_vram_footprint(const FootprintInputs& in) {
     FootprintEstimate est;
@@ -250,17 +296,7 @@ inline FootprintEstimate estimate_vram_footprint(const FootprintInputs& in) {
     // The draft head is resident whenever speculative decode is configured,
     // at any placement.
     resident += in.draft_bytes;
-    const int ctx = in.context_length > 0 ? in.context_length : 0;
-    const int sessions = in.max_sessions > 0 ? in.max_sessions : 1;
-    // gh#144 (v2.12.0): context_length is per session; the pool allocates
-    // ctx * sessions cells. Deliberately an over-count for an iSWA model
-    // like Gemma-4: kBaseKvPerTokenF16 is a flat rate and does not model
-    // sliding-window layers (5:1 SWA at window 512 under swa_full=false),
-    // so the real figure is well below this. That is the safe direction
-    // per this header's own rule — never silently under-count.
-    const uint64_t kv = static_cast<uint64_t>(
-        static_cast<double>(ctx) * static_cast<double>(sessions)
-        * kv_bytes_per_token(in));
+    const uint64_t kv = kv_term_bytes(in);
     est.known = true;
     est.bytes = resident + kv
         + static_cast<uint64_t>(in.vram_reserve_mb) * 1024ull * 1024ull;
@@ -279,7 +315,7 @@ inline FootprintEstimate estimate_vram_footprint(const FootprintInputs& in) {
  * @param available_bytes VRAM actually available on the device.
  * @return A context length in tokens, rounded down to a 512 multiple, or 0.
  * @req REQ-INFER-019
- * @version 2.12.0
+ * @version 2.14.7
  */
 inline int recommend_context_length(const FootprintInputs& in,
                                     uint64_t available_bytes) {
@@ -294,8 +330,16 @@ inline int recommend_context_length(const FootprintInputs& in,
     // operator a config that aborts, from the very function whose job is to
     // offer one that works.
     const int sessions = in.max_sessions > 0 ? in.max_sessions : 1;
-    const double per_token =
-        kv_bytes_per_token(in) * static_cast<double>(sessions);
+    // gh#235: with a known shape, one more token costs the global layers'
+    // cells plus the SWA layers' until the window fills. Counting SWA at the
+    // full rate over-counts, the safe direction for a recommendation.
+    const double shaped = 2.0 * (
+        static_cast<double>(in.kv.full_k + in.kv.swa_k)
+            * kv_scale_for_cache_type(in.cache_type_k)
+        + static_cast<double>(in.kv.full_v + in.kv.swa_v)
+            * kv_scale_for_cache_type(in.cache_type_v));
+    const double per_token = (in.kv.known ? shaped : kv_bytes_per_token(in))
+                           * static_cast<double>(sessions);
     const uint64_t kv_budget = available_bytes - fixed.bytes;
     const uint64_t fits = static_cast<uint64_t>(
         static_cast<double>(kv_budget) / per_token);

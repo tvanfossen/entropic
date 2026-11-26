@@ -173,6 +173,15 @@ struct ModelConfig {
     /// @version 2.13.0
     bool gpu_layers_auto = false;
 
+    /// @brief Let llama.cpp repack CPU-resident weights (gh#235).
+    ///
+    /// Maps to llama.cpp's `use_extra_bufts` for this model and its MTP head.
+    /// The orchestrator turns it off for a tier that runs MTP: with either
+    /// model repacked, every MTP draft was rejected (0 of 1024 on E4B) and a
+    /// CPU-resident MTP tier decoded at about 2 tok/s. See mtp_repack.h.
+    /// @version 2.14.7
+    bool cpu_weight_repack = true;
+
     /// @brief Keep this model resident in host RAM (WARM) when it leaves the
     /// active slot, instead of unloading it (gh#157).
     ///

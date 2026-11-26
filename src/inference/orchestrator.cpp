@@ -26,6 +26,7 @@
 #include "response_parse.h"
 #include "grammar_source.h"    // gh#154: provenance for the result record
 #include "mtp_envelope.h"
+#include "mtp_repack.h"     // gh#235: MTP tiers load unrepacked
 #include <entropic/core/stream_think_filter.h>
 #include "adapters/adapter_registry.h"
 #include <entropic/inference/adapters/adapter_base.h>  // gh#88 recovery
@@ -266,10 +267,16 @@ void ModelOrchestrator::route_ggml_logs(const ParsedConfig& config) {
  * @param config Parsed engine config.
  * @return true on success.
  * @utility
- * @version 2.14.7
+ * @version 2.14.7 [reviewed 2]
  */
 bool ModelOrchestrator::initialize(const ParsedConfig& config) {
     config_ = config;
+    // gh#235 (v2.14.7): before any load. The target is loaded before its MTP
+    // head attaches, and a repacked target rejects every draft.
+    for (const auto& name : disable_repack_for_mtp_tiers(config_)) {
+        logger->info("[mtp] tier '{}': CPU weight repacking off for MTP "
+                     "(gh#235)", name);
+    }
     default_tier_ = config.models.default_tier;
     // gh#198: a deferred handle leaves the device alone until it loads.
     if (budget_resolves_at_init(config)) {

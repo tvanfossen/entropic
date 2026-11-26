@@ -2,151 +2,446 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-API-007",
-      "req_name": "Per-handle error state and a stable, append-only error enum",
+      "req_id": "REQ-HOOK-002",
+      "req_name": "Engine fires hooks at every lifecycle boundary, including a vetoable completion",
       "functions": [
         {
-          "name": "entropic_set_error_callback",
-          "file": "src/types/error.cpp",
-          "version": "2.11.0"
+          "name": "set_hooks",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "fire_vram_pressure",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-BRIDGE-001",
-      "req_name": "External bridge exposes the engine over a peer-authenticated unix socket",
+      "req_id": "REQ-INFER-001",
+      "req_name": "Backend lifecycle is a three-state machine with gated generation",
       "functions": [
         {
-          "name": "TurnTicket",
-          "file": "src/facade/external_bridge.cpp",
-          "version": "2.14.0"
+          "name": "do_load",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.13.0 [reviewed]"
         },
         {
-          "name": "~TurnTicket",
-          "file": "src/facade/external_bridge.cpp",
-          "version": "2.14.0"
+          "name": "do_activate",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "read_line",
-          "file": "src/facade/external_bridge.cpp",
-          "version": "2.0.8"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-CFG-006",
-      "req_name": "Fail-loud validation \u2014 reject bad or inert configuration at load time",
-      "functions": [
-        {
-          "name": "validate_server_timeout",
-          "file": "src/config/loader.cpp",
-          "version": "2.14.0"
-        },
-        {
-          "name": "throw_yaml_error",
-          "file": "src/config/yaml_util.cpp",
-          "version": "2.14.4"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-017",
-      "req_name": "Prompt-prefix KV reuse never serves a stale or desynchronised cache",
-      "functions": [
-        {
-          "name": "parse_prompt_cache_config",
-          "file": "src/config/loader.cpp",
-          "version": "1.8.3"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-009",
-      "req_name": "Per-session-key run concurrency, on by default, with one lock on the generation path",
-      "functions": [
-        {
-          "name": "key",
-          "file": "src/facade/engine_handle.h",
-          "version": "2.13.0"
-        },
-        {
-          "name": "claimed",
-          "file": "src/facade/engine_handle.h",
+          "name": "do_deactivate",
+          "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.12.0"
         }
       ]
     },
     {
-      "req_id": "REQ-MCP-021",
-      "req_name": "Filesystem tools are root-confined, read-before-write gated, and size-bounded",
+      "req_id": "REQ-INFER-002",
+      "req_name": "Teardown releases every model, context and adapter handle",
       "functions": [
         {
-          "name": "parse_filesystem_config",
-          "file": "src/config/loader.cpp",
-          "version": "2.14.4"
+          "name": "do_load_active",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-MCP-025",
-      "req_name": "External servers are discovered safely, directive-stripped, and health-monitored",
+      "req_id": "REQ-INFER-004",
+      "req_name": "All generation shapes share one render, sample and parse path",
       "functions": [
         {
-          "name": "parse_tool_descriptions",
-          "file": "src/config/loader.cpp",
-          "version": "2.12.0"
+          "name": "do_generate_text_only",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.13.2"
         },
         {
-          "name": "parse_external_mcp_config",
-          "file": "src/config/loader.cpp",
+          "name": "do_complete",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.12.0"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-005",
+      "req_name": "Every decode path honours cooperative cancellation within one token",
+      "functions": [
+        {
+          "name": "generate_after_prefill",
+          "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.6"
         },
         {
-          "name": "parse_external_server_entry",
-          "file": "src/config/loader.cpp",
-          "version": "2.14.0"
+          "name": "do_generate_text_only",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.13.2"
         },
         {
-          "name": "parse_external_servers",
-          "file": "src/config/loader.cpp",
-          "version": "2.14.0"
+          "name": "do_generate_streaming_text_only",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.13.2"
         },
         {
-          "name": "parse_mcpjson_enablement",
-          "file": "src/config/loader.cpp",
-          "version": "2.14.0"
+          "name": "generate_mtp",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.6"
         }
       ]
     },
     {
-      "req_id": "REQ-STOR-001",
-      "req_name": "Owned SQLite connection with forward-only schema migration",
+      "req_id": "REQ-INFER-006",
+      "req_name": "Sampler chain construction has a fixed order and default-preserving gating",
       "functions": [
         {
-          "name": "SqliteDatabase",
-          "file": "src/storage/database.cpp",
-          "version": "1.8.8"
-        },
-        {
-          "name": "~SqliteDatabase",
-          "file": "src/storage/database.cpp",
-          "version": "1.8.8"
-        },
-        {
-          "name": "raw_handle",
-          "file": "src/storage/database.cpp",
-          "version": "1.8.8"
+          "name": "to_common_sampling",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.10.4"
         }
       ]
     },
     {
-      "req_id": "REQ-STOR-008",
-      "req_name": "Append-only JSONL audit log with rotation and untruncated payloads",
+      "req_id": "REQ-INFER-007",
+      "req_name": "Named grammars are registered, validated, and resolved by a fixed precedence",
       "functions": [
         {
-          "name": "utc_timestamp",
-          "file": "src/storage/audit_logger.cpp",
-          "version": "1.9.5"
+          "name": "load_grammars_from",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.0.6"
+        },
+        {
+          "name": "refuse_unresolved_batch_grammars",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.13.0"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-008",
+      "req_name": "Every declared grammar source reaches the sampler and exactly one wins",
+      "functions": [
+        {
+          "name": "to_common_sampling",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.10.4"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-015",
+      "req_name": "MTP speculative decode fails loud and never silently falls back",
+      "functions": [
+        {
+          "name": "setup_mtp_draft",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "mtp_head_mparams",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "mtp_decode_and_process",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.9.0"
+        },
+        {
+          "name": "mtp_prefill_and_seed",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "mtp_run_loop",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "generate_mtp",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.6"
+        },
+        {
+          "name": "resolve_mtp_effective",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.9.4"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-016",
+      "req_name": "Speculative decoding is gated on compatibility and must not change the output",
+      "functions": [
+        {
+          "name": "spec_build_batch",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.1.11"
+        },
+        {
+          "name": "spec_decode_both",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.1.11 [reviewed]"
+        },
+        {
+          "name": "spec_emit_token",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.9.2"
+        },
+        {
+          "name": "spec_ckpt_save_dft",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.1.11"
+        },
+        {
+          "name": "spec_rollback_partial",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.1.11"
+        },
+        {
+          "name": "spec_trim_rejected_drafts",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.1.11 [reviewed]"
+        },
+        {
+          "name": "spec_commit_accepted",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.1.11"
+        },
+        {
+          "name": "spec_accept_round",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.3.7"
+        },
+        {
+          "name": "spec_check_preconditions",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.1.11 [reviewed]"
+        },
+        {
+          "name": "spec_init_sampler_and_decoder",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.10.4"
+        },
+        {
+          "name": "spec_run_from_tokens",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.10.4"
+        },
+        {
+          "name": "generate_speculative_with_draft",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.6"
+        },
+        {
+          "name": "try_speculative_route",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.9.4"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-018",
+      "req_name": "Same-prefix batch generation is gated, per-request-constrained and seq-safe",
+      "functions": [
+        {
+          "name": "prepare_batch_seqs",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "prefill_shared_and_fanout",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "prefill_batch_suffixes",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.8.0"
+        },
+        {
+          "name": "sample_batch_active",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.8.0"
+        },
+        {
+          "name": "run_batch_gen_loop",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.8.0"
+        },
+        {
+          "name": "build_batch_results",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.8.0"
+        },
+        {
+          "name": "run_batched_decode",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "generate_batch",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "stage_batch_arms",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.13.0"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-019",
+      "req_name": "Model pool dedup and VRAM residency policy govern which tier is resident",
+      "functions": [
+        {
+          "name": "apply_cpu_side_params",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "create_tier_backends",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "refuse_residency",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "apply_tier_profile",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "ensure_vram_budget",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "estimate_footprint_bytes",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.11.0"
+        },
+        {
+          "name": "tier_footprint_bytes",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.2.4"
+        },
+        {
+          "name": "make_residency_entry",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.3.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-020",
+      "req_name": "Tier routing, handoff rules and secondary model roles",
+      "functions": [
+        {
+          "name": "generate",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "generate",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "last_routing_result",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "1.8.2"
+        },
+        {
+          "name": "loaded_models",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.1.11"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-021",
+      "req_name": "Per-tier sampler configuration applies only where the caller did not decide",
+      "functions": [
+        {
+          "name": "apply_if_default",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "apply_tier_sampler_overrides",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.8"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-024",
+      "req_name": "Backends declare capabilities and expose state and log-probability introspection",
+      "functions": [
+        {
+          "name": "do_evaluate_logprobs",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "1.10.2"
+        },
+        {
+          "name": "allocate_temp_seq_id",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.8.0"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-025",
+      "req_name": "Multimodal input is bounded, tier-gated and degrades gracefully",
+      "functions": [
+        {
+          "name": "select_vision_tier",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.1.8"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-027",
+      "req_name": "Expert-tensor offload places routed experts on the host while attention and KV stay resident (EXPERIMENTAL)",
+      "functions": [
+        {
+          "name": "build_load_mparams",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7 [reviewed 2]"
+        },
+        {
+          "name": "do_load_active",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-010",
+      "req_name": "Session conversations are readable, writable, and losslessly round-trippable",
+      "functions": [
+        {
+          "name": "forget_session_kv",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.13.0"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-TYPE-004",
+      "req_name": "Sentinel count members bound enum validity and force exhaustive wiring",
+      "functions": [
+        {
+          "name": "do_supports",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "1.9.13"
         }
       ]
     }

@@ -65,6 +65,20 @@
       }
     },
     {
+      "name": "cpu-model",
+      "displayName": "CPU model tests (release, no CUDA)",
+      "description": "Release CPU-only build with model tests, to tell a CPU-path defect from a CUDA-build placement one (gh#235)",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ENTROPIC_CPU_ONLY": "ON",
+        "ENTROPIC_SHARED": "ON",
+        "ENTROPIC_BUILD_TESTS": "ON",
+        "ENTROPIC_BUILD_MODEL_TESTS": "ON"
+      }
+    },
+    {
       "name": "asan-ubsan",
       "displayName": "ASan + UBSan (CI only)",
       "description": "AddressSanitizer + UndefinedBehaviorSanitizer. CI-only — 2-3x slowdown.",
@@ -116,6 +130,7 @@
     {"name": "minimal-static", "configurePreset": "minimal-static"},
     {"name": "game",           "configurePreset": "game"},
     {"name": "dev",            "configurePreset": "dev"},
+    {"name": "cpu-model",      "configurePreset": "cpu-model"},
     {"name": "asan-ubsan",     "configurePreset": "asan-ubsan"},
     {"name": "tsan",           "configurePreset": "tsan"},
     {"name": "msan",           "configurePreset": "msan"},

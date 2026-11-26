@@ -53,7 +53,7 @@ TEST_CASE("serialize_tool_calls: name is preserved and arguments is an object",
 }
 
 TEST_CASE("serialize_tool_calls: JSON-valued argument strings keep their type",
-          "[inference][tool_call_serialize]") {
+          "[inference][tool_call_serialize][REQ-SAFE-001]") {
     auto out = json::parse(serialize_tool_calls({make_call("t", {
         {"count", "42"},
         {"ratio", "0.5"},
@@ -78,7 +78,7 @@ TEST_CASE("serialize_tool_calls: JSON-valued argument strings keep their type",
 }
 
 TEST_CASE("gh#118: serialize_tool_calls does not throw on MTP-split UTF-8 argument value",
-          "[inference][tool_call_serialize][gh118][regression][2.9.16]") {
+          "[inference][tool_call_serialize][gh118][regression][2.9.16][REQ-SAFE-001]") {
     // 0xE2 0x80 0x2E: incomplete 3-byte sequence (em-dash split at MTP draft
     // boundary). Without sanitization, nlohmann::json::dump() throws
     // type_error.316 inside serialize_tool_calls before the engine's
@@ -98,7 +98,7 @@ TEST_CASE("gh#118: serialize_tool_calls does not throw on MTP-split UTF-8 argume
 }
 
 TEST_CASE("serialize_tool_calls: multiple calls preserve order",
-          "[inference][tool_call_serialize]") {
+          "[inference][tool_call_serialize][REQ-SAFE-001]") {
     auto out = json::parse(serialize_tool_calls({
         make_call("first", {{"k", "1"}}),
         make_call("second", {{"k", "2"}}),

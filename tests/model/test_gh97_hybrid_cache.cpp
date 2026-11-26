@@ -49,7 +49,7 @@ std::string filler(const std::string& tag) {
 }  // namespace
 
 SCENARIO("gh#97: prompt-cache/warm-keep must not corrupt KV on a hybrid model",
-         "[model][gh97]")
+         "[model][gh97][REQ-INFER-017]")
 {
     GIVEN("a hybrid model (Nemotron-3-Nano-4B, arch nemotron_h)") {
         const char* home = std::getenv("HOME");

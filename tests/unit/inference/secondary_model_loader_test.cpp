@@ -17,7 +17,7 @@
 #include <entropic/inference/secondary_model_loader.h>
 
 TEST_CASE("SecondaryModelLoader: empty loader has no roles",
-          "[secondary_loader]") {
+          "[secondary_loader][REQ-INFER-020]") {
     entropic::SecondaryModelLoader loader;
     REQUIRE(loader.get("router") == nullptr);
     REQUIRE(loader.get("draft") == nullptr);

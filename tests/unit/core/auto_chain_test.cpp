@@ -73,7 +73,7 @@ static TierResolutionInterface make_auto_chain_tier_res(
 // ── should_auto_chain tests ──────────────────────────────
 
 TEST_CASE("should_auto_chain false when no locked tier",
-          "[auto_chain]") {
+          "[auto_chain][REQ-IDEN-003]") {
     MockInference mock;
     AutoChainMock ac_mock;
     ac_mock.auto_chain_target = "lead";
@@ -90,7 +90,7 @@ TEST_CASE("should_auto_chain false when no locked tier",
 }
 
 TEST_CASE("auto_chain child sets COMPLETE at depth > 0",
-          "[auto_chain]") {
+          "[auto_chain][REQ-IDEN-003]") {
     MockInference mock;
     mock.is_complete = true;
     AutoChainMock ac_mock;
@@ -121,7 +121,7 @@ TEST_CASE("auto_chain child sets COMPLETE at depth > 0",
 }
 
 TEST_CASE("auto_chain root fires tier change at depth 0",
-          "[auto_chain]") {
+          "[auto_chain][REQ-IDEN-003]") {
     MockInference mock;
     mock.is_complete = true;
     AutoChainMock ac_mock;
@@ -158,7 +158,7 @@ TEST_CASE("auto_chain root fires tier change at depth 0",
 }
 
 TEST_CASE("auto_chain does not fire without config",
-          "[auto_chain]") {
+          "[auto_chain][REQ-IDEN-003]") {
     MockInference mock;
     mock.is_complete = true;
     AutoChainMock ac_mock;
@@ -192,7 +192,7 @@ TEST_CASE("auto_chain does not fire without config",
 // ── Delegation depth enforcement ─────────────────────────
 
 TEST_CASE("delegation rejected at MAX_DELEGATION_DEPTH",
-          "[delegation][auto_chain]") {
+          "[delegation][auto_chain][REQ-DELEG-001]") {
     MockInference mock;
     auto iface = make_mock_interface(mock);
     LoopConfig lc;

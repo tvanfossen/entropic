@@ -167,7 +167,7 @@ void release_reload_cycle(const fs::path& path, const std::string& adapter,
 }  // namespace
 
 TEST_CASE("gh#164: release then reload decodes correctly on gemma4 (plain KV)",
-          "[model][gh164]") {
+          "[model][gh164][REQ-INFER-019]") {
     auto path = gguf("gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf");
     if (!fs::is_regular_file(path)) {
         SKIP("gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf not present at " + path.string());
@@ -176,7 +176,7 @@ TEST_CASE("gh#164: release then reload decodes correctly on gemma4 (plain KV)",
 }
 
 TEST_CASE("gh#164: release then reload decodes correctly on a hybrid arch",
-          "[model][gh164]") {
+          "[model][gh164][REQ-INFER-019]") {
     // nemotron_h: attention + recurrent/SSM (Mamba2). Every KV-touching
     // change is exercised here as well as on plain KV — gh#97 shipped a
     // desync precisely because a cache path was only ever tested on gemma4.
@@ -188,7 +188,7 @@ TEST_CASE("gh#164: release then reload decodes correctly on a hybrid arch",
 }
 
 TEST_CASE("gh#164: entropic_release_model frees VRAM through the C ABI",
-          "[model][gh164]") {
+          "[model][gh164][REQ-INFER-019]") {
     // Production path: configure_dir, not a hand-built orchestrator.
     namespace facade = entropic::test::facade;
     if (!fs::is_regular_file(

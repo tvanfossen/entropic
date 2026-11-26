@@ -31,7 +31,7 @@ static Message make_msg(const std::string& role,
 // ── TokenCounter tests ───────────────────────────────────
 
 TEST_CASE("TokenCounter heuristic ~4 chars/token",
-          "[compaction]") {
+          "[compaction][REQ-COMPACT-001]") {
     TokenCounter tc(1000);
     Message m = make_msg("user", "Hello world!"); // 12 chars
     int count = tc.count_message(m);
@@ -83,7 +83,7 @@ TEST_CASE("TokenCounter clear_cache resets", "[compaction]") {
 // ── CompactionManager tests ──────────────────────────────
 
 TEST_CASE("Compaction below threshold returns unchanged",
-          "[compaction]") {
+          "[compaction][REQ-COMPACT-001]") {
     TokenCounter tc(10000);
     CompactionConfig cfg;
     CompactionManager cm(cfg, tc);
@@ -97,7 +97,7 @@ TEST_CASE("Compaction below threshold returns unchanged",
 }
 
 TEST_CASE("Compaction above threshold compacts",
-          "[compaction]") {
+          "[compaction][REQ-COMPACT-001]") {
     TokenCounter tc(200); // Moderate window
     CompactionConfig cfg;
     cfg.threshold_percent = 0.3f;
@@ -121,7 +121,7 @@ TEST_CASE("Compaction above threshold compacts",
 }
 
 TEST_CASE("Force compaction bypasses threshold",
-          "[compaction]") {
+          "[compaction][REQ-COMPACT-001]") {
     TokenCounter tc(100000); // Huge window
     CompactionConfig cfg;
     CompactionManager cm(cfg, tc);
@@ -135,7 +135,7 @@ TEST_CASE("Force compaction bypasses threshold",
 }
 
 TEST_CASE("System message preserved in compaction",
-          "[compaction]") {
+          "[compaction][REQ-COMPACT-001]") {
     TokenCounter tc(50);
     CompactionConfig cfg;
     cfg.threshold_percent = 0.1f;
@@ -152,7 +152,7 @@ TEST_CASE("System message preserved in compaction",
 }
 
 TEST_CASE("User messages preserved in compaction",
-          "[compaction]") {
+          "[compaction][REQ-COMPACT-001]") {
     TokenCounter tc(50);
     CompactionConfig cfg;
     cfg.threshold_percent = 0.1f;
@@ -179,7 +179,7 @@ TEST_CASE("User messages preserved in compaction",
     REQUIRE(found);
 }
 
-TEST_CASE("Compaction disabled warns", "[compaction]") {
+TEST_CASE("Compaction disabled warns", "[compaction][REQ-COMPACT-001]") {
     TokenCounter tc(50);
     CompactionConfig cfg;
     cfg.enabled = false;

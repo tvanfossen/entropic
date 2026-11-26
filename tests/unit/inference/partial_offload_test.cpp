@@ -212,7 +212,7 @@ SCENARIO("v2.12.0: the large-model waiver cannot mute the whole suite",
 // ── gh#148 (v2.13.0): typed refusals for unsafe explicit configs ──
 
 SCENARIO("gh#148: use_mlock on an oversized model is refused, not flipped",
-         "[partial_offload][gh148][2.13.0]") {
+         "[partial_offload][gh148][2.13.0][REQ-INFER-019]") {
     constexpr uint64_t kLimit = 3ull * kGiB;   // a typical RLIMIT_MEMLOCK
 
     GIVEN("a 13.2 GB model partially offloaded with use_mlock left on") {
@@ -262,7 +262,7 @@ SCENARIO("gh#148: use_mlock on an oversized model is refused, not flipped",
 }
 
 SCENARIO("gh#148: an offload with no room for compute buffers is refused",
-         "[partial_offload][gh148][2.13.0]") {
+         "[partial_offload][gh148][2.13.0][REQ-INFER-019]") {
     GIVEN("a 13.2 GB model on a card with almost nothing free") {
         WHEN("free VRAM is below the compute reserve") {
             THEN("no positive layer count can work, so it is refused") {

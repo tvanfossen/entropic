@@ -48,7 +48,7 @@ std::string make_gpu_config(const std::string& model_path,
 }
 }  // namespace
 
-SCENARIO("Two handles configure independently", "[api][gh58][multi-handle]") {
+SCENARIO("Two handles configure independently", "[api][gh58][multi-handle][REQ-API-003]") {
     GIVEN("two created handles in the same process") {
         entropic_handle_t h1 = nullptr;
         entropic_handle_t h2 = nullptr;
@@ -74,7 +74,7 @@ SCENARIO("Two handles configure independently", "[api][gh58][multi-handle]") {
 }
 
 SCENARIO("Double-configure on one handle is refused",
-         "[api][gh58][multi-handle]") {
+         "[api][gh58][multi-handle][REQ-API-004]") {
     GIVEN("a handle already configured") {
         entropic_handle_t h = nullptr;
         REQUIRE(entropic_create(&h) == ENTROPIC_OK);
@@ -93,7 +93,7 @@ SCENARIO("Double-configure on one handle is refused",
 }
 
 SCENARIO("entropic_last_error returns per-handle state (v2.2.6)",
-         "[api][gh58][multi-handle][last_error]") {
+         "[api][gh58][multi-handle][last_error][REQ-API-003]") {
     GIVEN("two configured handles") {
         entropic_handle_t h1 = nullptr;
         entropic_handle_t h2 = nullptr;
@@ -127,7 +127,7 @@ SCENARIO("entropic_last_error returns per-handle state (v2.2.6)",
 }
 
 SCENARIO("h1.run() after h2.configure() does not segfault (v2.2.6)",
-         "[api][gh58][multi-handle][run]") {
+         "[api][gh58][multi-handle][run][REQ-API-003]") {
     // Direct repro of the consumer's gh#58 follow-up symptom. Pre-
     // v2.2.6 the second configure deleted the first handle's
     // InterfaceContext (process-global static `s_ctx` in
@@ -170,7 +170,7 @@ SCENARIO("h1.run() after h2.configure() does not segfault (v2.2.6)",
 // Requires GPU + a real GGUF. Override via ENTROPIC_TEST_GPU_MODEL
 // env (default: ~/.entropic/models/Qwen3.5-0.8B-Q8_0.gguf, ~1 GB).
 SCENARIO("Two GPU-resident handles can coexist (v2.2.8 target)",
-         "[api][gh58][multi-handle][.gpu][.realmodel]") {
+         "[api][gh58][multi-handle][.gpu][.realmodel][REQ-API-003]") {
     const char* override_path = std::getenv("ENTROPIC_TEST_GPU_MODEL");
     std::string model_path;
     if (override_path) {
@@ -338,7 +338,7 @@ SCENARIO("Nemotron3-Nano-4B Q8 first inference does not crash (gh#66)",
     }
 }
 
-SCENARIO("Three handles can coexist", "[api][gh58][multi-handle]") {
+SCENARIO("Three handles can coexist", "[api][gh58][multi-handle][REQ-API-003]") {
     GIVEN("three created handles") {
         entropic_handle_t hs[3] = {nullptr, nullptr, nullptr};
         for (auto& h : hs) { REQUIRE(entropic_create(&h) == ENTROPIC_OK); }
@@ -368,7 +368,7 @@ SCENARIO("Three handles can coexist", "[api][gh58][multi-handle]") {
 // linked test targets. The pre-create (NULL handle) contract is still
 // part of the documented v1.8.0 surface — pin it here.
 SCENARIO("entropic_last_error returns empty string for NULL handle",
-         "[error][facade]") {
+         "[error][facade][REQ-API-007]") {
     GIVEN("A NULL handle (pre-creation)") {
         WHEN("entropic_last_error is called") {
             const char* msg = entropic_last_error(nullptr);

@@ -30,7 +30,7 @@ using entropic::result_kind_to_string;
 using entropic::mcp::is_effectively_empty;
 using entropic::mcp::looks_like_tool_error;
 
-SCENARIO("is_effectively_empty bucket", "[mcp][tool_result_classify][2.1.0]") {
+SCENARIO("is_effectively_empty bucket", "[mcp][tool_result_classify][2.1.0][REQ-MCP-019]") {
     GIVEN("various inputs") {
         CHECK(is_effectively_empty(""));
         CHECK(is_effectively_empty(" "));
@@ -42,7 +42,7 @@ SCENARIO("is_effectively_empty bucket", "[mcp][tool_result_classify][2.1.0]") {
 }
 
 SCENARIO("looks_like_tool_error positive cases",
-         "[mcp][tool_result_classify][2.1.0]")
+         "[mcp][tool_result_classify][2.1.0][REQ-MCP-019]")
 {
     GIVEN("rendered tool-error responses") {
         // Plain prefix variants — case-insensitive, with leading
@@ -60,7 +60,7 @@ SCENARIO("looks_like_tool_error positive cases",
 }
 
 SCENARIO("looks_like_tool_error negative cases",
-         "[mcp][tool_result_classify][2.1.0]")
+         "[mcp][tool_result_classify][2.1.0][REQ-MCP-019]")
 {
     GIVEN("content that mentions error but is not an error response") {
         // "errored" prefix matches "error" — that's by design (any
@@ -87,7 +87,7 @@ SCENARIO("looks_like_tool_error negative cases",
 }
 
 SCENARIO("ToolResultKind::ok_empty round-trips through string form",
-         "[types][tool_result][2.1.0]")
+         "[types][tool_result][2.1.0][REQ-MCP-019][REQ-TYPE-003]")
 {
     CHECK(std::string(result_kind_to_string(ToolResultKind::ok_empty))
           == "ok_empty");
@@ -125,7 +125,7 @@ SCENARIO("delegation_failed and rejected_anti_spiral round-trip "
 // ── Demo ask #6 (v2.1.0): tool result size cap ─────────────────
 
 SCENARIO("truncate_to_cap is a no-op when cap is 0",
-         "[mcp][tool_result_classify][2.1.0][demo-ask-6]")
+         "[mcp][tool_result_classify][2.1.0][demo-ask-6][REQ-MCP-019]")
 {
     GIVEN("cap=0 and a long input") {
         std::string s(10000, 'x');
@@ -138,7 +138,7 @@ SCENARIO("truncate_to_cap is a no-op when cap is 0",
 }
 
 SCENARIO("truncate_to_cap is a no-op when content is already within cap",
-         "[mcp][tool_result_classify][2.1.0][demo-ask-6]")
+         "[mcp][tool_result_classify][2.1.0][demo-ask-6][REQ-MCP-019]")
 {
     GIVEN("a short string and a generous cap") {
         std::string s = "hello world";
@@ -161,7 +161,7 @@ SCENARIO("truncate_to_cap is a no-op when content is already within cap",
 }
 
 SCENARIO("truncate_to_cap shrinks oversized content with a marker tail",
-         "[mcp][tool_result_classify][2.1.0][demo-ask-6]")
+         "[mcp][tool_result_classify][2.1.0][demo-ask-6][REQ-MCP-019]")
 {
     GIVEN("a 10 KB string and a 100-byte cap") {
         std::string s(10000, 'x');

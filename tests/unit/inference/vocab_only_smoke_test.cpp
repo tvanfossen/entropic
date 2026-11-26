@@ -209,7 +209,7 @@ SCENARIO("LlamaCppTokenizer handles a small SPM vocab as well",
 // ── LlamaCppBackend: do_load / do_unload coverage ───────────
 
 SCENARIO("LlamaCppBackend::load against a vocab-only GGUF exercises do_load",
-         "[v2.3.10][inference][vocab_only_smoke][backend]")
+         "[v2.3.10][inference][vocab_only_smoke][backend][REQ-INFER-001]")
 {
     auto path = find_vocab_gguf("ggml-vocab-llama-bpe.gguf");
     if (!std::filesystem::exists(path)) {
@@ -278,7 +278,7 @@ SCENARIO("LlamaCppBackend::load with a nonexistent path drives the failure branc
 }
 
 SCENARIO("LlamaCppBackend unload after failed load is a safe no-op",
-         "[v2.3.10][inference][vocab_only_smoke][backend][failure-mode]")
+         "[v2.3.10][inference][vocab_only_smoke][backend][failure-mode][REQ-INFER-002]")
 {
     entropic::LlamaCppBackend backend;
     entropic::ModelConfig cfg;

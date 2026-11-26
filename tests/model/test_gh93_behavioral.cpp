@@ -50,7 +50,7 @@ std::string run(entropic_handle_t h, const char* prompt) {
 }  // namespace
 
 SCENARIO("gh#94: enable_thinking:false suppresses think blocks (facade)",
-         "[model][gh93][gh94]")
+         "[model][gh93][gh94][REQ-INFER-011]")
 {
     GIVEN("a gemma tier whose identity sets enable_thinking:false") {
         fs::path gguf = model_gguf("gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf");
@@ -82,7 +82,7 @@ SCENARIO("gh#94: enable_thinking:false suppresses think blocks (facade)",
 }
 
 SCENARIO("gh#93: autoparser family parses a multi-parameter tool call",
-         "[model][gh93][autoparser]")
+         "[model][gh93][autoparser][REQ-INFER-010]")
 {
     GIVEN("a Qwen3.5 tier (hand-rolled multi-parameter adapter)") {
         fs::path gguf = model_gguf("Qwen3.5-0.8B-Q8_0.gguf");
@@ -115,7 +115,7 @@ SCENARIO("gh#93: autoparser family parses a multi-parameter tool call",
 }
 
 SCENARIO("gh#93: entropic_interrupt stops a long run early (cancel-bridge)",
-         "[model][gh93][cancel]")
+         "[model][gh93][cancel][REQ-API-009][REQ-INFER-005]")
 {
     GIVEN("a gemma tier and a long generation request") {
         fs::path gguf = model_gguf("gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf");

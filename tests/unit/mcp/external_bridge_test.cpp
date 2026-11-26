@@ -27,7 +27,7 @@ using json = nlohmann::json;
 // ── Task status tests ────────────────────────────────────
 
 SCENARIO("handle_ask_status returns error for unknown task_id",
-         "[external_bridge][v2.0.11]")
+         "[external_bridge][v2.0.11][REQ-BRIDGE-001]")
 {
     GIVEN("a bridge with no tasks") {
         ExternalMCPConfig cfg;
@@ -48,7 +48,7 @@ SCENARIO("handle_ask_status returns error for unknown task_id",
 }
 
 SCENARIO("Async ask registers task and completes with error on null handle",
-         "[external_bridge][v2.0.11]")
+         "[external_bridge][v2.0.11][REQ-BRIDGE-001]")
 {
     GIVEN("a bridge with null engine handle") {
         ExternalMCPConfig cfg;
@@ -75,7 +75,7 @@ SCENARIO("Async ask registers task and completes with error on null handle",
 }
 
 SCENARIO("Cleanup removes expired tasks but keeps fresh ones",
-         "[external_bridge][v2.0.11]")
+         "[external_bridge][v2.0.11][REQ-BRIDGE-001]")
 {
     GIVEN("a bridge with a completed async task") {
         ExternalMCPConfig cfg;
@@ -158,7 +158,7 @@ SCENARIO("write_sentinel writes one file per terminal status, "
 }
 
 SCENARIO("run_async_ask writes a sentinel atomically with status",
-         "[external_bridge][2.1.4][issue-12]")
+         "[external_bridge][2.1.4][issue-12][REQ-BRIDGE-001]")
 {
     // End-to-end: dispatch an async task with a null handle (will
     // fail with INVALID_HANDLE → final status "error" → sentinel
@@ -219,7 +219,7 @@ SCENARIO("cleanup_expired_tasks removes sentinel files for "
 // ── relay_single_delegate setter test ────────────────────
 
 SCENARIO("ExternalBridge constructs with explicit socket_path",
-         "[external_bridge][v2.0.11]")
+         "[external_bridge][v2.0.11][REQ-BRIDGE-001]")
 {
     GIVEN("a config with explicit socket_path") {
         ExternalMCPConfig cfg;

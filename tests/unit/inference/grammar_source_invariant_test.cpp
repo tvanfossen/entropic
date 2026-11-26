@@ -47,7 +47,7 @@ using entropic::grammar_sources_collide;
 using entropic::resolve_grammar_source;
 
 SCENARIO("gh#134 every declared grammar source is wired to the sampler",
-         "[gh134][grammar][inference][cpu][invariant]")
+         "[gh134][grammar][inference][cpu][invariant][REQ-INFER-008][REQ-TYPE-004]")
 {
     // THE STANDING INVARIANT, and the reason this file exists.
     //
@@ -112,7 +112,7 @@ SCENARIO("gh#134 every declared grammar source is wired to the sampler",
 // ── gh#154: the provenance a consumer reads off the result ──────────
 
 SCENARIO("gh#154 the result says what constrained the decode",
-         "[gh154][grammar][inference][cpu][invariant]")
+         "[gh154][grammar][inference][cpu][invariant][REQ-INFER-008]")
 {
     entropic::GenerationParams params;
 
@@ -204,7 +204,7 @@ SCENARIO("gh#154 the result says what constrained the decode",
 }
 
 SCENARIO("gh#134 exactly one grammar source constrains a decode",
-         "[gh134][grammar][inference][cpu][invariant]")
+         "[gh134][grammar][inference][cpu][invariant][REQ-INFER-008][REQ-TYPE-004]")
 {
     GIVEN("neither source set") {
         THEN("the decode is unconstrained") {

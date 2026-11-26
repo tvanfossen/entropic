@@ -26,7 +26,7 @@ static std::string filter_once(const std::string& in, Sink& sink) {
 } // namespace
 
 TEST_CASE("StreamThinkFilter: tag-state machine coverage",
-          "[v2.3.10][core][stream_think_filter_coverage]") {
+          "[v2.3.10][core][stream_think_filter_coverage][REQ-LOOP-008]") {
     SECTION("plain text passes through") {
         Sink s;
         REQUIRE(filter_once("hello world", s) == "hello world");
@@ -69,7 +69,7 @@ TEST_CASE("StreamThinkFilter: tag-state machine coverage",
 }
 
 TEST_CASE("StreamThinkFilter: raw callback + UTF-8 boundary",
-          "[v2.3.10][core][stream_think_filter_coverage]") {
+          "[v2.3.10][core][stream_think_filter_coverage][REQ-LOOP-008]") {
     SECTION("raw callback receives every byte unfiltered") {
         Sink filtered, raw;
         StreamThinkFilter f(sink_cb, &filtered);

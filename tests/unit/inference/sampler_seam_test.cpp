@@ -134,7 +134,7 @@ SCENARIO("Sampler::reset default impl is a no-op",
 // ── Backend: factory injection contract ─────────────────────
 
 SCENARIO("inject_sampler_factory_for_test wires the factory",
-         "[sampler][v2.3.10][seam][backend]")
+         "[sampler][v2.3.10][seam][backend][REQ-INFER-006]")
 {
     entropic::LlamaCppBackend backend;
 
@@ -162,7 +162,7 @@ SCENARIO("inject_sampler_factory_for_test wires the factory",
 }
 
 SCENARIO("Backend create_sampler returns nullptr when no factory wired",
-         "[sampler][v2.3.10][seam][backend][failure-mode]")
+         "[sampler][v2.3.10][seam][backend][failure-mode][REQ-INFER-006]")
 {
     entropic::LlamaCppBackend backend;
     entropic::GenerationParams params;
@@ -180,7 +180,7 @@ SCENARIO("Backend create_sampler returns nullptr when no factory wired",
 // ── Backend: routing GenerationParams to factory ────────────
 
 SCENARIO("Factory receives the exact GenerationParams passed in",
-         "[sampler][v2.3.10][seam][backend]")
+         "[sampler][v2.3.10][seam][backend][REQ-INFER-006]")
 {
     entropic::LlamaCppBackend backend;
     auto mock = std::make_unique<MockSamplerFactory>();
@@ -279,7 +279,7 @@ SCENARIO("Sampler.reset() routes through the mock override",
 // ── Backend: re-injection / lifetime ────────────────────────
 
 SCENARIO("Sampler factory re-injection swaps the instance cleanly",
-         "[sampler][v2.3.10][seam][backend]")
+         "[sampler][v2.3.10][seam][backend][REQ-INFER-006]")
 {
     entropic::LlamaCppBackend backend;
 
@@ -304,7 +304,7 @@ SCENARIO("Sampler factory re-injection swaps the instance cleanly",
 }
 
 SCENARIO("Each factory.create() produces an independent Sampler",
-         "[sampler][v2.3.10][seam][backend]")
+         "[sampler][v2.3.10][seam][backend][REQ-INFER-006]")
 {
     entropic::LlamaCppBackend backend;
     auto mock = std::make_unique<MockSamplerFactory>();
@@ -373,7 +373,7 @@ SCENARIO("Factory with empty staged queue still vends a fresh sampler",
 // ── Composition with the Tokenizer seam ─────────────────────
 
 SCENARIO("Tokenizer + Sampler seams compose without interference",
-         "[sampler][v2.3.10][seam][backend][composition]")
+         "[sampler][v2.3.10][seam][backend][composition][REQ-INFER-006]")
 {
     entropic::LlamaCppBackend backend;
 

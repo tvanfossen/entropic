@@ -219,7 +219,7 @@ SCENARIO("Critique start/end callbacks fire around the generate call "
     }
 }
 
-SCENARIO("Compliant output returns unchanged", "[validation]") {
+SCENARIO("Compliant output returns unchanged", "[validation][REQ-VALID-002]") {
     GIVEN("a validator with mock inference returning compliant") {
         MockValidationInference mock;
         mock.responses.push_back(COMPLIANT_JSON);
@@ -246,7 +246,7 @@ SCENARIO("Compliant output returns unchanged", "[validation]") {
 }
 
 SCENARIO("Non-compliant output triggers revision via Path A",
-         "[validation]") {
+         "[validation][REQ-VALID-002]") {
     GIVEN("a validator returning non-compliant then compliant") {
         MockValidationInference mock;
         mock.responses.push_back(NONCOMPLIANT_WITH_REVISION);
@@ -274,7 +274,7 @@ SCENARIO("Non-compliant output triggers revision via Path A",
 }
 
 SCENARIO("Max revisions exhausted returns last output",
-         "[validation]") {
+         "[validation][REQ-VALID-002]") {
     GIVEN("mock that always returns non-compliant") {
         MockValidationInference mock;
         // critique 1: non-compliant with revision
@@ -306,7 +306,7 @@ SCENARIO("Max revisions exhausted returns last output",
     }
 }
 
-SCENARIO("Critique-only mode (max_revisions: 0)", "[validation]") {
+SCENARIO("Critique-only mode (max_revisions: 0)", "[validation][REQ-VALID-002]") {
     GIVEN("validator with max_revisions 0") {
         MockValidationInference mock;
         mock.responses.push_back(NONCOMPLIANT_NO_REVISION);
@@ -335,7 +335,7 @@ SCENARIO("Critique-only mode (max_revisions: 0)", "[validation]") {
     }
 }
 
-SCENARIO("Per-identity opt-out", "[validation]") {
+SCENARIO("Per-identity opt-out", "[validation][REQ-VALID-001]") {
     GIVEN("validator with identity eng set to false") {
         ConstitutionalValidationConfig cfg;
         cfg.enabled = true;
@@ -355,7 +355,7 @@ SCENARIO("Per-identity opt-out", "[validation]") {
     }
 }
 
-SCENARIO("Per-identity override at runtime", "[validation]") {
+SCENARIO("Per-identity override at runtime", "[validation][REQ-VALID-001]") {
     GIVEN("validator with default config") {
         ConstitutionalValidationConfig cfg;
         cfg.enabled = true;
@@ -376,7 +376,7 @@ SCENARIO("Per-identity override at runtime", "[validation]") {
     }
 }
 
-SCENARIO("Global enable toggle at runtime", "[validation]") {
+SCENARIO("Global enable toggle at runtime", "[validation][REQ-VALID-001]") {
     GIVEN("validator constructed with enabled=false") {
         ConstitutionalValidationConfig cfg;
         cfg.enabled = false;
@@ -453,7 +453,7 @@ SCENARIO("Compliant critique JSON parses correctly", "[validation]") {
 }
 
 SCENARIO("Malformed critique JSON returns safe default",
-         "[validation]") {
+         "[validation][REQ-VALID-002]") {
     GIVEN("malformed JSON from critique generation") {
         std::string json = "not json at all";
 
@@ -496,7 +496,7 @@ SCENARIO("Critique prompt includes constitution text",
 }
 
 SCENARIO("Disabled validator does not call inference",
-         "[validation]") {
+         "[validation][REQ-VALID-001]") {
     GIVEN("config.enabled == false") {
         MockValidationInference mock;
         auto iface = make_val_interface(mock);
@@ -521,7 +521,7 @@ SCENARIO("Disabled validator does not call inference",
 }
 
 SCENARIO("Critique generation failure returns original",
-         "[validation]") {
+         "[validation][REQ-VALID-002]") {
     GIVEN("mock inference that fails") {
         MockValidationInference mock;
         mock.should_fail = true;
@@ -546,7 +546,7 @@ SCENARIO("Critique generation failure returns original",
 }
 
 SCENARIO("Last result is populated after validation",
-         "[validation]") {
+         "[validation][REQ-VALID-002]") {
     GIVEN("a validator that runs a critique") {
         MockValidationInference mock;
         mock.responses.push_back(COMPLIANT_JSON);
@@ -671,7 +671,7 @@ SCENARIO("Per-identity rules appended to critique prompt",
 // ── v2.0.6: Tool-call-only skip ─────────────────────────
 
 SCENARIO("Validation skips pure tool-call output",
-         "[constitutional_validator][v2.0.6]")
+         "[constitutional_validator][v2.0.6][REQ-VALID-001]")
 {
     GIVEN("a validator with enabled config") {
         ConstitutionalValidationConfig cfg;
@@ -715,7 +715,7 @@ SCENARIO("Validation skips pure tool-call output",
 // ── v2.0.6: Fail-open on malformed critique ─────────────
 
 SCENARIO("Malformed critique JSON defaults to compliant",
-         "[constitutional_validator][v2.0.6]")
+         "[constitutional_validator][v2.0.6][REQ-VALID-002]")
 {
     GIVEN("a validator whose critique model returns non-standard JSON") {
         ConstitutionalValidationConfig cfg;
@@ -745,7 +745,7 @@ SCENARIO("Malformed critique JSON defaults to compliant",
 // ── v2.0.7: skip_tiers config ───────────────────────────
 
 SCENARIO("Lead tier skipped by default skip_tiers",
-         "[constitutional_validator][v2.0.7]")
+         "[constitutional_validator][v2.0.7][REQ-VALID-001]")
 {
     GIVEN("a validator with default config (skip_tiers = {lead})") {
         ConstitutionalValidationConfig cfg;
@@ -773,7 +773,7 @@ SCENARIO("Lead tier skipped by default skip_tiers",
 }
 
 SCENARIO("Non-lead tiers are validated with default skip_tiers",
-         "[constitutional_validator][v2.0.7]")
+         "[constitutional_validator][v2.0.7][REQ-VALID-001]")
 {
     GIVEN("a validator with default config (skip_tiers = {lead})") {
         ConstitutionalValidationConfig cfg;
@@ -798,7 +798,7 @@ SCENARIO("Non-lead tiers are validated with default skip_tiers",
 }
 
 SCENARIO("skip_tiers config excludes listed tiers from validation",
-         "[constitutional_validator][v2.0.7]")
+         "[constitutional_validator][v2.0.7][REQ-VALID-001]")
 {
     GIVEN("a validator with skip_tiers = {lead, reader}") {
         ConstitutionalValidationConfig cfg;
@@ -820,7 +820,7 @@ SCENARIO("skip_tiers config excludes listed tiers from validation",
 }
 
 SCENARIO("Per-identity override beats skip_tiers",
-         "[constitutional_validator][v2.0.7]")
+         "[constitutional_validator][v2.0.7][REQ-VALID-001]")
 {
     GIVEN("a validator with skip_tiers = {lead} "
           "but lead explicitly enabled via override") {
@@ -979,7 +979,7 @@ SCENARIO("handle_hook with empty tool_evidence falls back to manifest only "
 // ── v2.0.7: Length safety valve ─────────────────────────
 
 SCENARIO("Revision safety valve rejects gutted output",
-         "[constitutional_validator][v2.0.7]")
+         "[constitutional_validator][v2.0.7][REQ-VALID-002]")
 {
     GIVEN("a validator with 1 max revision, "
           "and critique that produces a very short revision") {
@@ -1095,7 +1095,7 @@ SCENARIO("Critique prompt prioritizes validation_rules over constitution",
 // ── E1 regression: length safety valve (2.0.6-rc17) ─────
 
 SCENARIO("Length safety valve marks verdict rejected_reverted_length",
-         "[validation][E1][2.0.6-rc17]") {
+         "[validation][E1][2.0.6-rc17][REQ-VALID-002]") {
     GIVEN("a revision that shrinks content to <50% of original") {
         MockValidationInference mock;
         // critique: non-compliant, suggests revision "ok"
@@ -1134,7 +1134,7 @@ SCENARIO("Length safety valve marks verdict rejected_reverted_length",
 }
 
 SCENARIO("Passed verdict set on clean critique",
-         "[validation][E1][2.0.6-rc17]") {
+         "[validation][E1][2.0.6-rc17][REQ-VALID-002]") {
     GIVEN("compliant critique") {
         MockValidationInference mock;
         mock.responses.push_back(COMPLIANT_JSON);
@@ -1159,7 +1159,7 @@ SCENARIO("Passed verdict set on clean critique",
 }
 
 SCENARIO("Revised verdict set when revision applied cleanly",
-         "[validation][E1][2.0.6-rc17]") {
+         "[validation][E1][2.0.6-rc17][REQ-VALID-002]") {
     GIVEN("non-compliant then compliant with adequate revision length") {
         MockValidationInference mock;
         mock.responses.push_back(NONCOMPLIANT_WITH_REVISION);
@@ -1237,7 +1237,7 @@ SCENARIO("critique_tier config flows into params JSON",
 // ── gh#30 (v2.1.5): consumer-driven retry controls ────────
 
 SCENARIO("set_auto_retry(false) pauses validation on rejection",
-         "[validation][gh30][v2.1.5]") {
+         "[validation][gh30][v2.1.5][REQ-VALID-003]") {
     GIVEN("validator with auto-retry disabled and a non-compliant response") {
         MockValidationInference mock;
         mock.responses.push_back(NONCOMPLIANT_WITH_REVISION);
@@ -1270,7 +1270,7 @@ SCENARIO("set_auto_retry(false) pauses validation on rejection",
 }
 
 SCENARIO("accept_last() finalizes paused attempt as consumer-override",
-         "[validation][gh30][v2.1.5]") {
+         "[validation][gh30][v2.1.5][REQ-VALID-003]") {
     GIVEN("paused validation from set_auto_retry(false)") {
         MockValidationInference mock;
         mock.responses.push_back(NONCOMPLIANT_WITH_REVISION);
@@ -1305,7 +1305,7 @@ SCENARIO("accept_last() finalizes paused attempt as consumer-override",
 }
 
 SCENARIO("resume_retry() runs the revision loop and converges",
-         "[validation][gh30][v2.1.5]") {
+         "[validation][gh30][v2.1.5][REQ-VALID-003]") {
     GIVEN("paused validation with a compliant revision queued") {
         MockValidationInference mock;
         mock.responses.push_back(NONCOMPLIANT_WITH_REVISION); // initial
@@ -1342,7 +1342,7 @@ SCENARIO("resume_retry() runs the revision loop and converges",
 }
 
 SCENARIO("attempt_boundary_cb fires per revision",
-         "[validation][gh30][v2.1.5]") {
+         "[validation][gh30][v2.1.5][REQ-VALID-003]") {
     GIVEN("validator that revises twice before passing") {
         MockValidationInference mock;
         // First critique fails, revision exists; second critique fails again

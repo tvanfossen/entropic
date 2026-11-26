@@ -127,7 +127,7 @@ static std::string mock_call_response(int id,
 }
 
 TEST_CASE("Connect sends initialize and tools/list",
-          "[external_client]") {
+          "[external_client][REQ-MCP-025]") {
     auto transport = std::make_unique<MockTransport>();
     auto* mock = transport.get();
 
@@ -148,7 +148,7 @@ TEST_CASE("Connect sends initialize and tools/list",
 }
 
 TEST_CASE("Execute sends tools/call and returns result",
-          "[external_client]") {
+          "[external_client][REQ-MCP-025]") {
     auto transport = std::make_unique<MockTransport>();
     auto* mock = transport.get();
 
@@ -193,7 +193,7 @@ TEST_CASE("gh#190: a tools/call result flagged isError reaches the engine as a f
 }
 
 TEST_CASE("Execute when disconnected returns error",
-          "[external_client]") {
+          "[external_client][REQ-MCP-025]") {
     auto transport = std::make_unique<MockTransport>();
     transport->open_result = false;
 
@@ -238,7 +238,7 @@ TEST_CASE("Disconnect clears cached tools",
 }
 
 TEST_CASE("Refresh tools detects additions",
-          "[external_client]") {
+          "[external_client][REQ-MCP-025]") {
     auto transport = std::make_unique<MockTransport>();
     auto* mock = transport.get();
 
@@ -259,7 +259,7 @@ TEST_CASE("Refresh tools detects additions",
 }
 
 TEST_CASE("Refresh tools detects removals",
-          "[external_client]") {
+          "[external_client][REQ-MCP-025]") {
     auto transport = std::make_unique<MockTransport>();
     auto* mock = transport.get();
 
@@ -280,7 +280,7 @@ TEST_CASE("Refresh tools detects removals",
 }
 
 TEST_CASE("Execute timeout returns error",
-          "[external_client]") {
+          "[external_client][REQ-MCP-025]") {
     auto transport = std::make_unique<MockTransport>();
     auto* mock = transport.get();
 

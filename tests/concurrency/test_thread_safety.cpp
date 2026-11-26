@@ -417,7 +417,7 @@ static entropic::AgentEngine make_session_engine(
 }
 
 SCENARIO("gh#158: the run guard is scoped to the session key",
-         "[concurrency][gh158][2.13.0]") {
+         "[concurrency][gh158][2.13.0][REQ-LOOP-009]") {
     GIVEN("an engine with per-session concurrency enabled") {
         entropic::test::MockInference mock;
         auto iface = entropic::test::make_mock_interface(mock);
@@ -445,7 +445,7 @@ SCENARIO("gh#158: the run guard is scoped to the session key",
 }
 
 SCENARIO("gh#158: the kill switch restores handle-wide serialization",
-         "[concurrency][gh158][2.13.0]") {
+         "[concurrency][gh158][2.13.0][REQ-LOOP-009]") {
     GIVEN("an engine with concurrent_sessions turned OFF") {
         // The default moved to ON once the decision-#66 audit completed,
         // so what needs a test is the escape hatch: `concurrent_sessions:
@@ -468,7 +468,7 @@ SCENARIO("gh#158: the kill switch restores handle-wide serialization",
 }
 
 SCENARIO("gh#158: concurrent sessions are ON by default",
-         "[concurrency][gh158][2.13.0]") {
+         "[concurrency][gh158][2.13.0][REQ-LOOP-009]") {
     GIVEN("an engine left at the shipped default") {
         entropic::test::MockInference mock;
         auto iface = entropic::test::make_mock_interface(mock);
@@ -492,7 +492,7 @@ SCENARIO("gh#158: concurrent sessions are ON by default",
 }
 
 SCENARIO("gh#158: eight threads racing two keys yield exactly two winners",
-         "[concurrency][gh158][2.13.0]") {
+         "[concurrency][gh158][2.13.0][REQ-LOOP-009]") {
     GIVEN("an engine with per-session concurrency enabled") {
         entropic::test::MockInference mock;
         auto iface = entropic::test::make_mock_interface(mock);
@@ -524,7 +524,7 @@ SCENARIO("gh#158: eight threads racing two keys yield exactly two winners",
 }
 
 SCENARIO("gh#158: interrupt_session stops exactly one run",
-         "[concurrency][gh158][2.13.0]") {
+         "[concurrency][gh158][2.13.0][REQ-LOOP-009]") {
     GIVEN("two concurrent runs, A and B") {
         entropic::test::MockInference mock;
         auto iface = entropic::test::make_mock_interface(mock);
@@ -580,7 +580,7 @@ static std::vector<entropic::Message> make_messages(int n) {
 }
 
 SCENARIO("gh#158: token counting is safe from two concurrent runs",
-         "[concurrency][gh158][2.13.0]") {
+         "[concurrency][gh158][2.13.0][REQ-LOOP-009]") {
     GIVEN("one TokenCounter, the shape AgentEngine holds it in") {
         // The engine owns exactly ONE TokenCounter, shared by the
         // CompactionManager and by every context_usage() call. Before the
@@ -642,7 +642,7 @@ SCENARIO("gh#158: token counting is safe from two concurrent runs",
 }
 
 SCENARIO("gh#158: two concurrent runs accumulate metrics safely",
-         "[concurrency][gh158][2.13.0]") {
+         "[concurrency][gh158][2.13.0][REQ-LOOP-009]") {
     GIVEN("one engine driving two sessions on different tiers") {
         entropic::test::MockInference mock;
         auto iface = entropic::test::make_mock_interface(mock);
@@ -814,7 +814,7 @@ private:
 };
 
 SCENARIO("gh#158: a response that answers another request is refused",
-         "[concurrency][gh158][mcp][2.13.0]") {
+         "[concurrency][gh158][mcp][2.13.0][REQ-MCP-026]") {
     GIVEN("an external client whose pipe is one reply behind") {
         auto transport = std::make_unique<ScriptedTransport>();
         auto* raw = transport.get();
@@ -844,7 +844,7 @@ SCENARIO("gh#158: a response that answers another request is refused",
 }
 
 SCENARIO("gh#158: concurrent tool calls on one client get distinct ids",
-         "[concurrency][gh158][mcp][2.13.0]") {
+         "[concurrency][gh158][mcp][2.13.0][REQ-MCP-026]") {
     GIVEN("one external client, as ServerManager shares it per handle") {
         auto transport = std::make_unique<ScriptedTransport>();
         auto* raw = transport.get();

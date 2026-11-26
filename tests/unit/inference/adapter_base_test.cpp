@@ -37,7 +37,7 @@ public:
 
 // ── Tagged tool call parsing ───────────────────────────────
 
-SCENARIO("Tagged tool call parsing", "[adapter][parsing]") {
+SCENARIO("Tagged tool call parsing", "[adapter][parsing][REQ-INFER-012]") {
     TestAdapter adapter;
 
     GIVEN("content with a tagged tool call") {
@@ -72,7 +72,7 @@ SCENARIO("Tagged tool call parsing", "[adapter][parsing]") {
 
 // ── Think block handling ───────────────────────────────────
 
-SCENARIO("Think block handling", "[adapter][think]") {
+SCENARIO("Think block handling", "[adapter][think][REQ-INFER-011]") {
     TestAdapter adapter;
 
     GIVEN("content with think block") {
@@ -106,7 +106,7 @@ SCENARIO("Think block handling", "[adapter][think]") {
 
 // ── Response completeness ──────────────────────────────────
 
-SCENARIO("Response completeness detection", "[adapter][complete]") {
+SCENARIO("Response completeness detection", "[adapter][complete][REQ-INFER-012]") {
     TestAdapter adapter;
 
     GIVEN("content with only think block and no tool calls") {
@@ -158,7 +158,7 @@ SCENARIO("Response completeness detection", "[adapter][complete]") {
 
 // ── JSON recovery ──────────────────────────────────────────
 
-SCENARIO("Malformed JSON recovery", "[adapter][recovery]") {
+SCENARIO("Malformed JSON recovery", "[adapter][recovery][REQ-INFER-012]") {
     TestAdapter adapter;
 
     GIVEN("JSON with trailing comma") {
@@ -307,7 +307,7 @@ TEST_CASE("parse_tagged_tool_calls warns on markup substring without match",
 // ── gh#88: action-envelope recovery (free functions) ────────
 
 TEST_CASE("recover_action_envelope_calls maps {action} envelope + name shape",
-          "[gh88][inference][adapter_base_topup]")
+          "[gh88][inference][adapter_base_topup][REQ-INFER-012]")
 {
     // Parroted delegate result envelope → entropic.delegate call, with the
     // remaining fields as arguments and "action" stripped.
@@ -363,7 +363,7 @@ TEST_CASE("recover_action_envelope_calls maps {action} envelope + name shape",
 }
 
 TEST_CASE("apply_action_envelope_recovery substitutes only when empty + found",
-          "[gh88][inference][adapter_base_topup]")
+          "[gh88][inference][adapter_base_topup][REQ-INFER-012]")
 {
     const std::string raw =
         R"({"action":"delegate","target":"registrar","task":"x"})";
@@ -390,7 +390,7 @@ TEST_CASE("apply_action_envelope_recovery substitutes only when empty + found",
 // ── gh#90: string-typed-arg coercion ────────────────────────
 
 TEST_CASE("coerce_string_typed_args restores string typing per schema",
-          "[gh90][inference][adapter_base_topup]")
+          "[gh90][inference][adapter_base_topup][REQ-INFER-012]")
 {
     const std::string tools =
         R"([{"name":"sassafras.create_student","inputSchema":{"type":"object",)"

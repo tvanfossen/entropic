@@ -123,7 +123,7 @@ pid_t spawn_bridge(const std::vector<std::string>& args,
 }  // namespace
 
 SCENARIO("mcp-bridge exits non-zero with diagnostic when no engine",
-         "[mcp_bridge][cli][2.1.7][gh34]")
+         "[mcp_bridge][cli][2.1.7][gh34][REQ-PROD-002]")
 {
     GIVEN("a socket path that does not exist") {
         std::string sock = "/tmp/test-gh34-noengine-" +
@@ -148,7 +148,7 @@ SCENARIO("mcp-bridge exits non-zero with diagnostic when no engine",
 }
 
 SCENARIO("mcp-bridge relays bytes between stdio and the socket",
-         "[mcp_bridge][cli][2.1.7][gh34]")
+         "[mcp_bridge][cli][2.1.7][gh34][REQ-PROD-002]")
 {
     GIVEN("a listening socket and the bridge spawned against it") {
         std::string sock = "/tmp/test-gh34-relay-" +

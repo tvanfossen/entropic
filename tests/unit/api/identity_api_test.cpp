@@ -22,7 +22,7 @@ struct HandleGuard {
     operator entropic_handle_t() const { return h; }
 };
 
-SCENARIO("Load identity with null handle", "[api][identity]") {
+SCENARIO("Load identity with null handle", "[api][identity][REQ-API-005]") {
     GIVEN("a null handle") {
         WHEN("entropic_load_identity(NULL, \"eng\") is called") {
             entropic_error_t err = entropic_load_identity(nullptr, "eng");

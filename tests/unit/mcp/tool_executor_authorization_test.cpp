@@ -225,7 +225,7 @@ TEST_CASE("Denial message contains tool name and level",
 }
 
 TEST_CASE("READ tool with READ access succeeds",
-          "[mcp][tool_executor][authorization]") {
+          "[mcp][tool_executor][authorization][REQ-MCP-011]") {
     PermissionsConfig perms;
     perms.auto_approve = true;
     ServerManager sm(perms, ".");
@@ -252,7 +252,7 @@ TEST_CASE("READ tool with READ access succeeds",
 }
 
 TEST_CASE("WRITE tool denied with READ-only access",
-          "[mcp][tool_executor][authorization]") {
+          "[mcp][tool_executor][authorization][REQ-MCP-011]") {
     PermissionsConfig perms;
     perms.auto_approve = true;
     ServerManager sm(perms, ".");

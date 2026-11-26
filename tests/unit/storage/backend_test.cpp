@@ -45,7 +45,7 @@ struct TempStorage {
 };
 
 SCENARIO("Create conversation returns valid UUID",
-         "[storage][backend]") {
+         "[storage][backend][REQ-STOR-003]") {
     GIVEN("An initialized storage backend") {
         TempStorage t;
 
@@ -63,7 +63,7 @@ SCENARIO("Create conversation returns valid UUID",
 }
 
 SCENARIO("Save and load conversation round-trips",
-         "[storage][backend]") {
+         "[storage][backend][REQ-STOR-003]") {
     GIVEN("A conversation with saved messages") {
         TempStorage t;
         auto conv_id = t.storage.create_conversation("Round-trip test");
@@ -92,7 +92,7 @@ SCENARIO("Save and load conversation round-trips",
 }
 
 SCENARIO("List conversations with pagination",
-         "[storage][backend]") {
+         "[storage][backend][REQ-STOR-003]") {
     GIVEN("Multiple conversations") {
         TempStorage t;
         t.storage.create_conversation("Conv 1");
@@ -122,7 +122,7 @@ SCENARIO("List conversations with pagination",
 }
 
 SCENARIO("Delete conversation cascades",
-         "[storage][backend]") {
+         "[storage][backend][REQ-STOR-003]") {
     GIVEN("A conversation with messages") {
         TempStorage t;
         auto conv_id = t.storage.create_conversation("To delete");
@@ -142,7 +142,7 @@ SCENARIO("Delete conversation cascades",
 }
 
 SCENARIO("Update conversation title",
-         "[storage][backend]") {
+         "[storage][backend][REQ-STOR-003]") {
     GIVEN("An existing conversation") {
         TempStorage t;
         auto conv_id = t.storage.create_conversation("Old Title");
@@ -161,7 +161,7 @@ SCENARIO("Update conversation title",
 }
 
 SCENARIO("FTS5 search returns results with snippets",
-         "[storage][backend]") {
+         "[storage][backend][REQ-STOR-004]") {
     GIVEN("A conversation with searchable messages") {
         TempStorage t;
         auto conv_id = t.storage.create_conversation("Searchable");
@@ -185,7 +185,7 @@ SCENARIO("FTS5 search returns results with snippets",
     }
 }
 
-SCENARIO("Delegation lifecycle", "[storage][backend]") {
+SCENARIO("Delegation lifecycle", "[storage][backend][REQ-STOR-005]") {
     GIVEN("A parent conversation") {
         TempStorage t;
         auto parent_id = t.storage.create_conversation("Parent");
@@ -232,7 +232,7 @@ SCENARIO("Delegation lifecycle", "[storage][backend]") {
 }
 
 SCENARIO("create_delegation refuses empty parent (gh#48)",
-         "[storage][backend][gh48]") {
+         "[storage][backend][gh48][REQ-STOR-005]") {
     GIVEN("a storage backend with NO parent conversation") {
         TempStorage t;
         WHEN("create_delegation is called with an empty parent_id") {
@@ -254,7 +254,7 @@ SCENARIO("create_delegation refuses empty parent (gh#48)",
     }
 }
 
-SCENARIO("Compaction snapshot saved", "[storage][backend]") {
+SCENARIO("Compaction snapshot saved", "[storage][backend][REQ-STOR-003]") {
     GIVEN("A conversation") {
         TempStorage t;
         auto conv_id = t.storage.create_conversation("Compaction test");
@@ -273,7 +273,7 @@ SCENARIO("Compaction snapshot saved", "[storage][backend]") {
     }
 }
 
-SCENARIO("Storage statistics", "[storage][backend]") {
+SCENARIO("Storage statistics", "[storage][backend][REQ-STOR-004]") {
     GIVEN("A storage with conversations and messages") {
         TempStorage t;
         auto id1 = t.storage.create_conversation("Conv 1");
@@ -301,7 +301,7 @@ SCENARIO("Storage statistics", "[storage][backend]") {
 // ── v2.3.10: coverage for delegation lookup + search ──
 
 SCENARIO("get_delegation_by_id retrieves a single delegation row",
-         "[storage][backend][v2.3.10][coverage]") {
+         "[storage][backend][v2.3.10][coverage][REQ-STOR-005]") {
     TempStorage t;
     auto parent = t.storage.create_conversation("parent-2310");
     std::string del_id, child;
@@ -332,7 +332,7 @@ SCENARIO("get_delegation_by_id retrieves a single delegation row",
 }
 
 SCENARIO("search_delegations finds completed rows by substring",
-         "[storage][backend][v2.3.10][coverage]") {
+         "[storage][backend][v2.3.10][coverage][REQ-STOR-005]") {
     TempStorage t;
     auto parent = t.storage.create_conversation("search-parent");
     std::string del_id, child;
@@ -389,7 +389,7 @@ SCENARIO("search_delegations finds completed rows by substring",
 
 SCENARIO("gh#112/gh#113: get_delegation_by_id sanitizes invalid UTF-8 in "
          "result_summary at the storage read boundary (v2.9.9 permanent fix)",
-         "[storage][backend][gh112][gh113][utf8][regression][2.9.9]") {
+         "[storage][backend][gh112][gh113][utf8][regression][2.9.9][REQ-SAFE-001]") {
     // The exact bytes from the production gh#113 crash: MTP split a 3-byte
     // CJK codepoint. First two bytes (0xE6 0x9E) survived; the expected
     // third continuation byte was replaced by ASCII '.' (0x2E).
@@ -498,7 +498,7 @@ SCENARIO("gh#112/gh#113: get_delegation_by_id sanitizes invalid UTF-8 in "
 
 SCENARIO("gh#114: get_delegations sanitizes invalid UTF-8 in task field "
          "at the storage read boundary (v2.9.11 permanent fix)",
-         "[storage][backend][gh114][utf8][regression][2.9.11]") {
+         "[storage][backend][gh114][utf8][regression][2.9.11][REQ-SAFE-001]") {
     // Same MTP split-codepoint pattern as gh#112/gh#113: 3-byte CJK sequence
     // with the final continuation byte replaced by ASCII '.' — exact shape of
     // what MTP emits when a Chinese/Japanese token is split at a batch boundary.

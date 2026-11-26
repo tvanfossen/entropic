@@ -9,7 +9,7 @@
 #include <catch2/catch_approx.hpp>
 #include <entropic/types/config.h>
 
-SCENARIO("ModelConfig has correct defaults", "[config][types]") {
+SCENARIO("ModelConfig has correct defaults", "[config][types][REQ-TYPE-005]") {
     GIVEN("A default-constructed ModelConfig") {
         entropic::ModelConfig config;
 
@@ -91,7 +91,7 @@ SCENARIO("ModelConfig has correct defaults", "[config][types]") {
     }
 }
 
-SCENARIO("GenerationParams has correct defaults", "[config][types]") {
+SCENARIO("GenerationParams has correct defaults", "[config][types][REQ-TYPE-005]") {
     GIVEN("A default-constructed GenerationParams") {
         entropic::GenerationParams params;
 

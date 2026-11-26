@@ -124,7 +124,7 @@ entropic::ModelConfig make_config() {
 
 // ── Lifecycle transitions ──────────────────────────────────
 
-SCENARIO("Backend lifecycle transitions", "[backend][lifecycle]") {
+SCENARIO("Backend lifecycle transitions", "[backend][lifecycle][REQ-INFER-001]") {
     GIVEN("a COLD backend") {
         MockBackend backend;
         REQUIRE(backend.state() == entropic::ModelState::COLD);
@@ -177,7 +177,7 @@ SCENARIO("Backend lifecycle transitions", "[backend][lifecycle]") {
 
 // ── Idempotent transitions ─────────────────────────────────
 
-SCENARIO("Idempotent transitions", "[backend][lifecycle]") {
+SCENARIO("Idempotent transitions", "[backend][lifecycle][REQ-INFER-001]") {
     GIVEN("a WARM backend") {
         MockBackend backend;
         backend.load(make_config());
@@ -218,7 +218,7 @@ SCENARIO("Idempotent transitions", "[backend][lifecycle]") {
 
 // ── Generation requires ACTIVE ─────────────────────────────
 
-SCENARIO("Generation requires ACTIVE state", "[backend][generate]") {
+SCENARIO("Generation requires ACTIVE state", "[backend][generate][REQ-INFER-001]") {
     GIVEN("a WARM backend") {
         MockBackend backend;
         backend.load(make_config());
@@ -259,7 +259,7 @@ SCENARIO("Generation requires ACTIVE state", "[backend][generate]") {
 
 // ── Convenience: load_and_activate from COLD ───────────────
 
-SCENARIO("load_and_activate from COLD", "[backend][lifecycle]") {
+SCENARIO("load_and_activate from COLD", "[backend][lifecycle][REQ-INFER-001]") {
     GIVEN("a COLD backend") {
         MockBackend backend;
 
@@ -277,7 +277,7 @@ SCENARIO("load_and_activate from COLD", "[backend][lifecycle]") {
 
 // ── Load failure ───────────────────────────────────────────
 
-SCENARIO("Load failure keeps COLD state", "[backend][lifecycle]") {
+SCENARIO("Load failure keeps COLD state", "[backend][lifecycle][REQ-INFER-001]") {
     GIVEN("a backend that fails to load") {
         MockBackend backend;
         backend.fail_load = true;
@@ -406,7 +406,7 @@ protected:
 }  // namespace
 
 TEST_CASE("v2.3.10 backend topup — lifecycle error paths",
-          "[v2.3.10][inference][backend_topup]")
+          "[v2.3.10][inference][backend_topup][REQ-INFER-001]")
 {
     // activate() from COLD without load → not-WARM error path (96-97).
     StateInjectMock be;

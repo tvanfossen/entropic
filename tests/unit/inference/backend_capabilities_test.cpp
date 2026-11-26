@@ -134,7 +134,7 @@ entropic::ModelConfig make_config() {
 // ── Capability queries ────────────────────────────────────────
 
 SCENARIO("Base class defaults to no capabilities",
-         "[backend][capabilities]")
+         "[backend][capabilities][REQ-INFER-024]")
 {
     GIVEN("a default mock backend") {
         DefaultMockBackend backend;
@@ -167,7 +167,7 @@ SCENARIO("Base class defaults to no capabilities",
 }
 
 SCENARIO("Overridden capabilities are reported correctly",
-         "[backend][capabilities]")
+         "[backend][capabilities][REQ-INFER-024]")
 {
     GIVEN("a capable mock backend") {
         CapableMockBackend backend;
@@ -199,7 +199,7 @@ SCENARIO("Overridden capabilities are reported correctly",
 // ── Backend info ──────────────────────────────────────────────
 
 SCENARIO("Default backend info has name only",
-         "[backend][info]")
+         "[backend][info][REQ-INFER-024]")
 {
     GIVEN("a default mock backend") {
         DefaultMockBackend backend;
@@ -222,7 +222,7 @@ SCENARIO("Default backend info has name only",
 }
 
 SCENARIO("Overridden backend info populates fields",
-         "[backend][info]")
+         "[backend][info][REQ-INFER-024]")
 {
     GIVEN("a capable mock backend") {
         CapableMockBackend backend;
@@ -241,7 +241,7 @@ SCENARIO("Overridden backend info populates fields",
 // ── State management defaults ─────────────────────────────────
 
 SCENARIO("Default state operations return false",
-         "[backend][state]")
+         "[backend][state][REQ-INFER-024]")
 {
     GIVEN("an ACTIVE default mock backend") {
         DefaultMockBackend backend;
@@ -273,7 +273,7 @@ SCENARIO("Default state operations return false",
 }
 
 SCENARIO("State operations require loaded model",
-         "[backend][state]")
+         "[backend][state][REQ-INFER-024]")
 {
     GIVEN("a COLD backend") {
         DefaultMockBackend backend;
@@ -296,7 +296,7 @@ SCENARIO("State operations require loaded model",
 }
 
 SCENARIO("Overridden clear_state works when loaded",
-         "[backend][state]")
+         "[backend][state][REQ-INFER-024]")
 {
     GIVEN("an ACTIVE capable mock backend") {
         CapableMockBackend backend;
@@ -404,7 +404,7 @@ SCENARIO("ModelConfig has model_format defaulting to gguf",
 // ── BackendCapability::_COUNT sentinel ────────────────────────
 
 SCENARIO("_COUNT equals number of real capabilities",
-         "[backend][capabilities]")
+         "[backend][capabilities][REQ-INFER-024][REQ-TYPE-004]")
 {
     GIVEN("the BackendCapability enum") {
         int count = static_cast<int>(
@@ -416,7 +416,7 @@ SCENARIO("_COUNT equals number of real capabilities",
 }
 
 SCENARIO("AUDIO capability advertised when projector supports audio",
-         "[backend][capabilities][gh53]")
+         "[backend][capabilities][gh53][REQ-INFER-024][REQ-TYPE-004]")
 {
     // Static-table verification only — exercising the dynamic mtmd
     // path requires a real audio-projector GGUF and a loaded model,

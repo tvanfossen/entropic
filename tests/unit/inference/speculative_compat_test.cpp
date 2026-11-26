@@ -187,7 +187,7 @@ mock_llama::VocabAttrs default_attrs() {
 } // anonymous namespace
 
 TEST_CASE("speculative compat: matching pair returns compatible",
-          "[speculative][compat]") {
+          "[speculative][compat][REQ-INFER-016]") {
     mock_llama::reset();
     mock_llama::register_model(TARGET, VT, default_attrs());
     mock_llama::register_model(DRAFT, VD, default_attrs());

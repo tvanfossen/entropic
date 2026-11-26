@@ -46,7 +46,7 @@ AgentEngine make_engine(InferenceInterface& iface) {
 } // namespace
 
 SCENARIO("gh#144: a second turn cannot start while one is in flight",
-         "[engine][gh144][concurrency][2.12.0]") {
+         "[engine][gh144][concurrency][2.12.0][REQ-API-009]") {
     GIVEN("an engine with no turn running") {
         MockInference mock;
         auto iface = make_mock_interface(mock);
@@ -76,7 +76,7 @@ SCENARIO("gh#144: a second turn cannot start while one is in flight",
 }
 
 SCENARIO("gh#144: exactly one of many racing claimants wins",
-         "[engine][gh144][concurrency][2.12.0]") {
+         "[engine][gh144][concurrency][2.12.0][REQ-API-009]") {
     GIVEN("an engine and eight threads racing to start a turn") {
         MockInference mock;
         auto iface = make_mock_interface(mock);
@@ -107,7 +107,7 @@ SCENARIO("gh#144: exactly one of many racing claimants wins",
 }
 
 SCENARIO("gh#144: run_turn nested under an outer claim does not release it",
-         "[engine][gh144][concurrency][2.12.0]") {
+         "[engine][gh144][concurrency][2.12.0][REQ-API-009]") {
     GIVEN("an outer claim held by the facade") {
         MockInference mock;
         auto iface = make_mock_interface(mock);
@@ -136,7 +136,7 @@ SCENARIO("gh#144: run_turn nested under an outer claim does not release it",
 }
 
 SCENARIO("gh#144: an unclaimed run_turn still reports itself running",
-         "[engine][gh144][concurrency][2.12.0]") {
+         "[engine][gh144][concurrency][2.12.0][REQ-API-009]") {
     GIVEN("an engine driven directly, with no outer claim") {
         MockInference mock;
         auto iface = make_mock_interface(mock);

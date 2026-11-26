@@ -78,7 +78,7 @@ SCENARIO("AuditEntry serializes null parent_conversation_id",
 }
 
 SCENARIO("AuditEntry round-trips through JSON",
-         "[storage][audit]") {
+         "[storage][audit][REQ-STOR-008]") {
     GIVEN("A serialized AuditEntry") {
         auto original = make_test_entry();
         auto j = entropic::audit_entry_to_json(original);
@@ -148,7 +148,7 @@ SCENARIO("AuditEntry from_json ignores extra fields",
 }
 
 SCENARIO("AuditEntry preserves large params without truncation",
-         "[storage][audit]") {
+         "[storage][audit][REQ-STOR-008]") {
     GIVEN("An entry with 10KB params") {
         auto entry = make_test_entry();
         std::string big_value(10240, 'X');
@@ -170,7 +170,7 @@ SCENARIO("AuditEntry preserves large params without truncation",
 }
 
 SCENARIO("AuditEntry preserves large result content",
-         "[storage][audit]") {
+         "[storage][audit][REQ-STOR-008]") {
     GIVEN("An entry with large result content") {
         auto entry = make_test_entry();
         entry.result_content = std::string(10240, 'Y');

@@ -22,7 +22,7 @@ using entropic::common_prefix_len;
 using entropic::warm_keep_cut;
 using Toks = std::vector<int>;
 
-TEST_CASE("common_prefix_len matches leading tokens", "[gh96][warm_keep]") {
+TEST_CASE("common_prefix_len matches leading tokens", "[gh96][warm_keep][REQ-INFER-017]") {
     CHECK(common_prefix_len(Toks{}, Toks{}) == 0u);
     CHECK(common_prefix_len(Toks{1, 2, 3}, Toks{}) == 0u);
     CHECK(common_prefix_len(Toks{1, 2, 3}, Toks{9, 9}) == 0u);
@@ -34,7 +34,7 @@ TEST_CASE("common_prefix_len matches leading tokens", "[gh96][warm_keep]") {
 }
 
 TEST_CASE("warm_keep_cut: happy path reuses the shared prefix",
-          "[gh96][warm_keep]") {
+          "[gh96][warm_keep][REQ-INFER-017]") {
     // Resident = prior prompt; incoming = prior prompt + appended delta.
     Toks resident{10, 11, 12, 13};          // 4 tokens resident in KV
     Toks incoming{10, 11, 12, 13, 20, 21};  // same prefix + 2 new

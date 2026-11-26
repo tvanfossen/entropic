@@ -59,7 +59,7 @@ std::vector<entropic::Message> continuation_prompt() {
 }  // namespace
 
 TEST_CASE("gh#106 MTP kernel: engaged + lossless-coherent",
-          "[model][gh106][mtp][speculative]") {
+          "[model][gh106][mtp][speculative][REQ-INFER-016]") {
     auto target = gh87verify::model_path("gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf");
     auto head = gh87verify::model_path("mtp-gemma-4-E4B-it.gguf");
     if (!std::filesystem::is_regular_file(target)) {

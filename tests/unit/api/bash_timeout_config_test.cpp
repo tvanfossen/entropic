@@ -87,7 +87,7 @@ std::string mcp_with(const std::string& bash) {
 }  // namespace
 
 SCENARIO("mcp.bash.timeout_seconds reaches the dispatched bash server",
-         "[api][bash][timeout][v2.13.0]") {
+         "[api][bash][timeout][v2.13.0][REQ-MCP-023]") {
     GIVEN("no mcp.bash section") {
         Handle h(mcp_with(""));
         REQUIRE(h.rc == ENTROPIC_OK);

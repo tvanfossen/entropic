@@ -154,7 +154,7 @@ static int counting_hook(
 
 // ── Tests ────────────────────────────────────────────────
 
-SCENARIO("Register a single hook", "[hooks]") {
+SCENARIO("Register a single hook", "[hooks][REQ-HOOK-001]") {
     GIVEN("an empty HookRegistry") {
         HookRegistry reg;
 
@@ -172,7 +172,7 @@ SCENARIO("Register a single hook", "[hooks]") {
     }
 }
 
-SCENARIO("Multiple hooks execute in priority order", "[hooks]") {
+SCENARIO("Multiple hooks execute in priority order", "[hooks][REQ-HOOK-001]") {
     GIVEN("hooks registered at priorities 10, 0, 5") {
         HookRegistry reg;
         std::vector<int> log;
@@ -232,7 +232,7 @@ SCENARIO("Multiple hooks execute in priority order", "[hooks]") {
     }
 }
 
-SCENARIO("Pre-hook cancellation stops chain", "[hooks]") {
+SCENARIO("Pre-hook cancellation stops chain", "[hooks][REQ-HOOK-001]") {
     GIVEN("hook A (priority 0, cancels) and hook B (priority 1)") {
         HookRegistry reg;
         int count_b = 0;
@@ -290,7 +290,7 @@ SCENARIO("v2.14.7: a cancelling pre-hook's output is returned as its reason",
     }
 }
 
-SCENARIO("Pre-hook modification chains through", "[hooks]") {
+SCENARIO("Pre-hook modification chains through", "[hooks][REQ-HOOK-001]") {
     GIVEN("two modifying hooks") {
         HookRegistry reg;
 
@@ -317,7 +317,7 @@ SCENARIO("Pre-hook modification chains through", "[hooks]") {
     }
 }
 
-SCENARIO("Post-hook transforms result", "[hooks]") {
+SCENARIO("Post-hook transforms result", "[hooks][REQ-HOOK-001]") {
     GIVEN("a post-hook that uppercases") {
         HookRegistry reg;
         reg.register_hook(ENTROPIC_HOOK_POST_GENERATE,
@@ -337,7 +337,7 @@ SCENARIO("Post-hook transforms result", "[hooks]") {
     }
 }
 
-SCENARIO("Post-hook cannot cancel", "[hooks]") {
+SCENARIO("Post-hook cannot cancel", "[hooks][REQ-HOOK-001]") {
     GIVEN("a post-hook that returns non-zero") {
         HookRegistry reg;
         int count = 0;
@@ -359,7 +359,7 @@ SCENARIO("Post-hook cannot cancel", "[hooks]") {
     }
 }
 
-SCENARIO("Failing hook is logged and skipped", "[hooks]") {
+SCENARIO("Failing hook is logged and skipped", "[hooks][REQ-HOOK-001]") {
     GIVEN("a throwing hook and a succeeding hook") {
         HookRegistry reg;
         int count = 0;
@@ -385,7 +385,7 @@ SCENARIO("Failing hook is logged and skipped", "[hooks]") {
     }
 }
 
-SCENARIO("Deregister removes hook", "[hooks]") {
+SCENARIO("Deregister removes hook", "[hooks][REQ-HOOK-001]") {
     GIVEN("a registered hook for ON_ERROR") {
         HookRegistry reg;
         int count = 0;
@@ -409,7 +409,7 @@ SCENARIO("Deregister removes hook", "[hooks]") {
     }
 }
 
-SCENARIO("Deregister non-existent hook is idempotent", "[hooks]") {
+SCENARIO("Deregister non-existent hook is idempotent", "[hooks][REQ-HOOK-001]") {
     GIVEN("an empty registry") {
         HookRegistry reg;
 
@@ -424,7 +424,7 @@ SCENARIO("Deregister non-existent hook is idempotent", "[hooks]") {
     }
 }
 
-SCENARIO("Invalid hook point rejected", "[hooks]") {
+SCENARIO("Invalid hook point rejected", "[hooks][REQ-HOOK-001]") {
     GIVEN("a HookRegistry") {
         HookRegistry reg;
 
@@ -440,7 +440,7 @@ SCENARIO("Invalid hook point rejected", "[hooks]") {
 }
 
 SCENARIO("fire_info ignores return values and modified_json",
-         "[hooks]") {
+         "[hooks][REQ-HOOK-001]") {
     GIVEN("a hook that returns non-zero and sets modified_json") {
         HookRegistry reg;
 
@@ -468,7 +468,7 @@ SCENARIO("fire_info ignores return values and modified_json",
     }
 }
 
-SCENARIO("Concurrent registration and dispatch", "[hooks]") {
+SCENARIO("Concurrent registration and dispatch", "[hooks][REQ-HOOK-001]") {
     GIVEN("a HookRegistry") {
         HookRegistry reg;
         int count = 0;
@@ -499,7 +499,7 @@ SCENARIO("Concurrent registration and dispatch", "[hooks]") {
     }
 }
 
-SCENARIO("Empty registry fire_pre returns 0", "[hooks]") {
+SCENARIO("Empty registry fire_pre returns 0", "[hooks][REQ-HOOK-001]") {
     GIVEN("an empty HookRegistry") {
         HookRegistry reg;
 
@@ -516,7 +516,7 @@ SCENARIO("Empty registry fire_pre returns 0", "[hooks]") {
     }
 }
 
-SCENARIO("Hook count for all 22 hook points", "[hooks]") {
+SCENARIO("Hook count for all 22 hook points", "[hooks][REQ-HOOK-001]") {
     GIVEN("a HookRegistry with one hook per point") {
         HookRegistry reg;
 

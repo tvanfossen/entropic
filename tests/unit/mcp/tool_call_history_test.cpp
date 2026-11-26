@@ -56,7 +56,7 @@ TEST_CASE("test_record_fills_to_capacity", "[tool_call_history]") {
     REQUIRE(h.size() == 5);
 }
 
-TEST_CASE("test_record_overwrites_oldest", "[tool_call_history]") {
+TEST_CASE("test_record_overwrites_oldest", "[tool_call_history][REQ-MCP-020]") {
     ToolCallHistory h(3);
     for (size_t i = 0; i < 5; ++i) {
         h.record(make_record(i));
@@ -71,7 +71,7 @@ TEST_CASE("test_record_overwrites_oldest", "[tool_call_history]") {
     REQUIRE(entries[2].sequence == 4);
 }
 
-TEST_CASE("test_recent_newest_first", "[tool_call_history]") {
+TEST_CASE("test_recent_newest_first", "[tool_call_history][REQ-MCP-020]") {
     ToolCallHistory h(10);
     for (size_t i = 0; i < 5; ++i) {
         h.record(make_record(i));
@@ -92,7 +92,7 @@ TEST_CASE("test_recent_more_than_available", "[tool_call_history]") {
     REQUIRE(r.size() == 3);
 }
 
-TEST_CASE("test_all_oldest_first", "[tool_call_history]") {
+TEST_CASE("test_all_oldest_first", "[tool_call_history][REQ-MCP-020]") {
     ToolCallHistory h(10);
     for (size_t i = 0; i < 5; ++i) {
         h.record(make_record(i));
@@ -104,7 +104,7 @@ TEST_CASE("test_all_oldest_first", "[tool_call_history]") {
     }
 }
 
-TEST_CASE("test_to_json_valid", "[tool_call_history]") {
+TEST_CASE("test_to_json_valid", "[tool_call_history][REQ-MCP-020]") {
     ToolCallHistory h(10);
     for (size_t i = 0; i < 3; ++i) {
         h.record(make_record(i));
@@ -117,7 +117,7 @@ TEST_CASE("test_to_json_valid", "[tool_call_history]") {
     REQUIRE(arr[0].contains("tool_name"));
 }
 
-TEST_CASE("test_to_json_limit", "[tool_call_history]") {
+TEST_CASE("test_to_json_limit", "[tool_call_history][REQ-MCP-020]") {
     ToolCallHistory h(10);
     for (size_t i = 0; i < 8; ++i) {
         h.record(make_record(i));
@@ -127,13 +127,13 @@ TEST_CASE("test_to_json_limit", "[tool_call_history]") {
     REQUIRE(arr.size() == 3);
 }
 
-TEST_CASE("test_params_summary_keys_only", "[tool_call_history]") {
+TEST_CASE("test_params_summary_keys_only", "[tool_call_history][REQ-MCP-020]") {
     auto summary = summarize_params(
         R"({"path":"/src/main.cpp","content":"...10KB..."})");
     REQUIRE(summary == "content, path");
 }
 
-TEST_CASE("test_result_summary_truncated", "[tool_call_history]") {
+TEST_CASE("test_result_summary_truncated", "[tool_call_history][REQ-MCP-020]") {
     std::string long_text(300, 'x');
     auto truncated = truncate_result(long_text, 200);
     REQUIRE(truncated.size() == 203);  // 200 + "..."
@@ -145,7 +145,7 @@ TEST_CASE("test_result_summary_short_unchanged", "[tool_call_history]") {
     REQUIRE(result == "short");
 }
 
-TEST_CASE("test_sequence_monotonic", "[tool_call_history]") {
+TEST_CASE("test_sequence_monotonic", "[tool_call_history][REQ-MCP-020]") {
     ToolCallHistory h(5);
     for (size_t i = 10; i < 15; ++i) {
         h.record(make_record(i));
@@ -156,7 +156,7 @@ TEST_CASE("test_sequence_monotonic", "[tool_call_history]") {
     }
 }
 
-TEST_CASE("test_concurrent_write_read", "[tool_call_history]") {
+TEST_CASE("test_concurrent_write_read", "[tool_call_history][REQ-MCP-020]") {
     ToolCallHistory h(100);
     constexpr int per_thread = 50;
     constexpr int n_writers = 4;
@@ -188,7 +188,7 @@ TEST_CASE("test_concurrent_write_read", "[tool_call_history]") {
     REQUIRE(h.size() == 100);
 }
 
-TEST_CASE("test_wrap_around_correctness", "[tool_call_history]") {
+TEST_CASE("test_wrap_around_correctness", "[tool_call_history][REQ-MCP-020]") {
     ToolCallHistory h(3);
     // Fill: 0, 1, 2
     for (size_t i = 0; i < 3; ++i) {
@@ -214,7 +214,7 @@ TEST_CASE("test_wrap_around_correctness", "[tool_call_history]") {
 // ── v2.3.10: cover record_to_json error_detail branch ──
 
 TEST_CASE("to_json includes error_detail when set",
-          "[tool_call_history][v2.3.10][coverage]") {
+          "[tool_call_history][v2.3.10][coverage][REQ-MCP-020]") {
     ToolCallHistory h(5);
     ToolCallRecord rec{1, "tool.fail", "k", "error",
                        "partial result", 1.0,

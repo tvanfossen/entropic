@@ -28,7 +28,7 @@ namespace {
 std::string safe() { return mtp_unsupported_reason(0.0f, false, false); }
 }  // namespace
 
-TEST_CASE("gh#108 MTP envelope: the safe case yields no error", "[mtp][envelope]") {
+TEST_CASE("gh#108 MTP envelope: the safe case yields no error", "[mtp][envelope][REQ-INFER-015]") {
     REQUIRE(safe().empty());
 }
 
@@ -100,7 +100,7 @@ TEST_CASE("gh#108: streaming is not guarded (StreamThinkFilter handles live stri
 // ── gh#107 (v2.10.0): MTP head detection ────────────────────────────────────
 
 TEST_CASE("gh#107: looks_like_mtp_head detects small-layer GGUFs",
-          "[mtp][envelope][gh107][2.10.0]") {
+          "[mtp][envelope][gh107][2.10.0][REQ-INFER-015]") {
     // An MTP head GGUF (e.g. Gemma4 assistant head) has 1-2 transformer
     // layers. A classical draft model has at least 4. The predicate guards
     // try_speculative_route_streaming: routing a head GGUF to the classical

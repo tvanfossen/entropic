@@ -117,7 +117,7 @@ static GitServer make_git_server(const TempGitRepo& repo) {
 
 // ── Tests ───────────────────────────────────────────────
 
-TEST_CASE("Git status returns JSON result", "[git]") {
+TEST_CASE("Git status returns JSON result", "[git][REQ-MCP-023]") {
     TempGitRepo repo;
     auto server = make_git_server(repo);
 
@@ -149,7 +149,7 @@ TEST_CASE("Git log returns commit entries", "[git]") {
     REQUIRE(result.find("initial commit") != std::string::npos);
 }
 
-TEST_CASE("Git add stages files", "[git]") {
+TEST_CASE("Git add stages files", "[git][REQ-MCP-023]") {
     TempGitRepo repo;
     repo.create_file("test.txt", "staged content\n");
 
@@ -167,7 +167,7 @@ TEST_CASE("Git add stages files", "[git]") {
 // ── v2.3.10: coverage for commit / branch / checkout / reset ──
 
 TEST_CASE("Git commit creates a commit on staged content",
-          "[git][v2.3.10][coverage]") {
+          "[git][v2.3.10][coverage][REQ-MCP-023]") {
     TempGitRepo repo;
     repo.create_file("new.txt", "new content\n");
     repo.stage("new.txt");
@@ -200,7 +200,7 @@ TEST_CASE("Git commit with add_all=true stages and commits in one call",
 }
 
 TEST_CASE("Git branch lists branches and creates new ones",
-          "[git][v2.3.10][coverage]") {
+          "[git][v2.3.10][coverage][REQ-MCP-023]") {
     TempGitRepo repo;
     repo.create_file("seed.txt", "seed\n");
     repo.commit("seed.txt", "seed commit");
@@ -227,7 +227,7 @@ TEST_CASE("Git branch lists branches and creates new ones",
 }
 
 TEST_CASE("Git checkout switches branches",
-          "[git][v2.3.10][coverage]") {
+          "[git][v2.3.10][coverage][REQ-MCP-023]") {
     TempGitRepo repo;
     repo.create_file("a.txt", "a\n");
     repo.commit("a.txt", "first commit on main");
@@ -254,7 +254,7 @@ TEST_CASE("Git checkout switches branches",
 }
 
 TEST_CASE("Git reset rolls back a staged change",
-          "[git][v2.3.10][coverage]") {
+          "[git][v2.3.10][coverage][REQ-MCP-023]") {
     TempGitRepo repo;
     repo.create_file("reset.txt", "to reset\n");
     repo.stage("reset.txt");
@@ -282,7 +282,7 @@ TEST_CASE("Git reset rolls back a staged change",
 // ── gh#143: the reported reproduction ───────────────────
 
 TEST_CASE("gh#143: git.diff with no arguments does not throw",
-          "[git][gh143][regression][2.12.0]") {
+          "[git][gh143][regression][2.12.0][REQ-MCP-013]") {
     /**
      * @brief The exact call shape from the consumer's report.
      *

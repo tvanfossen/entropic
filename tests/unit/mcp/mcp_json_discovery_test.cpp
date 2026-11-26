@@ -30,7 +30,7 @@ static void write_mcp_json(const std::filesystem::path& path,
 }
 
 TEST_CASE("Discover stdio entry from .mcp.json",
-          "[mcp_json_discovery]") {
+          "[mcp_json_discovery][REQ-MCP-025]") {
     auto tmp = std::filesystem::temp_directory_path() /
                "entropic_test_discovery";
     std::filesystem::create_directories(tmp);
@@ -73,7 +73,7 @@ TEST_CASE("Discover SSE entry from .mcp.json",
 }
 
 TEST_CASE("Shadow warning skips existing server",
-          "[mcp_json_discovery]") {
+          "[mcp_json_discovery][REQ-MCP-025]") {
     auto tmp = std::filesystem::temp_directory_path() /
                "entropic_test_shadow";
     std::filesystem::create_directories(tmp);
@@ -92,7 +92,7 @@ TEST_CASE("Shadow warning skips existing server",
 }
 
 TEST_CASE("Missing command skips stdio entry",
-          "[mcp_json_discovery]") {
+          "[mcp_json_discovery][REQ-MCP-025]") {
     auto tmp = std::filesystem::temp_directory_path() /
                "entropic_test_no_cmd";
     std::filesystem::create_directories(tmp);
@@ -111,7 +111,7 @@ TEST_CASE("Missing command skips stdio entry",
 }
 
 TEST_CASE("Env blocklist filters dangerous variables",
-          "[mcp_json_discovery]") {
+          "[mcp_json_discovery][REQ-MCP-025]") {
     REQUIRE(is_blocked_env_var("LD_PRELOAD"));
     REQUIRE(is_blocked_env_var("LD_LIBRARY_PATH"));
     REQUIRE(is_blocked_env_var("PATH"));
@@ -125,7 +125,7 @@ TEST_CASE("Env blocklist filters dangerous variables",
 }
 
 TEST_CASE("compute_socket_path is deterministic",
-          "[mcp_json_discovery]") {
+          "[mcp_json_discovery][REQ-MCP-025]") {
     auto p1 = compute_socket_path("/home/user/project");
     auto p2 = compute_socket_path("/home/user/project");
     REQUIRE(p1 == p2);
@@ -163,7 +163,7 @@ TEST_CASE("Env blocklist applied to .mcp.json entries",
 }
 
 TEST_CASE("Malformed JSON skips gracefully",
-          "[mcp_json_discovery]") {
+          "[mcp_json_discovery][REQ-MCP-025]") {
     auto tmp = std::filesystem::temp_directory_path() /
                "entropic_test_malformed";
     std::filesystem::create_directories(tmp);

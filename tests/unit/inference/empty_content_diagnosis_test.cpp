@@ -33,7 +33,7 @@ using entropic::EmptyContentCause;
 using entropic::explain_empty_content;
 
 SCENARIO("gh#137 an empty turn is attributed to its real cause",
-         "[inference][gh137][diagnostics][cpu]")
+         "[inference][gh137][diagnostics][cpu][REQ-INFER-010]")
 {
     GIVEN("content survived the strip") {
         THEN("there is nothing to explain, whatever the finish reason") {
@@ -114,7 +114,7 @@ SCENARIO("gh#137 an empty turn is attributed to its real cause",
 // well-behaved sequential turn from a stalled one.
 
 SCENARIO("gh#159 a turn whose whole output was a tool call is not a fault",
-         "[inference][gh159][diagnostics][cpu]")
+         "[inference][gh159][diagnostics][cpu][REQ-INFER-010]")
 {
     GIVEN("the reported turn: content empty, raw non-empty, finish=stop, "
           "one parsed tool call") {

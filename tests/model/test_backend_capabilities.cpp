@@ -22,7 +22,7 @@ CATCH_REGISTER_LISTENER(ModelTestListener)
 // ── Backend capability test ────────────────────────────────
 
 SCENARIO("BackendInfo is correctly populated for the loaded model",
-         "[model][backend_capabilities]")
+         "[model][backend_capabilities][REQ-INFER-024]")
 {
     GIVEN("a model loaded via the orchestrator") {
         REQUIRE(g_ctx.initialized);

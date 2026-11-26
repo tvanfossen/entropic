@@ -58,7 +58,7 @@ entropic::ParsedConfig make_test_config() {
 
 // ── Handoff rules ──────────────────────────────────────────
 
-SCENARIO("Handoff rules", "[orchestrator][handoff]") {
+SCENARIO("Handoff rules", "[orchestrator][handoff][REQ-INFER-020]") {
     // Test handoff rule checking without model loading
     entropic::ModelOrchestrator orch;
     // Note: These tests only verify the query interface.
@@ -89,7 +89,7 @@ SCENARIO("Orchestrator query interface", "[orchestrator][query]") {
 // ── v2.3.10: extended coverage for orchestrator public API ──
 
 SCENARIO("Orchestrator has_vision_capable_tier reports false on empty",
-         "[orchestrator][v2.3.10][coverage]")
+         "[orchestrator][v2.3.10][coverage][REQ-INFER-025]")
 {
     entropic::ModelOrchestrator orch;
     REQUIRE_FALSE(orch.has_vision_capable_tier());
@@ -158,7 +158,7 @@ SCENARIO("Orchestrator initialize against missing tier paths fails cleanly",
 }
 
 SCENARIO("Orchestrator can_handoff with empty rules returns false for any pair",
-         "[orchestrator][v2.3.10][coverage]")
+         "[orchestrator][v2.3.10][coverage][REQ-INFER-020]")
 {
     entropic::ModelOrchestrator orch;
     REQUIRE_FALSE(orch.can_handoff("", ""));
@@ -167,7 +167,7 @@ SCENARIO("Orchestrator can_handoff with empty rules returns false for any pair",
 }
 
 SCENARIO("Orchestrator shutdown is safe on uninitialized state",
-         "[orchestrator][v2.3.10][coverage]")
+         "[orchestrator][v2.3.10][coverage][REQ-INFER-002]")
 {
     entropic::ModelOrchestrator orch;
     orch.shutdown();  // no-op when no tiers
@@ -422,7 +422,7 @@ SCENARIO("Orchestrator generate() returns typed error when tier missing",
 }
 
 SCENARIO("Orchestrator route() exercises both enabled and disabled paths",
-         "[v2.3.10][inference][orchestrator_unit]")
+         "[v2.3.10][inference][orchestrator_unit][REQ-INFER-020]")
 {
     auto fake = make_placeholder_gguf("route");
     entropic::ModelOrchestrator orch;
@@ -448,7 +448,7 @@ SCENARIO("Orchestrator route() exercises both enabled and disabled paths",
 }
 
 SCENARIO("Orchestrator residency observer set/clear + speculative setters",
-         "[v2.3.10][inference][orchestrator_unit]")
+         "[v2.3.10][inference][orchestrator_unit][REQ-INFER-019]")
 {
     entropic::ModelOrchestrator orch;
     int call_count = 0;
@@ -474,7 +474,7 @@ SCENARIO("Orchestrator residency observer set/clear + speculative setters",
 }
 
 SCENARIO("Orchestrator VRAM budget env override is read at initialize",
-         "[v2.3.10][inference][orchestrator_unit]")
+         "[v2.3.10][inference][orchestrator_unit][REQ-INFER-019]")
 {
     auto save = std::getenv("ENTROPIC_VRAM_BUDGET_BYTES");
     std::string saved = save ? save : "";
@@ -505,7 +505,7 @@ SCENARIO("Orchestrator VRAM budget env override is read at initialize",
 }
 
 SCENARIO("Orchestrator multi-instance side-by-side construction",
-         "[v2.3.10][inference][orchestrator_unit][multi-instance]")
+         "[v2.3.10][inference][orchestrator_unit][multi-instance][REQ-API-003][REQ-INFER-002]")
 {
     // gh#58 multi-instance pattern: two orchestrators in the same
     // process MUST coexist without sharing process-global state.
@@ -613,7 +613,7 @@ entropic::ParsedConfig make_config_with_router(
 }  // namespace
 
 TEST_CASE("Orchestrator route() with router configured but unloadable",
-          "[v2.3.10][inference][orchestrator_topup]")
+          "[v2.3.10][inference][orchestrator_topup][REQ-INFER-020]")
 {
     // routing.enabled + router CONFIGURED → bypass early-out, call
     // classify_task → router not loaded → returns ("","") → default tier.
@@ -645,7 +645,7 @@ TEST_CASE("Orchestrator route() with router configured but unloadable",
 }
 
 TEST_CASE("Orchestrator residency_snapshot_json reports configured budget",
-          "[v2.3.10][inference][orchestrator_topup]")
+          "[v2.3.10][inference][orchestrator_topup][REQ-INFER-019]")
 {
     auto save = std::getenv("ENTROPIC_VRAM_BUDGET_BYTES");
     std::string saved = save ? save : "";
@@ -667,7 +667,7 @@ TEST_CASE("Orchestrator residency_snapshot_json reports configured budget",
 }
 
 TEST_CASE("Orchestrator generate_streaming error + routing + fallback paths",
-          "[v2.3.10][inference][orchestrator_topup]")
+          "[v2.3.10][inference][orchestrator_topup][REQ-INFER-004]")
 {
     auto fake = make_placeholder_gguf("stream_topup");
     entropic::ModelOrchestrator orch;
@@ -768,7 +768,7 @@ SCENARIO("v2.14.8: a per-call value equal to the struct default beats the tier",
 
 
 SCENARIO("gh#82: apply_tier_sampler_overrides honors tier baseline + per-call override",
-         "[v2.4.4][inference][gh82]") {
+         "[v2.4.4][inference][gh82][REQ-INFER-021]") {
     using entropic::apply_tier_sampler_overrides;
     using entropic::GenerationParams;
     using entropic::TierSamplerOverrides;
@@ -826,7 +826,7 @@ SCENARIO("gh#82: apply_tier_sampler_overrides honors tier baseline + per-call ov
 }
 
 SCENARIO("gh#85: the remaining sampler knobs apply with the same precedence",
-         "[v2.5.3][inference][gh85]") {
+         "[v2.5.3][inference][gh85][REQ-INFER-021]") {
     using entropic::apply_tier_sampler_overrides;
     using entropic::GenerationParams;
     using entropic::TierSamplerOverrides;
@@ -883,7 +883,7 @@ SCENARIO("gh#85: the remaining sampler knobs apply with the same precedence",
 }
 
 SCENARIO("gh#86: enable_thinking + repeat_penalty thread through to params",
-         "[v2.5.4][inference][gh86]") {
+         "[v2.5.4][inference][gh86][REQ-INFER-021]") {
     using entropic::apply_tier_sampler_overrides;
     using entropic::GenerationParams;
     using entropic::TierSamplerOverrides;
@@ -967,7 +967,7 @@ entropic::ParsedConfig make_sampler_tier_config(
 
 SCENARIO("Orchestrator member apply_tier_sampler_defaults maps all 8 "
          "tier knobs to effective params",
-         "[orchestrator][gh94][v2.8.0][sampler]")
+         "[orchestrator][gh94][v2.8.0][sampler][REQ-INFER-021]")
 {
     auto fake = make_placeholder_gguf("gh94_sampler");
     auto cleanup = [&]() {

@@ -55,7 +55,7 @@ struct ConfiguredHandle {
 
 // ── Phase 0: Lifecycle ──────────────────────────────────────
 
-SCENARIO("Create and destroy lifecycle", "[api][facade][lifecycle]") {
+SCENARIO("Create and destroy lifecycle", "[api][facade][lifecycle][REQ-API-002]") {
     GIVEN("no handle exists") {
         WHEN("entropic_create is called") {
             entropic_handle_t h = nullptr;
@@ -70,7 +70,7 @@ SCENARIO("Create and destroy lifecycle", "[api][facade][lifecycle]") {
     }
 }
 
-SCENARIO("Double destroy is safe", "[api][facade][lifecycle]") {
+SCENARIO("Double destroy is safe", "[api][facade][lifecycle][REQ-API-002]") {
     GIVEN("a created handle") {
         entropic_handle_t h = nullptr;
         entropic_create(&h);
@@ -91,7 +91,7 @@ SCENARIO("Double destroy is safe", "[api][facade][lifecycle]") {
 
 // ── Phase 1: Configuration ──────────────────────────────────
 
-SCENARIO("Configure from JSON string", "[api][facade][config]") {
+SCENARIO("Configure from JSON string", "[api][facade][config][REQ-API-004]") {
     GIVEN("a created handle") {
         ConfiguredHandle h;
 
@@ -103,7 +103,7 @@ SCENARIO("Configure from JSON string", "[api][facade][config]") {
     }
 }
 
-SCENARIO("Configure with null JSON returns error", "[api][facade][config]") {
+SCENARIO("Configure with null JSON returns error", "[api][facade][config][REQ-API-004]") {
     GIVEN("a created handle") {
         entropic_handle_t h = nullptr;
         entropic_create(&h);
@@ -121,7 +121,7 @@ SCENARIO("Configure with null JSON returns error", "[api][facade][config]") {
 
 // ── Phase 2: Grammar round-trip ─────────────────────────────
 
-SCENARIO("Grammar register and get round-trip", "[api][facade][grammar]") {
+SCENARIO("Grammar register and get round-trip", "[api][facade][grammar][REQ-API-008]") {
     ConfiguredHandle h;
     REQUIRE(h.configured());
 
@@ -265,7 +265,7 @@ SCENARIO("MCP key grant and check round-trip", "[api][facade][mcp_auth]") {
     }
 }
 
-SCENARIO("MCP key serialize/deserialize round-trip", "[api][facade][mcp_auth]") {
+SCENARIO("MCP key serialize/deserialize round-trip", "[api][facade][mcp_auth][REQ-API-008]") {
     ConfiguredHandle h;
     REQUIRE(h.configured());
 
@@ -328,7 +328,7 @@ SCENARIO("Dynamic identity create and destroy", "[api][facade][identity]") {
 // gh#255 (v2.14.8): populate_tier_info dropped the identity's `phases:`,
 // so phase_change had nothing to apply.
 SCENARIO("v2.14.8: a bundled identity's phases reach the engine",
-         "[api][facade][identity][phases][2.14.8][REQ-IDEN-004]") {
+         "[api][facade][identity][phases][2.14.8][REQ-IDEN-004][REQ-MCP-028]") {
     // configure checks only that the model file exists; nothing loads it.
     auto gguf = std::filesystem::temp_directory_path() / "entropic_v2148_qa.gguf";
     { std::ofstream touch(gguf); }
@@ -489,7 +489,7 @@ SCENARIO("v2.14.7: dynamic identity fields it cannot honour are refused by "
     }
 }
 
-SCENARIO("List identities returns JSON array", "[api][facade][identity]") {
+SCENARIO("List identities returns JSON array", "[api][facade][identity][REQ-API-008]") {
     ConfiguredHandle h;
     REQUIRE(h.configured());
 
@@ -693,7 +693,7 @@ SCENARIO("entropic_run_messages on null handle returns INVALID_HANDLE",
 }
 
 SCENARIO("entropic_run_messages with null args returns INVALID_ARGUMENT",
-         "[api][facade][run_messages][v2.1.8]") {
+         "[api][facade][run_messages][v2.1.8][REQ-API-009]") {
     ConfiguredHandle h;
     REQUIRE(h.configured());
 
@@ -715,7 +715,7 @@ SCENARIO("entropic_run_messages with null args returns INVALID_ARGUMENT",
 }
 
 SCENARIO("entropic_run_messages with malformed JSON returns GENERATE_FAILED",
-         "[api][facade][run_messages][v2.1.8]") {
+         "[api][facade][run_messages][v2.1.8][REQ-ABI-002][REQ-API-009]") {
     ConfiguredHandle h;
     REQUIRE(h.configured());
 
@@ -731,7 +731,7 @@ SCENARIO("entropic_run_messages with malformed JSON returns GENERATE_FAILED",
 }
 
 SCENARIO("entropic_run_messages: image without vision tier → NO_VISION_TIER",
-         "[api][facade][run_messages][v2.1.8]") {
+         "[api][facade][run_messages][v2.1.8][REQ-API-009]") {
     ConfiguredHandle h;
     REQUIRE(h.configured());
 
@@ -757,7 +757,7 @@ SCENARIO("entropic_run_messages: image without vision tier → NO_VISION_TIER",
 }
 
 SCENARIO("entropic_run_messages_streaming validates args",
-         "[api][facade][run_messages][v2.1.8]") {
+         "[api][facade][run_messages][v2.1.8][REQ-API-009]") {
     GIVEN("a null handle") {
         WHEN("streaming variant is called") {
             auto rc = entropic_run_messages_streaming(
@@ -955,7 +955,7 @@ SCENARIO("entropic_storage_close on NULL handle returns INVALID_HANDLE",
 }
 
 SCENARIO("entropic_storage_close before any open is a safe no-op",
-         "[api][facade][storage][v2.3.8]") {
+         "[api][facade][storage][v2.3.8][REQ-API-005]") {
     ConfiguredHandle h;
     REQUIRE(h.configured());
     GIVEN("a configured handle that has never had storage opened") {

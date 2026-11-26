@@ -69,7 +69,7 @@ entropic::ParsedConfig parse(const std::string& body, const std::string& tag) {
 
 }  // namespace
 
-SCENARIO("gh#141 app_context carries inline content", "[config][gh141][cpu]") {
+SCENARIO("gh#141 app_context carries inline content", "[config][gh141][cpu][REQ-TYPE-005]") {
     GIVEN("an app_context object with a content block") {
         auto config = parse(
             "app_context:\n"
@@ -131,7 +131,7 @@ SCENARIO("gh#141 app_context carries inline content", "[config][gh141][cpu]") {
 }
 
 SCENARIO("gh#141 every existing app_context spelling keeps its meaning",
-         "[config][gh141][cpu]") {
+         "[config][gh141][cpu][REQ-TYPE-005]") {
     GIVEN("a bare string") {
         auto config = parse("app_context: /tmp/some-context.md\n", "path");
 

@@ -49,7 +49,7 @@ std::string filler(const std::string& tag) {
 }  // namespace
 
 SCENARIO("gh#96: agent-loop prefill must not grow with history (warm-keep)",
-         "[model][gh96]")
+         "[model][gh96][REQ-INFER-017]")
 {
     GIVEN("a cache-enabled backend driven with a growing conversation") {
         const char* home = std::getenv("HOME");

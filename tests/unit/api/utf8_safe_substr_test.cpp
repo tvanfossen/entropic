@@ -29,7 +29,7 @@
 using entropic::facade::utf8_safe_substr;
 
 TEST_CASE("utf8_safe_substr returns input when shorter than cap",
-          "[utf8][facade]") {
+          "[utf8][facade][REQ-SAFE-001]") {
     REQUIRE(utf8_safe_substr("hello", 200) == "hello");
     REQUIRE(utf8_safe_substr("", 200) == "");
     REQUIRE(utf8_safe_substr(std::string(200, 'a'), 200) ==
@@ -45,7 +45,7 @@ TEST_CASE("utf8_safe_substr cuts cleanly on ASCII boundary",
 }
 
 TEST_CASE("utf8_safe_substr never slices a multi-byte codepoint",
-          "[utf8][facade][gh56]") {
+          "[utf8][facade][gh56][REQ-SAFE-001]") {
     // 199 ASCII 'a' bytes, then 5 copies of U+00E9 (LATIN SMALL LETTER E
     // WITH ACUTE — 2 bytes each: 0xC3 0xA9). The 200-byte cap lands on the
     // continuation byte 0xA9 of the first 'é'. Naive substr would emit that
@@ -82,7 +82,7 @@ TEST_CASE("utf8_safe_substr keeps a fully-contained codepoint",
 }
 
 TEST_CASE("utf8_safe_substr handles 3-byte and 4-byte UTF-8 sequences",
-          "[utf8][facade]") {
+          "[utf8][facade][REQ-SAFE-001]") {
     // U+FFFD REPLACEMENT CHARACTER — 3 bytes: 0xEF 0xBF 0xBD.
     // gh#56 repro pattern: docs.db built from non-UTF-8 source files
     // contains U+FFFD runs.

@@ -108,7 +108,7 @@ TEST_CASE("gh#106 MTP routes through orchestrator->generate()",
 }
 
 TEST_CASE("gh#108 MTP loud error propagates through orchestrator (no fallback)",
-          "[model][gh108][mtp][route]") {
+          "[model][gh108][mtp][route][REQ-INFER-015]") {
     ModelTestContext ctx;
     auto tier_name = configure_mtp_route(ctx);
     // Oversized draft window — a config-driven trigger independent of tier
@@ -182,7 +182,7 @@ TEST_CASE("gh#108 MTP engages with tools staged through orchestrator (agent loop
 }
 
 TEST_CASE("gh#108 per-tier speculative_mtp=false overrides the global flag",
-          "[model][gh108][mtp][route][tier-override]") {
+          "[model][gh108][mtp][route][tier-override][REQ-INFER-015]") {
     // v2.9.4: a tier can opt OUT of MTP even when speculative.{enabled,mtp}
     // are globally true — e.g. an identity/model combo that always wants
     // plain decode. Confirms resolve_mtp_effective's per-tier precedence

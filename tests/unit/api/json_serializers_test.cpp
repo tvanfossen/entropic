@@ -65,7 +65,7 @@ SCENARIO("serialize_messages handles an empty message list",
 }
 
 SCENARIO("serialize_messages emits role + content for a single message",
-         "[json_serializers][facade]") {
+         "[json_serializers][facade][REQ-SAFE-001]") {
     GIVEN("a vector with one assistant message") {
         std::vector<Message> messages{make_msg("assistant", "Hello world")};
         WHEN("serialize_messages is called") {
@@ -83,7 +83,7 @@ SCENARIO("serialize_messages emits role + content for a single message",
 }
 
 SCENARIO("serialize_messages preserves order across multiple messages",
-         "[json_serializers][facade]") {
+         "[json_serializers][facade][REQ-SAFE-001]") {
     GIVEN("user → assistant → tool with valid UTF-8 content") {
         std::vector<Message> messages{
             make_msg("user", "Hi"),
@@ -352,7 +352,7 @@ static Message rich_message() {
 }
 
 SCENARIO("gh#165: get -> set -> get is byte-identical, metadata included",
-         "[json_serializers][facade][gh165][2.13.0]") {
+         "[json_serializers][facade][gh165][2.13.0][REQ-LOOP-010]") {
     GIVEN("a conversation carrying metadata and content_parts") {
         // gh#144 gave consumers entropic_session_context_get but no write
         // counterpart, so a session could not survive a restart. The write
@@ -400,7 +400,7 @@ SCENARIO("gh#165: get -> set -> get is byte-identical, metadata included",
 }
 
 SCENARIO("gh#165: the addition is additive — plain messages are unchanged",
-         "[json_serializers][facade][gh165][2.13.0]") {
+         "[json_serializers][facade][gh165][2.13.0][REQ-LOOP-010]") {
     GIVEN("a message with no metadata and no content parts") {
         std::vector<Message> plain{make_msg("user", "Hi")};
 

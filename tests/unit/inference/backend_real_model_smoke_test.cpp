@@ -71,7 +71,7 @@ bool small_model_path(std::filesystem::path& out) {
 // ── Single-shot lifecycle: load → activate → many ops → unload ────
 
 TEST_CASE("LlamaCppBackend lifecycle on a small real model (one load)",
-          "[v2.3.10][inference][real_model_smoke]") {
+          "[v2.3.10][inference][real_model_smoke][REQ-INFER-001]") {
     std::filesystem::path path;
     if (!small_model_path(path)) {
         WARN("small model missing — skipping real-model smoke");

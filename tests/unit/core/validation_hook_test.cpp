@@ -118,7 +118,7 @@ HookInterface make_hook_interface(HookRegistry& reg) {
 // ── Tests ────────────────────────────────────────────────
 
 SCENARIO("Hook registered at correct priority",
-         "[validation][hooks]") {
+         "[validation][hooks][REQ-HOOK-002]") {
     GIVEN("a ConstitutionalValidator with priority 100") {
         HookRegistry reg;
         HookMockInference mock;
@@ -144,7 +144,7 @@ SCENARIO("Hook registered at correct priority",
     }
 }
 
-SCENARIO("Detach removes hook", "[validation][hooks]") {
+SCENARIO("Detach removes hook", "[validation][hooks][REQ-HOOK-002]") {
     GIVEN("a registered validation hook") {
         HookRegistry reg;
         HookMockInference mock;
@@ -198,7 +198,7 @@ SCENARIO("Hook passes through when compliant",
 }
 
 SCENARIO("Hook transforms content when violations found",
-         "[validation][hooks]") {
+         "[validation][hooks][REQ-HOOK-002]") {
     GIVEN("a hook with non-compliant then compliant critiques") {
         HookRegistry reg;
         HookMockInference mock;
@@ -239,7 +239,7 @@ SCENARIO("Hook transforms content when violations found",
 }
 
 SCENARIO("Identity opt-out skips validation in hook",
-         "[validation][hooks]") {
+         "[validation][hooks][REQ-VALID-001]") {
     GIVEN("validation false for identity eng") {
         HookRegistry reg;
         HookMockInference mock;
@@ -337,7 +337,7 @@ SCENARIO("Critique failure in hook returns original",
 }
 
 SCENARIO("Attach with null hook interface returns error",
-         "[validation][hooks]") {
+         "[validation][hooks][REQ-HOOK-002]") {
     GIVEN("a validator") {
         HookMockInference mock;
         auto iface = make_hook_iface(mock);

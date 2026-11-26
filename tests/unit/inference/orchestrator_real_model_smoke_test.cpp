@@ -43,7 +43,7 @@ std::filesystem::path small_model() {
 }  // namespace
 
 TEST_CASE("ModelOrchestrator real-model generate (one load, CPU)",
-          "[orchestrator][realmodel][gh87][topup]") {
+          "[orchestrator][realmodel][gh87][topup][REQ-INFER-008]") {
     auto path = small_model();
     if (path.empty() || !std::filesystem::exists(path)) {
         SUCCEED("Qwen3.5-0.8B-Q8_0.gguf absent — skipping real-model "

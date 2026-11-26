@@ -159,7 +159,7 @@ TEST_CASE("create minimal dynamic identity", "[identity_manager]") {
     REQUIRE(id->system_prompt == "Test prompt for npc_guard");
 }
 
-TEST_CASE("create duplicate rejected", "[identity_manager]") {
+TEST_CASE("create duplicate rejected", "[identity_manager][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     MCPAuthorizationManager auth_mgr;
     IdentityManagerConfig mgr_cfg;
@@ -170,7 +170,7 @@ TEST_CASE("create duplicate rejected", "[identity_manager]") {
             == ENTROPIC_ERROR_ALREADY_EXISTS);
 }
 
-TEST_CASE("create exceeds max rejected", "[identity_manager]") {
+TEST_CASE("create exceeds max rejected", "[identity_manager][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     MCPAuthorizationManager auth_mgr;
     IdentityManagerConfig mgr_cfg;
@@ -183,7 +183,7 @@ TEST_CASE("create exceeds max rejected", "[identity_manager]") {
             == ENTROPIC_ERROR_LIMIT_REACHED);
 }
 
-TEST_CASE("create registers MCP keys", "[identity_manager]") {
+TEST_CASE("create registers MCP keys", "[identity_manager][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     MCPAuthorizationManager auth_mgr;
     IdentityManagerConfig mgr_cfg;
@@ -203,7 +203,7 @@ TEST_CASE("create registers MCP keys", "[identity_manager]") {
 }
 
 TEST_CASE("create with allow_dynamic=false rejected",
-          "[identity_manager]") {
+          "[identity_manager][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     MCPAuthorizationManager auth_mgr;
     IdentityManagerConfig mgr_cfg;
@@ -234,7 +234,7 @@ TEST_CASE("update dynamic succeeds", "[identity_manager]") {
     REQUIRE(id->temperature == 0.5f);
 }
 
-TEST_CASE("update static rejected", "[identity_manager]") {
+TEST_CASE("update static rejected", "[identity_manager][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     MCPAuthorizationManager auth_mgr;
     IdentityManagerConfig mgr_cfg;
@@ -255,7 +255,7 @@ TEST_CASE("update nonexistent rejected", "[identity_manager]") {
             == ENTROPIC_ERROR_IDENTITY_NOT_FOUND);
 }
 
-TEST_CASE("update refreshes MCP keys", "[identity_manager]") {
+TEST_CASE("update refreshes MCP keys", "[identity_manager][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     MCPAuthorizationManager auth_mgr;
     IdentityManagerConfig mgr_cfg;
@@ -289,7 +289,7 @@ TEST_CASE("destroy dynamic succeeds", "[identity_manager]") {
     REQUIRE(mgr->count() == 0);
 }
 
-TEST_CASE("destroy static rejected", "[identity_manager]") {
+TEST_CASE("destroy static rejected", "[identity_manager][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     MCPAuthorizationManager auth_mgr;
     IdentityManagerConfig mgr_cfg;
@@ -309,7 +309,7 @@ TEST_CASE("destroy nonexistent rejected", "[identity_manager]") {
             == ENTROPIC_ERROR_IDENTITY_NOT_FOUND);
 }
 
-TEST_CASE("destroy in-use rejected", "[identity_manager]") {
+TEST_CASE("destroy in-use rejected", "[identity_manager][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     MCPAuthorizationManager auth_mgr;
     IdentityManagerConfig mgr_cfg;
@@ -326,7 +326,7 @@ TEST_CASE("destroy in-use rejected", "[identity_manager]") {
     REQUIRE(mgr->has("npc_guard"));
 }
 
-TEST_CASE("destroy unregisters MCP keys", "[identity_manager]") {
+TEST_CASE("destroy unregisters MCP keys", "[identity_manager][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     MCPAuthorizationManager auth_mgr;
     IdentityManagerConfig mgr_cfg;
@@ -475,7 +475,7 @@ TEST_CASE("router dirty on update", "[identity_manager]") {
 // ── P1-7: cache invalidator callback (2.0.6-rc16) ─────────
 
 TEST_CASE("cache invalidator fires on create/update/destroy",
-          "[identity_manager][P1-7][2.0.6-rc16]") {
+          "[identity_manager][P1-7][2.0.6-rc16][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     MCPAuthorizationManager auth_mgr;
     IdentityManagerConfig mgr_cfg;

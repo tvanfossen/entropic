@@ -50,7 +50,7 @@ TEST_CASE("Single iteration completes", "[engine]") {
 }
 
 TEST_CASE("State transitions IDLE->PLANNING->EXECUTING->COMPLETE",
-          "[engine]") {
+          "[engine][REQ-LOOP-001]") {
     MockInference mock;
     auto iface = make_mock_interface(mock);
     LoopConfig lc;
@@ -141,7 +141,7 @@ SCENARIO("v2.14.7: a run saves its transcript to its root conversation",
     CHECK(saved.json.find("The span is 412 m.") != std::string::npos);
 }
 
-TEST_CASE("Max iterations stops loop", "[engine]") {
+TEST_CASE("Max iterations stops loop", "[engine][REQ-LOOP-002]") {
     MockInference mock;
     mock.is_complete = false; // Never complete
     auto iface = make_mock_interface(mock);
@@ -154,7 +154,7 @@ TEST_CASE("Max iterations stops loop", "[engine]") {
     REQUIRE(mock.generate_call_count <= 3);
 }
 
-TEST_CASE("Interrupt stops loop", "[engine]") {
+TEST_CASE("Interrupt stops loop", "[engine][REQ-LOOP-006]") {
     MockInference mock;
     mock.is_complete = false;
     auto iface = make_mock_interface(mock);
@@ -274,7 +274,7 @@ TEST_CASE("Streaming interrupt propagates to backend cancel chain "
     REQUIRE(state.chars_seen <= 3);
 }
 
-TEST_CASE("Finish reason length continues loop", "[engine]") {
+TEST_CASE("Finish reason length continues loop", "[engine][REQ-LOOP-006]") {
     MockInference mock;
     mock.is_complete = false;
     auto iface = make_mock_interface(mock);
@@ -288,7 +288,7 @@ TEST_CASE("Finish reason length continues loop", "[engine]") {
     REQUIRE(mock.generate_call_count == 5);
 }
 
-TEST_CASE("Context anchors persist across runs", "[engine]") {
+TEST_CASE("Context anchors persist across runs", "[engine][REQ-COMPACT-002]") {
     MockInference mock;
     auto iface = make_mock_interface(mock);
     LoopConfig lc;
@@ -362,7 +362,7 @@ TEST_CASE("Batch generation works", "[engine]") {
 // ── v2.0.11: relay_single_delegate ──────────────────────
 
 SCENARIO("relay_single_delegate registers tier",
-         "[engine][v2.0.11]")
+         "[engine][v2.0.11][REQ-DELEG-003]")
 {
     GIVEN("an engine with relay_single_delegate set for lead") {
         MockInference mock;
@@ -387,7 +387,7 @@ SCENARIO("relay_single_delegate registers tier",
 // ── P1-4: interrupt dedup (2.0.6-rc16) ───────────────────
 
 SCENARIO("interrupt() is idempotent wrt state",
-         "[engine][P1-4][2.0.6-rc16]")
+         "[engine][P1-4][2.0.6-rc16][REQ-LOOP-006]")
 {
     GIVEN("a fresh engine") {
         MockInference mock;
@@ -413,7 +413,7 @@ SCENARIO("interrupt() is idempotent wrt state",
 // ── P1-6: zero-tool-call + explicit_completion failure ───
 
 SCENARIO("tier_requires_explicit_completion honours tier resolver",
-         "[engine][P1-6][2.0.6-rc16]")
+         "[engine][P1-6][2.0.6-rc16][REQ-IDEN-001]")
 {
     GIVEN("an engine with a tier resolver reporting explicit=true") {
         MockInference mock;
@@ -862,7 +862,7 @@ SCENARIO("v2.14.6: after a prose answer is nudged, the forced retry may only "
 // ── P1-6 regression: zero-tool-call loop bounded (2.0.6-rc16.2) ─
 
 SCENARIO("zero-tool-call with explicit_completion halts within retry cap",
-         "[engine][P1-6][regression][2.0.6-rc16.2]")
+         "[engine][P1-6][regression][2.0.6-rc16.2][REQ-LOOP-004]")
 {
     GIVEN("lead tier requires explicit_completion, model emits no tool call") {
         MockInference mock;
@@ -901,7 +901,7 @@ SCENARIO("zero-tool-call with explicit_completion halts within retry cap",
 }
 
 SCENARIO("a context-overflow refusal fails the turn instead of retrying it",
-         "[engine][v2.13.0][context_fit]")
+         "[engine][v2.13.0][context_fit][REQ-INFER-026]")
 {
     // The v2.13.0 release gate's second failure: the backend could not fit
     // the prompt, so every turn came back empty, and the engine read those
@@ -961,7 +961,7 @@ SCENARIO("a context-overflow refusal fails the turn instead of retrying it",
 // ── P1-9: circular delegation detection ──────────────────
 
 SCENARIO("is_delegation_cycle flags ancestor reuse",
-         "[engine][P1-9][2.0.6-rc16]")
+         "[engine][P1-9][2.0.6-rc16][REQ-DELEG-001]")
 {
     GIVEN("an engine and a loop context with ancestors [lead, eng]") {
         MockInference mock;
@@ -1050,7 +1050,7 @@ SCENARIO("v2.14.7: a delegation that keeps failing is refused with its "
 // ── gh#64: max_consecutive_failed_delegations guard ──────
 
 SCENARIO("is_delegation_repeat_blocked enforces consecutive cap",
-         "[engine][gh64][delegation]") {
+         "[engine][gh64][delegation][REQ-DELEG-001]") {
     GIVEN("an engine with default max_consecutive_failed_delegations=2") {
         MockInference mock;
         auto iface = make_mock_interface(mock);
@@ -1101,7 +1101,7 @@ SCENARIO("is_delegation_repeat_blocked enforces consecutive cap",
 }
 
 SCENARIO("max_consecutive_failed_delegations is configurable",
-         "[engine][gh64][delegation]") {
+         "[engine][gh64][delegation][REQ-DELEG-001]") {
     GIVEN("an engine configured with cap=4") {
         MockInference mock;
         auto iface = make_mock_interface(mock);
@@ -1133,7 +1133,7 @@ SCENARIO("max_consecutive_failed_delegations is configurable",
 // ── P1-10: external interrupt callback is invoked ────────
 
 SCENARIO("interrupt() fires external interrupt callback once",
-         "[engine][P1-10][2.0.6-rc16]")
+         "[engine][P1-10][2.0.6-rc16][REQ-LOOP-006]")
 {
     GIVEN("an engine with an external interrupt callback") {
         MockInference mock;
@@ -1168,7 +1168,7 @@ SCENARIO("interrupt() fires external interrupt callback once",
 // ── P3-18: per-identity overrides (2.0.6-rc16) ───────────────────
 
 SCENARIO("max_iterations override caps loop before global limit",
-         "[engine][P3-18][2.0.6-rc16]")
+         "[engine][P3-18][2.0.6-rc16][REQ-IDEN-001][REQ-LOOP-002]")
 {
     GIVEN("an engine with global max_iterations=50 and a resolver returning 2") {
         MockInference mock;
@@ -1226,7 +1226,7 @@ SCENARIO("max_iterations override caps loop before global limit",
 // ── E7 regression: forced synthetic complete marks terminal_reason ─
 
 SCENARIO("Budget-exhausted forced complete sets terminal_reason metadata",
-         "[engine][E7][2.0.6-rc18]")
+         "[engine][E7][2.0.6-rc18][REQ-LOOP-002]")
 {
     GIVEN("an engine that will hit max_iterations with no real complete") {
         MockInference mock;
@@ -1293,7 +1293,7 @@ static std::vector<Message> inject_delegation_once(
 }
 
 SCENARIO("budget_exhausted child is relayed partial to lead (E2)",
-         "[engine][E2][2.1.0]")
+         "[engine][E2][2.1.0][REQ-DELEG-003]")
 {
     GIVEN("an engine with relay_single_delegate for lead") {
         MockInference mock;
@@ -1828,7 +1828,7 @@ inline char* malloc_str(const char* s) {
 }  // namespace v2310
 
 SCENARIO("hook dispatch: info / PRE_GENERATE cancel / POST_GENERATE rewrite / ON_ERROR",
-         "[v2.3.10][core][engine_coverage][hooks]") {
+         "[v2.3.10][core][engine_coverage][hooks][REQ-HOOK-002][REQ-LOOP-001][REQ-LOOP-003]") {
     SECTION("info hooks fire across loop boundaries") {
         MockInference mock; auto iface = make_mock_interface(mock);
         LoopConfig lc; CompactionConfig cc; AgentEngine engine(iface, lc, cc);
@@ -1912,7 +1912,7 @@ SCENARIO("hook dispatch: info / PRE_GENERATE cancel / POST_GENERATE rewrite / ON
 }
 
 SCENARIO("dir_complete: hook rejection + coverage_gap metadata",
-         "[v2.3.10][core][engine_coverage][directives]") {
+         "[v2.3.10][core][engine_coverage][directives][REQ-DELEG-003][REQ-HOOK-002]") {
     SECTION("ON_COMPLETE rejection reverts to prior state with feedback") {
         MockInference mock; auto iface = make_mock_interface(mock);
         LoopConfig lc; CompactionConfig cc; AgentEngine engine(iface, lc, cc);
@@ -1983,7 +1983,7 @@ SCENARIO("dir_complete: hook rejection + coverage_gap metadata",
 }
 
 SCENARIO("directive handlers cover the remaining types",
-         "[v2.3.10][core][engine_coverage][directives]") {
+         "[v2.3.10][core][engine_coverage][directives][REQ-COMPACT-002]") {
     MockInference mock; auto iface = make_mock_interface(mock);
     LoopConfig lc; CompactionConfig cc; AgentEngine engine(iface, lc, cc);
     auto proc = [&](LoopContext& c, const Directive& d) {
@@ -2084,7 +2084,7 @@ inline bool msg_contains(const LoopContext& ctx, const std::string& s) {
 }  // namespace v2310
 
 SCENARIO("delegation guards reject depth/cycle/repeat/pipeline-depth",
-         "[v2.3.10][core][engine_coverage][delegation]") {
+         "[v2.3.10][core][engine_coverage][delegation][REQ-DELEG-001]") {
     using DI = v2310::DelegInjector;
     auto run_guard = [](DI& st, LoopContext& ctx) {
         MockInference mock;
@@ -2162,7 +2162,7 @@ inline ToolExecutionInterface terminal_plus_pipeline_executor(bool* fired_flag) 
 }  // namespace gh77
 
 SCENARIO("gh#77: entropic.complete is terminal when emitted with sibling pipeline",
-         "[v2.3.28][core][engine][gh77][terminal]") {
+         "[v2.3.28][core][engine][gh77][terminal][REQ-LOOP-003]") {
     MockInference mock;
     mock.tool_calls_queue.push_back(
         R"([{"name":"entropic.complete","arguments":{"summary":"done"}},
@@ -2229,7 +2229,7 @@ inline ToolExecutionInterface interrupt_during_tools_executor(
 }  // namespace gh81
 
 SCENARIO("gh#81: interrupt during tool processing halts before pending dispatch",
-         "[v2.4.3][core][engine][gh81][interrupt]") {
+         "[v2.4.3][core][engine][gh81][interrupt][REQ-LOOP-003]") {
     MockInference mock;
     mock.tool_calls_queue.push_back(
         R"([{"name":"entropic.pipeline","arguments":{"stages":["reader"]}}])");
@@ -2253,7 +2253,7 @@ SCENARIO("gh#81: interrupt during tool processing halts before pending dispatch"
 }
 
 SCENARIO("gh#81: run_loop(inherit_interrupt=true) preserves a pre-set interrupt",
-         "[v2.4.3][core][engine][gh81][interrupt]") {
+         "[v2.4.3][core][engine][gh81][interrupt][REQ-LOOP-006]") {
     MockInference mock;
     mock.is_complete = false;
     auto iface = make_mock_interface(mock);
@@ -2274,7 +2274,7 @@ SCENARIO("gh#81: run_loop(inherit_interrupt=true) preserves a pre-set interrupt"
 }
 
 SCENARIO("gh#81: run_loop(inherit_interrupt=false) clears a stale interrupt",
-         "[v2.4.3][core][engine][gh81][interrupt]") {
+         "[v2.4.3][core][engine][gh81][interrupt][REQ-LOOP-006]") {
     MockInference mock;
     auto iface = make_mock_interface(mock);
     LoopConfig lc; lc.max_iterations = 4; CompactionConfig cc;
@@ -2294,7 +2294,7 @@ SCENARIO("gh#81: run_loop(inherit_interrupt=false) clears a stale interrupt",
 }
 
 SCENARIO("resume_delegation failure paths surface typed errors",
-         "[v2.3.10][core][engine_coverage][delegation][resume]") {
+         "[v2.3.10][core][engine_coverage][delegation][resume][REQ-DELEG-002]") {
     auto run_resume = [](StorageInterface* si, const std::string& expect) {
         MockInference mock;
         mock.tool_calls_queue.push_back(R"([{"name":"x","arguments":{}}])");
@@ -2337,7 +2337,7 @@ SCENARIO("resume_delegation failure paths surface typed errors",
 }
 
 SCENARIO("validation_provider variants are all non-fatal",
-         "[v2.3.10][core][engine_coverage][validation]") {
+         "[v2.3.10][core][engine_coverage][validation][REQ-DELEG-003]") {
     auto run = [](char* (*fn)(void*)) {
         MockInference mock; auto iface = make_mock_interface(mock);
         LoopConfig lc; CompactionConfig cc; AgentEngine engine(iface, lc, cc);
@@ -2508,7 +2508,7 @@ SCENARIO("misc accessors: pause / context_usage / idle / project_dir",
 }
 
 SCENARIO("set_handoff_rules wires internal tier resolver trampolines",
-         "[v2.3.10][core][engine_coverage][tier_resolution]") {
+         "[v2.3.10][core][engine_coverage][tier_resolution][REQ-IDEN-001][REQ-IDEN-003]") {
     MockInference mock; auto iface = make_mock_interface(mock);
     LoopConfig lc; CompactionConfig cc; AgentEngine engine(iface, lc, cc);
     ChildContextInfo info;
@@ -2619,7 +2619,7 @@ inline bool any_msg_contains(const std::vector<Message>& msgs,
 }  // namespace gh80
 
 SCENARIO("gh#80: budget off (default) does not gate a tool-call-free spiral",
-         "[v2.5.0][core][engine][gh80][budget]") {
+         "[v2.5.0][core][engine][gh80][budget][REQ-LOOP-005]") {
     MockInference mock;
     mock.is_complete = false;                 // never completes naturally
     mock.response = std::string(600, 'x');    // ~150 token-equivalents
@@ -2640,7 +2640,7 @@ SCENARIO("gh#80: budget off (default) does not gate a tool-call-free spiral",
 }
 
 SCENARIO("gh#80: tokens budget nudges then hard-cuts a tool-call-free spiral",
-         "[v2.5.0][core][engine][gh80][budget]") {
+         "[v2.5.0][core][engine][gh80][budget][REQ-LOOP-005]") {
     MockInference mock;
     mock.is_complete = false;                 // never completes naturally
     mock.response = std::string(600, 'x');    // 600 chars ≈ 150 tokens
@@ -2667,7 +2667,7 @@ SCENARIO("gh#80: tokens budget nudges then hard-cuts a tool-call-free spiral",
 }
 
 SCENARIO("gh#80: a tool call resets the budget window",
-         "[v2.5.0][core][engine][gh80][budget]") {
+         "[v2.5.0][core][engine][gh80][budget][REQ-LOOP-005]") {
     MockInference mock;
     mock.is_complete = false;
     mock.response = std::string(600, 'x');     // ~150 tokens
@@ -2731,7 +2731,7 @@ inline ToolExecutionInterface kind_tagged_executor(const char* result_kind) {
 }  // namespace gh84
 
 SCENARIO("gh#84: rejected-duplicate tool calls do NOT reset the budget",
-         "[v2.5.1][core][engine][gh84][budget]") {
+         "[v2.5.1][core][engine][gh84][budget][REQ-LOOP-005]") {
     MockInference mock;
     mock.is_complete = false;
     mock.response = std::string(600, 'x');                 // ~150 tokens/turn
@@ -2757,7 +2757,7 @@ SCENARIO("gh#84: rejected-duplicate tool calls do NOT reset the budget",
 }
 
 SCENARIO("gh#84: a successful tool call DOES reset the budget",
-         "[v2.5.1][core][engine][gh84][budget]") {
+         "[v2.5.1][core][engine][gh84][budget][REQ-LOOP-005]") {
     MockInference mock;
     mock.is_complete = false;
     mock.response = std::string(600, 'x');
@@ -2783,7 +2783,7 @@ SCENARIO("gh#84: a successful tool call DOES reset the budget",
 
 // ── gh#99: per-call tier selection (run_turn_as) ──────────
 
-TEST_CASE("has_tier reflects set_tier_info (gh#99)", "[engine][gh99]") {
+TEST_CASE("has_tier reflects set_tier_info (gh#99)", "[engine][gh99][REQ-IDEN-001]") {
     MockInference mock;
     auto iface = make_mock_interface(mock);
     LoopConfig lc;
@@ -3234,7 +3234,7 @@ SCENARIO("gh#119: delegation auto-complete folds child summary into lead's "
 // list in the correction message; it never calls get_tier_param("allowed_tools").
 // GREEN after fix: the message includes the tier's actual tool names.
 TEST_CASE("gh#121: zero-tool-call correction names tier's actual tools",
-          "[engine][gh121][regression][2.9.18]") {
+          "[engine][gh121][regression][2.9.18][REQ-LOOP-004]") {
     MockInference mock;
     mock.response = "I'll do it!";  // no tool calls
     mock.tier = "worker";
@@ -3291,7 +3291,7 @@ TEST_CASE("gh#121: zero-tool-call correction names tier's actual tools",
 // GREEN after fix: counter resets to "0" on made_progress → only consecutive
 // empty turns count, so the 4th call is just another correction (n=1).
 TEST_CASE("gh#123 part 1: zero-tool-call counter resets after genuine tool call progress",
-          "[engine][gh123][2.9.19]") {
+          "[engine][gh123][2.9.19][REQ-LOOP-004]") {
     MockInference mock;
     mock.is_complete = false;
     mock.finish_reason = "stop";
@@ -3361,7 +3361,7 @@ TEST_CASE("gh#123 part 1: zero-tool-call counter resets after genuine tool call 
 // GREEN after fix: ceiling reads from get_tier_param("max_consecutive_empty_turns"),
 // so a tier declaring 4 doesn't error at the 3rd consecutive empty turn.
 TEST_CASE("gh#123 part 2: zero-tool-call ceiling is per-tier configurable",
-          "[engine][gh123][2.9.19]") {
+          "[engine][gh123][2.9.19][REQ-LOOP-004]") {
     MockInference mock;
     mock.is_complete = false;
     mock.finish_reason = "stop";
@@ -3396,7 +3396,7 @@ TEST_CASE("gh#123 part 2: zero-tool-call ceiling is per-tier configurable",
 }
 
 TEST_CASE("gh#123 part 3: prose-only nudge turn does NOT set failure_reason in metadata",
-          "[engine][gh123][2.9.20]") {
+          "[engine][gh123][2.9.20][REQ-LOOP-004]") {
     MockInference mock;
     mock.is_complete = false;
     mock.finish_reason = "stop";
@@ -3426,7 +3426,7 @@ TEST_CASE("gh#123 part 3: prose-only nudge turn does NOT set failure_reason in m
 }
 
 TEST_CASE("gh#123 part 4: ChildContextInfo.max_consecutive_empty_turns_override wired through engine",
-          "[engine][gh123][2.9.20]") {
+          "[engine][gh123][2.9.20][REQ-IDEN-001][REQ-LOOP-004]") {
     // With override=5 set on ChildContextInfo, the engine should allow
     // 5 consecutive empty turns before ERRORing (not the hardcoded 3 default).
     // With max_iterations=4 the loop exits normally (not via ERROR) because
@@ -3518,7 +3518,7 @@ static entropic::SessionRootInterface make_stub(RootStub& s) {
 } // namespace gh160_engine
 
 SCENARIO("gh#160: delegation isolation is opt-in and rooted at the "
-         "session's tool root", "[engine][gh160][v2.13.0]") {
+         "session's tool root", "[engine][gh160][v2.13.0][REQ-DELEG-005]") {
     using namespace gh160_engine;
     ScopedHomeEng home;
     auto tools_root = fs::temp_directory_path() /
@@ -3589,7 +3589,7 @@ SCENARIO("gh#160: delegation isolation is opt-in and rooted at the "
 // ── gh#162 (v2.13.0): resume a tier without knowing its storage id ──────
 
 SCENARIO("gh#162: resume by target picks that tier's latest delegation",
-         "[engine][gh162][v2.13.0][delegation][resume]") {
+         "[engine][gh162][v2.13.0][delegation][resume][REQ-DELEG-006]") {
     auto run_resume = [](StorageInterface& si, const std::string& target,
                          LoopContext& ctx) {
         MockInference mock;
@@ -3702,7 +3702,7 @@ inline std::string last_assistant(const LoopContext& ctx) {
 }  // namespace gh169
 
 SCENARIO("gh#169: a capped loop carries its last real content, annotated",
-         "[engine][gh169][regression][2.13.0]") {
+         "[engine][gh169][regression][2.13.0][REQ-LOOP-002]") {
     GIVEN("a loop that produces real work and never signals completion") {
         MockInference mock;
         mock.response = "curriculum drafted: unit 3 covers long division";
@@ -3747,7 +3747,7 @@ SCENARIO("gh#169: a capped loop carries its last real content, annotated",
 }
 
 SCENARIO("gh#169: a capped loop that produced nothing stays distinguishable",
-         "[engine][gh169][regression][2.13.0]") {
+         "[engine][gh169][regression][2.13.0][REQ-LOOP-002]") {
     GIVEN("a loop whose every turn is empty") {
         MockInference mock;
         mock.response = "";
@@ -3786,7 +3786,7 @@ SCENARIO("gh#169: a capped loop that produced nothing stays distinguishable",
 }
 
 SCENARIO("gh#169: the parent relay receives the capped child's real work",
-         "[engine][gh169][delegation][regression][2.13.0]") {
+         "[engine][gh169][delegation][regression][2.13.0][REQ-LOOP-002]") {
     GIVEN("a lead that relays a single delegate, and a child that is capped") {
         MockInference mock;
         mock.is_complete = false;
@@ -3888,7 +3888,7 @@ SCENARIO("gh#169: the parent relay receives the capped child's real work",
 // deliberately: both paths are asserted through the same lens.
 
 SCENARIO("gh#181: a thinking-budget hard cut carries the run's real content",
-         "[engine][gh181][budget][regression][2.13.0]") {
+         "[engine][gh181][budget][regression][2.13.0][REQ-LOOP-005]") {
     GIVEN("a model that narrates real work and never calls a tool") {
         MockInference mock;
         mock.is_complete = false;   // never completes naturally
@@ -3939,7 +3939,7 @@ SCENARIO("gh#181: a thinking-budget hard cut carries the run's real content",
 }
 
 SCENARIO("gh#181: a hard cut with nothing substantive stays distinguishable",
-         "[engine][gh181][budget][regression][2.13.0]") {
+         "[engine][gh181][budget][regression][2.13.0][REQ-LOOP-005]") {
     GIVEN("a model burning the budget on whitespace") {
         MockInference mock;
         mock.is_complete = false;
@@ -3981,7 +3981,7 @@ SCENARIO("gh#181: a hard cut with nothing substantive stays distinguishable",
 }
 
 SCENARIO("gh#181: the parent relay receives the hard-cut child's real work",
-         "[engine][gh181][budget][delegation][regression][2.13.0]") {
+         "[engine][gh181][budget][delegation][regression][2.13.0][REQ-LOOP-005]") {
     GIVEN("a lead relaying one delegate whose child burns its budget") {
         MockInference mock;
         mock.is_complete = false;
@@ -4258,7 +4258,7 @@ static std::string delegate_complete_json(const gh169::DelegHookCap& cap) {
 }  // namespace gh182
 
 SCENARIO("gh#182: a model-supplied max_turns bounds the delegated child",
-         "[engine][gh182][delegation][regression][2.13.0]") {
+         "[engine][gh182][delegation][regression][2.13.0][REQ-DELEG-002]") {
     GIVEN("an operator limit of 6 iterations and no tier override") {
         gh182::TierCap tier;  // the tier sets nothing
         gh169::DelegHookCap cap;
@@ -4395,7 +4395,7 @@ static std::string tier_param(const std::string& tier,
 }  // namespace gh183
 
 SCENARIO("gh#183: a tier's identity overrides reach a top-level run",
-         "[engine][gh183][identity][regression][2.13.0]") {
+         "[engine][gh183][identity][regression][2.13.0][REQ-IDEN-001]") {
     GIVEN("a 'lead' identity capped at 2 against an engine limit of 50") {
         MockInference mock;
         mock.is_complete = false;  // never finishes on its own

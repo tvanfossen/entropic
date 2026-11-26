@@ -109,7 +109,7 @@ ApplyResult apply_grammar_only(llama_sampler* chain, const llama_vocab* vocab) {
 // ── GREEN: a non-empty grammar engages a real constraint ────────────
 SCENARIO("A non-empty GBNF grammar engages a grammar stage that masks "
          "illegal tokens (gh#95 fail-open closed at CPU tier)",
-         "[gh95][grammar][inference][cpu][engagement]")
+         "[gh95][grammar][inference][cpu][engagement][REQ-INFER-006]")
 {
     auto path = find_vocab_gguf("ggml-vocab-llama-bpe.gguf");
     if (!std::filesystem::exists(path)) {
@@ -156,7 +156,7 @@ SCENARIO("A non-empty GBNF grammar engages a grammar stage that masks "
 // ── RED-first control: empty grammar ⇒ NO stage, NO masking ──────────
 SCENARIO("An empty grammar leaves the chain UNCONSTRAINED — the control "
          "that turns RED if grammar gating is bypassed (gh#95)",
-         "[gh95][grammar][inference][cpu][engagement][failure-mode]")
+         "[gh95][grammar][inference][cpu][engagement][failure-mode][REQ-INFER-006]")
 {
     auto path = find_vocab_gguf("ggml-vocab-llama-bpe.gguf");
     if (!std::filesystem::exists(path)) {

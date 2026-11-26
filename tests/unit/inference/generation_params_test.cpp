@@ -126,7 +126,7 @@ SCENARIO("min_p coexists with top_p / top_k / temperature without aliasing",
 }
 
 SCENARIO("min_p default preserves pre-v2.3.10 sampler-chain shape exactly",
-         "[params][min_p][gh23][backward-compat]")
+         "[params][min_p][gh23][backward-compat][REQ-INFER-006]")
 {
     // Backward-compat contract: a caller that does NOT set min_p must
     // produce a sampler chain bit-identical to v2.3.9. The chain's

@@ -24,7 +24,7 @@
 // ── Argument validation ───────────────────────────────────────
 
 SCENARIO("queue: NULL handle is rejected on every entry point",
-         "[api][queue]") {
+         "[api][queue][REQ-API-005]") {
     REQUIRE(entropic_queue_user_message(nullptr, "x")
             == ENTROPIC_ERROR_INVALID_HANDLE);
     size_t depth = 999;
@@ -86,7 +86,7 @@ SCENARIO("queue: depth on unconfigured handle reads zero",
 // ── Clear is a no-op on unconfigured handle, not an error ──────
 
 SCENARIO("queue: clear on unconfigured handle is OK no-op",
-         "[api][queue]") {
+         "[api][queue][REQ-API-005]") {
     entropic_handle_t h = nullptr;
     entropic_create(&h);
     REQUIRE(h != nullptr);
@@ -97,7 +97,7 @@ SCENARIO("queue: clear on unconfigured handle is OK no-op",
 // ── Observer can be registered before configure ────────────────
 
 SCENARIO("queue: observer registration is allowed pre-configure",
-         "[api][queue]") {
+         "[api][queue][REQ-API-010]") {
     entropic_handle_t h = nullptr;
     entropic_create(&h);
     REQUIRE(h != nullptr);

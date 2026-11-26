@@ -58,7 +58,7 @@ FootprintInputs agentic_e4b_q8() {
 }  // namespace
 
 SCENARIO("gh#142 KV is priced by its cache type, not a flat rate",
-         "[inference][gh142][vram][cpu]")
+         "[inference][gh142][vram][cpu][REQ-INFER-019]")
 {
     GIVEN("the f16 baseline") {
         THEN("it is the unit the other types are expressed against") {
@@ -108,7 +108,7 @@ SCENARIO("gh#142 KV is priced by its cache type, not a flat rate",
 }
 
 SCENARIO("gh#142 offload placement decides whether weights count against VRAM",
-         "[inference][gh142][vram][cpu]")
+         "[inference][gh142][vram][cpu][REQ-INFER-019]")
 {
     GIVEN("full offload requested as -1") {
         FootprintInputs in = agentic_e4b_q8();
@@ -169,7 +169,7 @@ SCENARIO("gh#142 offload placement decides whether weights count against VRAM",
 }
 
 SCENARIO("gh#142 the vision projector is counted — it is what actually failed",
-         "[inference][gh142][vram][cpu]")
+         "[inference][gh142][vram][cpu][REQ-INFER-019]")
 {
     GIVEN("a tier with a vision mmproj, fully offloaded") {
         FootprintInputs with = agentic_e4b_q8();
@@ -200,7 +200,7 @@ SCENARIO("gh#142 the vision projector is counted — it is what actually failed"
 }
 
 SCENARIO("gh#142 the config that aborted the process is refused instead",
-         "[inference][gh142][vram][cpu]")
+         "[inference][gh142][vram][cpu][REQ-INFER-019]")
 {
     GIVEN("the E4B-Q8 @ 128k full-offload arm and a 1080 Ti's free VRAM") {
         // Measured on the failing run: "10121 MiB free" of 11162 MiB total.

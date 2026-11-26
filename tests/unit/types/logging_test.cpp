@@ -129,7 +129,7 @@ SCENARIO("Per-handle log scope routes session.log writes per handle "
 }
 
 SCENARIO("HandleLogScope nests correctly (gh#59)",
-         "[logging][types][gh59]") {
+         "[logging][types][gh59][REQ-TYPE-001]") {
     GIVEN("the current handle id is initially zero") {
         // current_handle_id should reset between tests because the
         // thread-local resets each test invocation in the same

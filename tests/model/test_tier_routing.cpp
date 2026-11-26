@@ -29,7 +29,7 @@ CATCH_REGISTER_LISTENER(ModelTestListener)
 // ran the router AND it emitted a routing digit.
 
 SCENARIO("Classification runs the router and yields a configured tier",
-         "[model][test3]")
+         "[model][test3][REQ-INFER-020]")
 {
     GIVEN("a routing-ENABLED orchestrator (router model + classify prompt)") {
         start_test_log("test3_tier_routing");
@@ -83,7 +83,7 @@ SCENARIO("Classification runs the router and yields a configured tier",
 // here makes the GREEN scenario above non-vacuous (the bare path is the thing
 // that USED to "pass" while routing did nothing).
 SCENARIO("Cleared classification_prompt makes routing a no-op (RED control)",
-         "[model][test3b]")
+         "[model][test3b][REQ-INFER-020]")
 {
     GIVEN("the routing config with classification_prompt cleared") {
         start_test_log("test3b_cleared_prompt");

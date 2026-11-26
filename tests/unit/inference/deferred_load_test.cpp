@@ -103,7 +103,7 @@ entropic::ParsedConfig one_tier(const std::filesystem::path& path,
 }  // namespace
 
 SCENARIO("gh#157: defer_load decides whether init touches the model at all",
-         "[residency][orchestrator][gh157][2.13.0]") {
+         "[residency][orchestrator][gh157][2.13.0][REQ-INFER-019]") {
     GIVEN("a default tier pointed at a file that is not a loadable model") {
         const auto path = write_not_a_model();
 
@@ -136,7 +136,7 @@ SCENARIO("gh#157: defer_load decides whether init touches the model at all",
 }
 
 SCENARIO("gh#157: a deferred tier answers vision from config while unloaded",
-         "[residency][orchestrator][gh157][2.13.0]") {
+         "[residency][orchestrator][gh157][2.13.0][REQ-INFER-019][REQ-INFER-025]") {
     GIVEN("a vision-declaring tier that has not been loaded") {
         auto config = one_tier(write_not_a_model(), true);
         config.models.tiers["lead"].capabilities = {"text", "vision"};
@@ -160,7 +160,7 @@ SCENARIO("gh#157: a deferred tier answers vision from config while unloaded",
 }
 
 SCENARIO("gh#157: the first use loads exactly once, through the gate",
-         "[residency][orchestrator][gh157][realmodel][2.13.0]") {
+         "[residency][orchestrator][gh157][realmodel][2.13.0][REQ-INFER-019]") {
     auto path = small_model();
     if (path.empty() || !std::filesystem::exists(path)) {
         SUCCEED("Qwen3.5-0.8B-Q8_0.gguf absent — skipping deferred-load "

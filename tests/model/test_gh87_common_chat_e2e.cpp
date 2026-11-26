@@ -114,7 +114,7 @@ entropic::ToolCall to_entropic(const common_chat_tool_call& cc) {
 // freed before any assertion, so a failing REQUIRE can't leak the 26B
 // and OOM a re-entered section.
 TEST_CASE("gh#87 gate: common_chat render→generate→parse extracts a gemma4 tool call",
-          "[gh87][model][e2e]") {
+          "[gh87][model][e2e][REQ-INFER-009]") {
     auto path = gemma4_model_path();
     if (!std::filesystem::is_regular_file(path)) {
         SKIP("gemma4 a4b GGUF not present at " + path.string());

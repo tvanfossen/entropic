@@ -51,7 +51,7 @@ static Message make_tool_msg(const std::string& name,
 // ── Tests ────────────────────────────────────────────────
 
 TEST_CASE("prune_tool_results stubs old results",
-          "[context_manager]") {
+          "[context_manager][REQ-COMPACT-002]") {
     TokenCounter tc(10000);
     CompactionConfig cfg;
     EngineCallbacks cb;
@@ -74,7 +74,7 @@ TEST_CASE("prune_tool_results stubs old results",
 }
 
 TEST_CASE("prune_tool_results keeps recent count",
-          "[context_manager]") {
+          "[context_manager][REQ-COMPACT-002]") {
     TokenCounter tc(10000);
     CompactionConfig cfg;
     EngineCallbacks cb;
@@ -94,7 +94,7 @@ TEST_CASE("prune_tool_results keeps recent count",
 }
 
 TEST_CASE("prune_old_tool_results TTL-based at high context fill",
-          "[context_manager]") {
+          "[context_manager][REQ-COMPACT-002]") {
     // v2.1.3 (#6): prune is now gated on context fill — under
     // warning_threshold_percent (default 0.6) it's a no-op. This test
     // uses a tiny token budget so the trivial messages cross the
@@ -119,7 +119,7 @@ TEST_CASE("prune_old_tool_results TTL-based at high context fill",
 }
 
 TEST_CASE("prune_old_tool_results is a no-op below warning threshold",
-          "[context_manager][regression][2.1.3][issue-6]") {
+          "[context_manager][regression][2.1.3][issue-6][REQ-COMPACT-002]") {
     // Issue #6 regression: pre-2.1.3 prune fired on every iteration
     // regardless of context fill. A 25-min session against a 32K
     // context window observed 78 prune events at peak fill 29%, well
@@ -146,7 +146,7 @@ TEST_CASE("prune_old_tool_results is a no-op below warning threshold",
 }
 
 TEST_CASE("prune_old_tool_results engages once fill crosses threshold",
-          "[context_manager][regression][2.1.3][issue-6]") {
+          "[context_manager][regression][2.1.3][issue-6][REQ-COMPACT-002]") {
     // Companion to the no-op test: once context fill rises above
     // warning_threshold_percent, TTL pruning kicks in. Forces fill
     // by setting a tiny budget so even short messages cross the
@@ -228,7 +228,7 @@ TEST_CASE("prune_old_tool_results respects warning_threshold_percent=0 "
 }
 
 TEST_CASE("Context warning injected at threshold",
-          "[context_manager]") {
+          "[context_manager][REQ-COMPACT-002]") {
     TokenCounter tc(100);
     CompactionConfig cfg;
     cfg.warning_threshold_percent = 0.3f;
@@ -247,7 +247,7 @@ TEST_CASE("Context warning injected at threshold",
 }
 
 TEST_CASE("Context warning not repeated same iteration",
-          "[context_manager]") {
+          "[context_manager][REQ-COMPACT-002]") {
     TokenCounter tc(100);
     CompactionConfig cfg;
     cfg.warning_threshold_percent = 0.3f;

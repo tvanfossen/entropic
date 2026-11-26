@@ -57,7 +57,7 @@ CATCH_REGISTER_LISTENER(TextOnlyListener)
 // ── Test: Multimodal fallback on text-only model ──────────
 
 SCENARIO("Text-only model handles multimodal input gracefully",
-         "[model][multimodal_fallback]")
+         "[model][multimodal_fallback][REQ-INFER-025]")
 {
     GIVEN("a text-only model loaded") {
         REQUIRE(g_ctx.initialized);

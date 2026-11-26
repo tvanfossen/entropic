@@ -1092,3 +1092,10 @@ It owns all subsystems and controls their creation/destruction order.
     - `sliding_window` and `sliding_window_pattern`.
 
     Each layer stores its heads × head dim per cell. V is sized at the widest layer's V for every layer, as llama.cpp does when the V cache is transposed (flash attention off). Global layers hold the full context, sliding-window layers `min(context, window + n_ubatch)`. Where the shape over-counts (flash attention on), or is absent (no pattern: every layer priced as global; no keys: the old flat rate), the error is in the safe direction. The `n_ubatch` rung of auto placement prices sliding-window cells at its own ubatch. The rule from decision 104 holds: no estimator change before the evidence, and the evidence was llama.cpp's own buffer lines.
+
+106. **An MTP tier loads without CPU weight repacking (v2.14.7, gh#235).** The two-device test's CPU handle (E4B + MTP, `gpu_layers 0`) looked hung. New progress lines showed it was decoding with every draft rejected: 512 drafted, 0 accepted, 1.9 tok/s. A new `cpu-model` preset (release, no CUDA) bisected it on test-gh106-mtp. With either the target or its head repacked into llama.cpp's CPU_REPACK layout, 0 of 1024 drafts were accepted. With both loaded unrepacked, 32 of 176 were (18.2%), the same rate as on the GPU.
+    - `ModelConfig::cpu_weight_repack` maps to `use_extra_bufts` for the target and its head.
+    - The orchestrator turns it off at initialize for every tier whose effective MTP setting is on. It must happen there: the target loads before its head attaches.
+    - `setup_mtp_draft` refuses, with a typed error, a repacked target that has CPU-resident weights, so a direct backend caller fails loud rather than crawling.
+
+    The cost is the repack speed-up on CPU-resident weights of an MTP tier, which is a fair trade for drafts that are accepted at all. The dce2c3d attribution (the head seeing the GPU) was wrong. The original observation was correct but the cause was not, which is why the progress lines were added before anything else. **Rule:** "no output for N minutes" is not "hung"; instrument the loop before naming a cause.

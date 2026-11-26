@@ -2,482 +2,299 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-COMPACT-001",
-      "req_name": "Threshold compaction preserving task-bearing messages, snapshot first",
+      "req_id": "REQ-DELEG-006",
+      "req_name": "Explicit delegation context, required-context tiers, resume by target",
       "functions": [
         {
-          "name": "json_escape_char",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.9"
-        },
-        {
-          "name": "json_escape",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.9"
-        },
-        {
-          "name": "serialize_messages",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.9"
-        },
-        {
-          "name": "serialize_config",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.9"
-        },
-        {
-          "name": "json_skip_ws",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.9"
-        },
-        {
-          "name": "json_unescape_char",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.9"
-        },
-        {
-          "name": "json_read_string",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.9"
-        },
-        {
-          "name": "json_skip_composite",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.11"
-        },
-        {
-          "name": "json_skip_value",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.11"
-        },
-        {
-          "name": "json_read_content_part_field",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.11"
-        },
-        {
-          "name": "json_parse_content_part",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.11"
-        },
-        {
-          "name": "append_text_part",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.11"
-        },
-        {
-          "name": "json_skip_to_element",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.11"
-        },
-        {
-          "name": "json_read_one_content_part",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.11"
-        },
-        {
-          "name": "json_extract_text_from_array",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.11"
-        },
-        {
-          "name": "json_read_field",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.11"
-        },
-        {
-          "name": "json_parse_message",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.9"
-        },
-        {
-          "name": "json_parse_array",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.9"
-        },
-        {
-          "name": "parse_messages",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.9"
-        },
-        {
-          "name": "CompactorRegistry",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.9"
-        },
-        {
-          "name": "wrap_c_compactor",
-          "file": "src/core/compactor_registry.cpp",
-          "version": "1.9.9"
+          "name": "pipeline_rejection",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.0"
         }
       ]
     },
     {
-      "req_id": "REQ-COMPACT-002",
-      "req_name": "Fill-gated tool-result pruning and persistent context anchors",
+      "req_id": "REQ-LOOP-009",
+      "req_name": "Per-session-key run concurrency, on by default, with one lock on the generation path",
       "functions": [
         {
-          "name": "run",
-          "file": "src/core/engine.cpp",
+          "name": "execute",
+          "file": "src/mcp/servers/entropic_server.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-DELEG-001",
-      "req_name": "Delegation admission guards reject before a child loop runs",
+      "req_id": "REQ-MCP-004",
+      "req_name": "Plugin C ABI is pure C, version-locked, and exported under hidden visibility",
       "functions": [
         {
-          "name": "delegation_pair_block_reason",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
+          "name": "cast",
+          "file": "src/mcp/mcp_c_api.cpp",
+          "version": "1.8.5"
         },
         {
-          "name": "record_delegation_outcome",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
+          "name": "alloc_string",
+          "file": "src/mcp/mcp_c_api.cpp",
+          "version": "2.0.5"
         },
         {
-          "name": "push_delegation_pair_blocked",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
+          "name": "entropic_mcp_server_name",
+          "file": "src/mcp/mcp_c_api.cpp",
+          "version": "1.8.5"
         },
         {
-          "name": "reject_delegation_if_guarded",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
+          "name": "entropic_mcp_server_list_tools",
+          "file": "src/mcp/mcp_c_api.cpp",
+          "version": "1.8.5"
         },
         {
-          "name": "reject_repeated_delegation",
-          "file": "src/core/engine.cpp",
+          "name": "entropic_mcp_server_execute",
+          "file": "src/mcp/mcp_c_api.cpp",
+          "version": "1.8.5"
+        },
+        {
+          "name": "entropic_mcp_server_configure",
+          "file": "src/mcp/mcp_c_api.cpp",
+          "version": "1.8.5"
+        },
+        {
+          "name": "entropic_mcp_server_set_working_dir",
+          "file": "src/mcp/mcp_c_api.cpp",
+          "version": "1.8.5"
+        },
+        {
+          "name": "entropic_mcp_server_destroy",
+          "file": "src/mcp/mcp_c_api.cpp",
+          "version": "1.8.5"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-010",
+      "req_name": "Per-identity MCP key authorization is opt-in but default-deny once enabled",
+      "functions": [
+        {
+          "name": "register_identity",
+          "file": "src/mcp/mcp_authorization.cpp",
+          "version": "1.9.4"
+        },
+        {
+          "name": "grant",
+          "file": "src/mcp/mcp_authorization.cpp",
+          "version": "1.9.4"
+        },
+        {
+          "name": "revoke",
+          "file": "src/mcp/mcp_authorization.cpp",
+          "version": "1.9.4"
+        },
+        {
+          "name": "grant_from",
+          "file": "src/mcp/mcp_authorization.cpp",
+          "version": "1.9.4"
+        },
+        {
+          "name": "list_keys",
+          "file": "src/mcp/mcp_authorization.cpp",
+          "version": "1.9.4"
+        },
+        {
+          "name": "serialize_all",
+          "file": "src/mcp/mcp_authorization.cpp",
+          "version": "1.9.4"
+        },
+        {
+          "name": "deserialize_all",
+          "file": "src/mcp/mcp_authorization.cpp",
+          "version": "1.9.4"
+        },
+        {
+          "name": "unregister_identity",
+          "file": "src/mcp/mcp_authorization.cpp",
+          "version": "1.9.4"
+        },
+        {
+          "name": "grant",
+          "file": "src/mcp/mcp_key_set.cpp",
+          "version": "1.9.4"
+        },
+        {
+          "name": "revoke",
+          "file": "src/mcp/mcp_key_set.cpp",
+          "version": "1.9.4"
+        },
+        {
+          "name": "list",
+          "file": "src/mcp/mcp_key_set.cpp",
+          "version": "1.9.4"
+        },
+        {
+          "name": "size",
+          "file": "src/mcp/mcp_key_set.cpp",
+          "version": "1.9.4"
+        },
+        {
+          "name": "clear",
+          "file": "src/mcp/mcp_key_set.cpp",
+          "version": "1.9.4"
+        },
+        {
+          "name": "serialize",
+          "file": "src/mcp/mcp_key_set.cpp",
+          "version": "1.9.4"
+        },
+        {
+          "name": "deserialize",
+          "file": "src/mcp/mcp_key_set.cpp",
+          "version": "1.9.4"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-015",
+      "req_name": "Duplicates, errors, and denials return corrective guidance, not bare failure",
+      "functions": [
+        {
+          "name": "skip_duplicate_check",
+          "file": "src/mcp/servers/entropic_server.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-DELEG-002",
-      "req_name": "Delegation lifecycle from preconditions to result fold-back",
+      "req_id": "REQ-MCP-021",
+      "req_name": "Filesystem tools are root-confined, read-before-write gated, and size-bounded",
       "functions": [
         {
-          "name": "persist_run_conversation",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "execute_pending_delegation",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-DELEG-005",
-      "req_name": "Opt-in delegation sandbox isolation, wired end to end",
-      "functions": [
-        {
-          "name": "shell_quote",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "run_capture",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "sandbox_root",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "make_session_id",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "pid_is_alive",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "parse_session_pid",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "is_git_repo",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "SandboxManager",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "~SandboxManager",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "path_in_session_base",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "safe_remove",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "prune_stale_sessions",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "ensure_base_snapshot",
-          "file": "src/core/sandbox.cpp",
+          "name": "canonical_entry",
+          "file": "src/mcp/servers/filesystem.cpp",
           "version": "2.13.0"
         },
         {
-          "name": "snapshot_git_project",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "snapshot_plain_copy",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "snapshot_tree",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "create_sandbox",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "capture_diff",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "trim_path_prefix",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.3.7"
-        },
-        {
-          "name": "diff_files",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.3.7"
-        },
-        {
-          "name": "finalize_sandbox",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "discard_sandbox",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "write_pending_patch",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "project_dir",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "session_base",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "ScopedSandbox",
-          "file": "src/core/sandbox.cpp",
-          "version": "2.1.5"
-        },
-        {
-          "name": "~ScopedSandbox",
-          "file": "src/core/sandbox.cpp",
+          "name": "outside_root_mode_name",
+          "file": "src/mcp/servers/filesystem.cpp",
           "version": "2.13.0"
+        },
+        {
+          "name": "access_verb",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "log_outside_root_served",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "join_paths",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "warn_deny_entries_inside_root",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "walk_budget_spent",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "hash_content",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "1.8.5"
+        },
+        {
+          "name": "display_path",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "emit_glob_star",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.10.0"
+        },
+        {
+          "name": "glob_match",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.10.0"
+        },
+        {
+          "name": "split_brace_alternatives",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.1.4"
+        },
+        {
+          "name": "multiply_alternatives",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.1.4"
+        },
+        {
+          "name": "expand_braces",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.1.4"
+        },
+        {
+          "name": "count_occurrences",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "1.8.6"
+        },
+        {
+          "name": "count_lines",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "looks_binary",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "entry_to_json",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "read_window",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "execute",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "grep_target",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "grep_preflight",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "config",
+          "file": "src/mcp/servers/filesystem.cpp",
+          "version": "1.8.5"
         }
       ]
     },
     {
-      "req_id": "REQ-IDEN-001",
-      "req_name": "Tier resolution contract and per-tier loop overrides",
+      "req_id": "REQ-MCP-023",
+      "req_name": "Bash and git servers gate on operator approval, not command pattern matching; bash enforces a timeout on the whole process group",
       "functions": [
         {
-          "name": "run",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
+          "name": "split_files",
+          "file": "src/mcp/servers/git.cpp",
+          "version": "2.14.4"
         },
         {
-          "name": "seed_system_prompt_for_tier",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "set_tier_info",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "has_tier",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "get_tier_allowed_tools",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "tier_system_prompt",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "tri_resolve_tier",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "tri_tier_exists",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "tri_get_tier_param",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-IDEN-002",
-      "req_name": "Identity lifecycle separates immutable static from dynamic identities",
-      "functions": [
-        {
-          "name": "remove_tier_info",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-IDEN-004",
-      "req_name": "An identity's active phase sets the sampler fields it declares",
-      "functions": [
-        {
-          "name": "dir_phase",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.8"
-        },
-        {
-          "name": "refuse_phase_change",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.8"
-        },
-        {
-          "name": "resolve_phase",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.8"
-        },
-        {
-          "name": "declared_phases",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.8"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-026",
-      "req_name": "A prompt that cannot fit the tier context is refused, never decoded",
-      "functions": [
-        {
-          "name": "handle_terminal_finish_reasons",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-001",
-      "req_name": "Agent state machine with observable, dual-channel transitions",
-      "functions": [
-        {
-          "name": "run",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-002",
-      "req_name": "Bounded loop termination with synthetic completion that carries the run's last real output",
-      "functions": [
-        {
-          "name": "run",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-003",
-      "req_name": "Fixed per-iteration pipeline with pre-generate cancellation",
-      "functions": [
-        {
-          "name": "process_tool_results",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "execute_pending_delegation",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-004",
-      "req_name": "Empty-turn allowance and tool-call correction nudge",
-      "functions": [
-        {
-          "name": "get_tier_allowed_tools",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-006",
-      "req_name": "Interrupt and pause semantics across nested loops",
-      "functions": [
-        {
-          "name": "handle_terminal_finish_reasons",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-LOOP-007",
-      "req_name": "Engine-authored transcript shaping keeps the system prompt bit-stable",
-      "functions": [
-        {
-          "name": "process_tool_results",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
+          "name": "option_refusal",
+          "file": "src/mcp/servers/git.cpp",
+          "version": "2.14.4"
         }
       ]
     },
@@ -486,39 +303,286 @@
       "req_name": "Engine-level entropic.* tools validate their arguments and emit typed directives",
       "functions": [
         {
-          "name": "register_handler",
-          "file": "src/core/directives.cpp",
-          "version": "1.8.4"
+          "name": "anchor_key",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "1.8.5"
         },
         {
-          "name": "process",
-          "file": "src/core/directives.cpp",
-          "version": "2.0.0"
+          "name": "format_todo_list",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.13.0"
         },
         {
-          "name": "fire_directive_hook",
-          "file": "src/core/directives.cpp",
-          "version": "1.9.1"
+          "name": "todo_index_error",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.0"
         },
         {
-          "name": "dir_stop",
-          "file": "src/core/engine.cpp",
-          "version": "1.8.4"
+          "name": "apply_todo_action",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.0"
         },
         {
-          "name": "dir_clear_todos",
-          "file": "src/core/engine.cpp",
-          "version": "1.8.4"
+          "name": "execute",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "dir_inject",
-          "file": "src/core/engine.cpp",
-          "version": "1.8.4"
+          "name": "carry_context",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.13.0"
         },
         {
-          "name": "dir_notify",
-          "file": "src/core/engine.cpp",
-          "version": "1.8.4"
+          "name": "pipeline_rejection",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "pipeline_rejection",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "phase_change_definition",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "PhaseChangeTool",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "execute",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "execute",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "call_history_provider",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "1.9.12"
+        },
+        {
+          "name": "call_docs_provider",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "1.9.12"
+        },
+        {
+          "name": "build_snapshot",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "1.9.12"
+        },
+        {
+          "name": "collect_object_keys",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "1.9.12"
+        },
+        {
+          "name": "collect_array_names",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "1.9.12"
+        },
+        {
+          "name": "list_available_keys",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "1.9.12"
+        },
+        {
+          "name": "filter_json_by_key",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "inspect_filterable",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "dispatch_simple_target",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "dispatch_inspect",
+          "file": "src/mcp/servers/entropic_server.cpp",
+          "version": "2.14.0"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-025",
+      "req_name": "External servers are discovered safely, directive-stripped, and health-monitored",
+      "functions": [
+        {
+          "name": "SSETransport",
+          "file": "src/mcp/transport_sse.cpp",
+          "version": "1.8.7"
+        },
+        {
+          "name": "~SSETransport",
+          "file": "src/mcp/transport_sse.cpp",
+          "version": "1.8.7"
+        },
+        {
+          "name": "parse_url",
+          "file": "src/mcp/transport_sse.cpp",
+          "version": "1.8.7"
+        },
+        {
+          "name": "warn_if_cleartext",
+          "file": "src/mcp/transport_sse.cpp",
+          "version": "1.8.8"
+        },
+        {
+          "name": "open",
+          "file": "src/mcp/transport_sse.cpp",
+          "version": "1.8.8"
+        },
+        {
+          "name": "close",
+          "file": "src/mcp/transport_sse.cpp",
+          "version": "1.8.7"
+        },
+        {
+          "name": "parse_request_id",
+          "file": "src/mcp/transport_sse.cpp",
+          "version": "1.8.8"
+        },
+        {
+          "name": "post_request",
+          "file": "src/mcp/transport_sse.cpp",
+          "version": "1.8.8"
+        },
+        {
+          "name": "await_response",
+          "file": "src/mcp/transport_sse.cpp",
+          "version": "1.8.8"
+        },
+        {
+          "name": "is_connected",
+          "file": "src/mcp/transport_sse.cpp",
+          "version": "1.8.7"
+        },
+        {
+          "name": "process_sse_line",
+          "file": "src/mcp/transport_sse.cpp",
+          "version": "1.8.7"
+        },
+        {
+          "name": "handle_sse_data",
+          "file": "src/mcp/transport_sse.cpp",
+          "version": "1.8.7"
+        },
+        {
+          "name": "handle_endpoint_event",
+          "file": "src/mcp/transport_sse.cpp",
+          "version": "1.8.7"
+        },
+        {
+          "name": "StdioTransport",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "2.1.5-hard"
+        },
+        {
+          "name": "StdioTransport",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "2.1.5-hard"
+        },
+        {
+          "name": "~StdioTransport",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "1.8.7"
+        },
+        {
+          "name": "create_all_pipes",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "1.8.8"
+        },
+        {
+          "name": "open",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "2.12.1"
+        },
+        {
+          "name": "open_child_process",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "1.8.7"
+        },
+        {
+          "name": "close",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "drain_orphaned_responses",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "is_connected",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "1.8.7"
+        },
+        {
+          "name": "request_cancelled",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "build_argv",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "2.3.7"
+        },
+        {
+          "name": "build_envp",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "2.3.7"
+        },
+        {
+          "name": "spawn_child",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "2.14.1"
+        },
+        {
+          "name": "create_pipe",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "1.8.7"
+        },
+        {
+          "name": "poll_until_ready",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "2.0.6-rc16"
+        },
+        {
+          "name": "read_line",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "terminate_child",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "1.8.7"
+        },
+        {
+          "name": "close_fd",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "1.8.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-026",
+      "req_name": "A JSON-RPC response is paired with the request that asked for it",
+      "functions": [
+        {
+          "name": "drain_orphaned_responses",
+          "file": "src/mcp/transport_stdio.cpp",
+          "version": "2.13.0"
         }
       ]
     }

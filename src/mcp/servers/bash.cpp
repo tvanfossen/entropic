@@ -91,7 +91,7 @@ constexpr int kPollMs = 50;
 
 /**
  * @brief One command's outcome.
- * @utility
+ * @req REQ-MCP-023
  * @version 2.13.0
  */
 struct ShellRun {
@@ -434,7 +434,7 @@ nlohmann::json shell_result(const ShellRun& run, int limit_s,
 
 /**
  * @brief Tool for executing shell commands.
- * @utility
+ * @req REQ-MCP-023
  * @version 1.8.5
  */
 class ExecuteTool : public ToolBase {
@@ -547,7 +547,7 @@ BashServer::BashServer(
 
 /**
  * @brief Destructor.
- * @utility
+ * @req REQ-MCP-023
  * @version 1.8.5
  */
 BashServer::~BashServer() = default;

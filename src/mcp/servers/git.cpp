@@ -116,7 +116,7 @@ static std::pair<std::string, int> run_git(
  *
  * @param s Raw value.
  * @return One element per whitespace-separated token.
- * @utility
+ * @req REQ-MCP-023
  * @version 2.14.4
  */
 static std::vector<std::string> split_files(const std::string& s) {
@@ -131,7 +131,7 @@ static std::vector<std::string> split_files(const std::string& s) {
  * @param what Argument name.
  * @param value The value.
  * @return `{"error":"invalid_args",...}` ServerResponse.
- * @utility
+ * @req REQ-MCP-023
  * @version 2.14.4
  */
 static ServerResponse option_refusal(const std::string& what,
@@ -168,7 +168,7 @@ static ServerResponse make_git_response(
 
 /**
  * @brief Tool: git status --short.
- * @utility
+ * @req REQ-MCP-023
  * @version 1.8.5
  */
 class GitStatusTool : public ToolBase {
@@ -220,7 +220,7 @@ private:
 
 /**
  * @brief Tool: git diff [--staged] [file].
- * @utility
+ * @req REQ-MCP-023
  * @version 1.8.5
  */
 class GitDiffTool : public ToolBase {
@@ -276,7 +276,7 @@ private:
 
 /**
  * @brief Tool: git log -N [--oneline].
- * @utility
+ * @req REQ-MCP-023
  * @version 1.8.5
  */
 class GitLogTool : public ToolBase {
@@ -329,7 +329,7 @@ private:
 
 /**
  * @brief Tool: git commit -m "message", optionally git add -A first.
- * @utility
+ * @req REQ-MCP-023
  * @version 1.8.5
  */
 class GitCommitTool : public ToolBase {
@@ -379,7 +379,7 @@ private:
 
 /**
  * @brief Tool: git branch -a, or git checkout -b name.
- * @utility
+ * @req REQ-MCP-023
  * @version 1.8.5
  */
 class GitBranchTool : public ToolBase {
@@ -426,7 +426,7 @@ private:
 
 /**
  * @brief Tool: git checkout target.
- * @utility
+ * @req REQ-MCP-023
  * @version 1.8.5
  */
 class GitCheckoutTool : public ToolBase {
@@ -467,7 +467,7 @@ private:
 
 /**
  * @brief Tool: git add files (space-separated).
- * @utility
+ * @req REQ-MCP-023
  * @version 1.8.5
  */
 class GitAddTool : public ToolBase {
@@ -507,7 +507,7 @@ private:
 
 /**
  * @brief Tool: git reset HEAD [files].
- * @utility
+ * @req REQ-MCP-023
  * @version 1.8.5
  */
 class GitResetTool : public ToolBase {
@@ -624,7 +624,7 @@ void GitServer::register_git_tools() {
 
 /**
  * @brief Destructor.
- * @utility
+ * @req REQ-MCP-023
  * @version 1.8.5
  */
 GitServer::~GitServer() = default;

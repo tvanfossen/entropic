@@ -130,7 +130,7 @@ bool calls_satisfy_schema(const std::vector<ToolCall>& calls,
  * @param[out] out Result, with used_template set.
  * @return true when the parse ran (the format is reliable).
  * @req REQ-INFER-010
- * @version 2.14.7
+ * @version 2.14.7 [reviewed 2]
  */
 static bool try_template_parse(LlamaCppBackend* llama, const std::string& raw,
                                ParsedModelResponse& out) {
@@ -138,7 +138,11 @@ static bool try_template_parse(LlamaCppBackend* llama, const std::string& raw,
         return false;
     }
     auto parsed = llama->parse_response(raw);
-    apply_action_envelope_recovery(parsed.tool_calls, raw);  // gh#88
+    // gh#88. v2.14.7: recover from the parsed CONTENT, not the raw text. The
+    // raw text still holds the thought channel, where a model often drafts
+    // the same call it then writes, so recovering from it found every call
+    // twice.
+    apply_action_envelope_recovery(parsed.tool_calls, parsed.content);
     out.content = std::move(parsed.content);
     out.tool_calls = std::move(parsed.tool_calls);
     out.used_template = true;

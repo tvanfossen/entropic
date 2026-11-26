@@ -264,6 +264,9 @@ struct ChildContextInfo {
     /// @brief The identity's named phases (v2.14.8, gh#255). Empty when it
     ///        declares none; phase_change then accepts only "default".
     std::unordered_map<std::string, PhaseConfig> phases;
+    /// @brief The identity's bash_commands (v2.14.8, gh#257). nullopt =
+    ///        unrestricted; an empty list = no commands.
+    std::optional<std::vector<std::string>> bash_commands;
 };
 
 /**

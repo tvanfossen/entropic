@@ -202,6 +202,9 @@ set_tests_properties(model/test-v2147-length-loop PROPERTIES TIMEOUT 480)
 # v2.14.8 (gh#255): a phase switched mid-run reaches the backend.
 add_model_test(test-v2148-phase-apply test_v2148_phase_apply.cpp)
 set_tests_properties(model/test-v2148-phase-apply PROPERTIES TIMEOUT 480)
+# v2.14.8 (gh#257): bash_commands enforced across turns.
+add_model_test(test-v2148-bash-commands test_v2148_bash_commands.cpp)
+set_tests_properties(model/test-v2148-bash-commands PROPERTIES TIMEOUT 480)
 add_model_test(test-v2146-gemma4-required-grammar
                test_v2146_gemma4_required_grammar.cpp)
 target_link_libraries(test-v2146-gemma4-required-grammar PRIVATE llama)

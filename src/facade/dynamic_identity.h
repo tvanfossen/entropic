@@ -164,7 +164,7 @@ inline void read_dynamic_identity_fields(const nlohmann::json& j,
  * @param[out] cfg Filled config, origin DYNAMIC.
  * @return Empty on success; otherwise the reason, for last_error.
  * @req REQ-IDEN-002
- * @version 2.14.7
+ * @version 2.14.8
  */
 inline std::string identity_config_from_json(const nlohmann::json& j,
                                              const std::string& name,
@@ -181,6 +181,11 @@ inline std::string identity_config_from_json(const nlohmann::json& j,
         err = "allowed_tools: an empty list is not supported on a dynamic "
               "identity; omit the field to allow every tool";
     }
+    if (err.empty() && j.contains("bash_commands")
+        && cfg.bash_commands.empty()) {  // gh#257, same reason
+        err = "bash_commands: an empty list is not supported on a dynamic "
+              "identity; omit the field to allow every command";
+    }
     if (err.empty() && j.contains("mcp_keys")) {
         err = parse_dynamic_mcp_keys(j.at("mcp_keys"), cfg.mcp_keys);
     }
@@ -193,7 +198,7 @@ inline std::string identity_config_from_json(const nlohmann::json& j,
  * @param shared_prefix Constitution + app context, as static tiers get it.
  * @return Context info for AgentEngine::set_tier_info.
  * @req REQ-IDEN-002
- * @version 2.14.7
+ * @version 2.14.8
  */
 inline ChildContextInfo child_info_for_identity(
     const IdentityConfig& cfg, const std::string& shared_prefix) {
@@ -205,6 +210,8 @@ inline ChildContextInfo child_info_for_identity(
     info.max_iterations_override = cfg.max_iterations_override;
     info.max_tool_calls_per_turn_override =
         cfg.max_tool_calls_per_turn_override;
+    // gh#257: an empty list is refused at create, so empty means undeclared.
+    if (!cfg.bash_commands.empty()) { info.bash_commands = cfg.bash_commands; }
     return info;
 }
 

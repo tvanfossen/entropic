@@ -6,6 +6,8 @@
  */
 
 #include <entropic/mcp/tool_executor.h>
+
+#include "bash_allowlist.h"
 #include <entropic/mcp/tool_result_classify.h>
 #include <entropic/mcp/utf8_sanitize.h>
 #include <entropic/types/logging.h>
@@ -296,6 +298,39 @@ std::optional<Message> ToolExecutor::check_tier_allowed(
     return create_denied_message(
         call, "tier '" + ctx.locked_tier + "' is not authorized to call '"
                   + call.name + "'");
+}
+
+/**
+ * @brief Check a bash.execute call against bash_commands (gh#257).
+ *
+ * The active phase's list wins when it sets one; otherwise the tier's.
+ * An identity with neither is unrestricted.
+ *
+ * @param ctx Loop context (locked tier and active phase).
+ * @param call Tool call.
+ * @return Rejection naming the tier and the command, or nullopt.
+ * @req REQ-MCP-028
+ * @version 2.14.8
+ */
+std::optional<Message> ToolExecutor::check_bash_commands(
+    const LoopContext& ctx, const ToolCall& call) const {
+    std::optional<Message> out;
+    auto allowed = (call.name == "bash.execute" && bash_commands_resolver_)
+        ? bash_commands_resolver_(ctx.locked_tier, ctx.active_phase)
+        : std::nullopt;
+    std::string reason;
+    if (allowed) {
+        auto it = call.arguments.find("command");
+        reason = bash_command_refusal(
+            it == call.arguments.end() ? std::string{} : it->second, *allowed);
+    }
+    if (!reason.empty()) {
+        logger->warn("[bash_commands] tier '{}' phase '{}': {} — rejecting",
+                     ctx.locked_tier, ctx.active_phase, reason);
+        out = create_denied_message(
+            call, "tier '" + ctx.locked_tier + "' may not run it: " + reason);
+    }
+    return out;
 }
 
 /**
@@ -897,8 +932,8 @@ std::optional<Message> ToolExecutor::check_schema(
  * the engine has decided to refuse regardless of other outcomes.
  *
  * The fixed order is: anti-spiral hard block, argument-schema
- * validation, MCP key authorization, tier allowed_tools, duplicate
- * detection, operator approval. Whichever gate comes first wins when a
+ * validation, MCP key authorization, tier allowed_tools, bash_commands
+ * (v2.14.8, gh#257), duplicate detection, operator approval. Whichever gate comes first wins when a
  * call violates several.
  *
  * @param ctx Loop context.
@@ -910,7 +945,7 @@ std::optional<Message> ToolExecutor::check_schema(
  *         or rejected_duplicate — so hook consumers branch on an enum
  *         rather than on engine-authored prose.
  * @req REQ-MCP-012
- * @version 2.13.0
+ * @version 2.14.8
  */
 PreconditionCheck ToolExecutor::check_call_preconditions(
     LoopContext& ctx, const ToolCall& call) {
@@ -921,18 +956,44 @@ PreconditionCheck ToolExecutor::check_call_preconditions(
     if (auto r = check_schema(call); r.has_value()) {
         pc.rejection = std::move(r);
         pc.kind = ToolResultKind::rejected_schema;
-    } else if (auto a = check_mcp_authorization(ctx, call);
-               a.has_value()) {
-        pc.rejection = std::move(a);
-        pc.kind = ToolResultKind::rejected_precondition;
-    } else if (auto t = check_tier_allowed(ctx, call); t.has_value()) {
-        pc.rejection = std::move(t);
-        pc.kind = ToolResultKind::rejected_unauthorized;  // gh#83
+    } else if (auto g = check_authorization_gates(ctx, call);
+               g.rejection.has_value()) {
+        pc = std::move(g);
     } else if (auto dup = check_duplicate(ctx, call); !dup.empty()) {
         pc.rejection = handle_duplicate(ctx, call, dup);
         pc.kind = ToolResultKind::rejected_duplicate;
     } else {
         pc = check_approval_pc(ctx, call);
+    }
+    return pc;
+}
+
+/**
+ * @brief The authorization gates, in order: MCP keys, the tier's
+ *        allowed_tools, then bash_commands (v2.14.8, gh#257).
+ *
+ * Split from check_call_preconditions to keep it under the nesting and
+ * ABC gates.
+ *
+ * @param ctx Loop context.
+ * @param call Tool call.
+ * @return The first gate's rejection and kind; empty when all passed.
+ * @req REQ-MCP-012
+ * @req REQ-MCP-028
+ * @version 2.14.8
+ */
+PreconditionCheck ToolExecutor::check_authorization_gates(
+    const LoopContext& ctx, const ToolCall& call) const {
+    PreconditionCheck pc;
+    if (auto a = check_mcp_authorization(ctx, call); a.has_value()) {
+        pc.rejection = std::move(a);
+        pc.kind = ToolResultKind::rejected_precondition;
+    } else if (auto t = check_tier_allowed(ctx, call); t.has_value()) {
+        pc.rejection = std::move(t);
+        pc.kind = ToolResultKind::rejected_unauthorized;  // gh#83
+    } else if (auto b = check_bash_commands(ctx, call); b.has_value()) {
+        pc.rejection = std::move(b);
+        pc.kind = ToolResultKind::rejected_unauthorized;  // gh#257
     }
     return pc;
 }

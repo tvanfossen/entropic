@@ -5039,6 +5039,29 @@ std::vector<std::string> AgentEngine::declared_phases(
 }
 
 /**
+ * @brief The bash_commands in force for (tier, phase) (gh#257).
+ * @param tier Tier name.
+ * @param phase Active phase.
+ * @return The phase's list when it sets one, else the tier's; nullopt
+ *         when neither declares one.
+ * @req REQ-MCP-028
+ * @version 2.14.8
+ */
+std::optional<std::vector<std::string>> AgentEngine::resolve_bash_commands(
+    const std::string& tier, const std::string& phase) const {
+    std::shared_lock lock(tier_info_mutex_);
+    std::optional<std::vector<std::string>> out;
+    auto it = tier_info_.find(tier);
+    if (it != tier_info_.end()) {
+        auto p = it->second.phases.find(phase);
+        bool phase_sets = p != it->second.phases.end()
+                       && p->second.bash_commands.has_value();
+        out = phase_sets ? p->second.bash_commands : it->second.bash_commands;
+    }
+    return out;
+}
+
+/**
  * @brief Mark a tier as relay-on-single-delegate.
  * @param name Tier name.
  * @req REQ-DELEG-003

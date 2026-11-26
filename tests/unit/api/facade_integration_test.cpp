@@ -19,6 +19,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <cstdint>
@@ -346,8 +347,62 @@ SCENARIO("v2.14.8: a bundled identity's phases reach the engine",
     CHECK(exec->enable_thinking == false);
     CHECK(h->engine->declared_phases("qa")
           == std::vector<std::string>{"default", "execute"});
+    // gh#257 (v2.14.8): the execute phase's bash_commands reach the engine;
+    // qa's top level declares none (`bash_commands: null`).
+    auto bash = h->engine->resolve_bash_commands("qa", "execute");
+    REQUIRE(bash.has_value());
+    CHECK(std::find(bash->begin(), bash->end(), "pytest") != bash->end());
+    CHECK_FALSE(h->engine->resolve_bash_commands("qa", "default").has_value());
     entropic_destroy(h);
     std::filesystem::remove(gguf);
+}
+
+// gh#257 (v2.14.8): populate_tier_info dropped a static identity's
+// top-level bash_commands (the bundled ones set it only per phase).
+SCENARIO("v2.14.8: a static identity's top-level bash_commands reaches the engine",
+         "[api][facade][identity][bash][2.14.8][REQ-MCP-028]") {
+    namespace fs = std::filesystem;
+    auto dir = fs::temp_directory_path() / "entropic_v2148_bash";
+    fs::create_directories(dir);
+    auto gguf = dir / "ops.gguf";
+    { std::ofstream touch(gguf); }
+    auto ident = dir / "identity_ops.md";
+    {
+        std::ofstream f(ident);
+        f << "---\ntype: identity\nversion: 1\nname: ops\nfocus:\n  - ops\n"
+             "bash_commands:\n  - make test\n---\nYou run tests.\n";
+    }
+    nlohmann::json cfg = {
+        {"log_level", "WARN"},
+        {"models", {{"default", "ops"}, {"defer_load", true},
+                    {"ops", {{"path", gguf.string()}, {"gpu_layers", 0},
+                             {"identity", ident.string()}}}}},
+        {"routing", {{"fallback_tier", "ops"}}}};
+    entropic_handle_t h = nullptr;
+    REQUIRE(entropic_create(&h) == ENTROPIC_OK);
+    REQUIRE(entropic_configure(h, cfg.dump().c_str()) == ENTROPIC_OK);
+    auto bash = h->engine->resolve_bash_commands("ops", "default");
+    REQUIRE(bash.has_value());
+    CHECK(*bash == std::vector<std::string>{"make test"});
+    entropic_destroy(h);
+    fs::remove_all(dir);
+}
+
+// gh#257 (v2.14.8): a dynamic identity's bash_commands reaches the engine,
+// and [] is refused because IdentityConfig cannot tell it from "not set".
+SCENARIO("v2.14.8: a dynamic identity's bash_commands is applied or refused",
+         "[api][facade][identity][bash][2.14.8][REQ-MCP-028]") {
+    ConfiguredHandle h;
+    REQUIRE(h.configured());
+    CHECK(entropic_create_identity(h,
+        R"({"name":"npc_clerk","system_prompt":"Clerk.","focus":["files"],)"
+        R"("bash_commands":[]})") == ENTROPIC_ERROR_INVALID_CONFIG);
+    REQUIRE(entropic_create_identity(h,
+        R"({"name":"npc_scribe","system_prompt":"Scribe.","focus":["notes"],)"
+        R"("bash_commands":["git status"]})") == ENTROPIC_OK);
+    auto bash = h.h->engine->resolve_bash_commands("npc_scribe", "default");
+    REQUIRE(bash.has_value());
+    CHECK(*bash == std::vector<std::string>{"git status"});
 }
 
 // gh#225 (v2.14.7): run_as gates on AgentEngine::has_tier, which only knew

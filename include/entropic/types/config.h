@@ -1507,7 +1507,7 @@ struct ParsedConfig {
  * v2.14.8 (gh#255): the sampler fields are optional. With plain defaults a
  * phase that set only temperature would also have forced
  * max_output_tokens 4096 and thinking off over the tier's values.
- * `bash_commands` is parsed but not enforced (gh#257).
+ * `bash_commands` is enforced at dispatch since v2.14.8 (gh#257).
  *
  * @version 2.14.8
  */
@@ -1516,7 +1516,7 @@ struct PhaseConfig {
     std::optional<int> max_output_tokens;    ///< Max tokens per generation
     std::optional<bool> enable_thinking;     ///< Enable think-block output
     std::optional<float> repeat_penalty;     ///< Repetition penalty
-    std::optional<std::vector<std::string>> bash_commands; ///< Phase-specific bash commands (gh#257)
+    std::optional<std::vector<std::string>> bash_commands; ///< Phase-specific bash commands; replaces the identity's (gh#257)
 };
 
 } // namespace entropic

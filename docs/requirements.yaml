@@ -2590,9 +2590,9 @@
 
     A field the phase leaves unset falls through to the tier. Delegation
 
-    starts each child in "default". A phase''s bash_commands is not enforced
+    starts each child in "default". A phase''s bash_commands is enforced by
 
-    (gh#257).
+    REQ-MCP-028.
 
     '
   acceptance_criteria: 'Given a tier declaring default (temperature 0.4) and execute
@@ -7762,6 +7762,63 @@
 
     '
   version: 2.13.0
+- id: REQ-MCP-028
+  name: An identity's bash_commands restricts bash.execute at dispatch
+  module: MCP Servers and Tool Dispatch
+  description: 'An identity may declare bash_commands at the top level and per phase.
+
+    The list in force is the active phase''s when that phase sets one,
+
+    otherwise the identity''s. An identity with neither is unrestricted, and an
+
+    empty list allows no command. Before bash.execute is dispatched, the
+
+    command''s leading words must equal one entry''s words ("python -m pytest"
+
+    allows "python -m pytest -q" and refuses "python script.py"). Under a list,
+
+    a command containing a shell control operator (; & | ` $( < > or a newline)
+
+    is refused outright, so a leading-word match cannot be chained past.
+
+    A refusal is a rejected_unauthorized precondition whose message names the
+
+    tier and the command. A dynamic identity''s bash_commands is applied the
+
+    same way; an empty list on one is refused at create, because IdentityConfig
+
+    cannot tell it from undeclared.
+
+    '
+  acceptance_criteria: 'Given a tier allowing only "true", When the model calls
+
+    bash.execute "ls /", Then the call is refused naming the tier and the list,
+
+    and "true" runs. Given the active phase allows only "echo", Then "true" is
+
+    refused and "echo" runs. Given chained or redirected commands, Then each is
+
+    refused as a shell control operator. Given an identity with no list, Then
+
+    any command dispatches. Given a static identity file with a top-level list,
+
+    or a dynamic identity created with one, Then the engine resolves it; given a
+
+    dynamic identity created with [], Then create fails with INVALID_CONFIG.
+
+    '
+  verified_by: 'tests/unit/mcp/bash_commands_test.cpp (5 scenarios);
+
+    tests/unit/api/facade_integration_test.cpp "v2.14.8: a static identity''s
+
+    top-level bash_commands reaches the engine", "v2.14.8: a dynamic identity''s
+
+    bash_commands is applied or refused", "v2.14.8: a bundled identity''s phases
+
+    reach the engine"; tests/model/test_v2148_bash_commands.cpp
+
+    '
+  version: 2.14.8
 - id: REQ-PROD-001
   name: Single `entropic` command with a closed, stable subcommand surface
   module: CLI and Distribution

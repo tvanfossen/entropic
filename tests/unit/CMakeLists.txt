@@ -433,6 +433,8 @@ add_executable(entropic-mcp-tests
     mcp/directive_wiring_test.cpp
     # v2.14.8 (gh#255): the active phase reaches the generation.
     mcp/phase_apply_test.cpp
+    # v2.14.8 (gh#257): bash_commands is enforced at dispatch.
+    mcp/bash_commands_test.cpp
     # Per-server behavioral tests
     mcp/servers/filesystem_test.cpp
     # gh#203 (v2.14.0): outputSchema contract tests.
@@ -512,6 +514,7 @@ add_dependencies(entropic-mcp-tests
 
 target_include_directories(entropic-mcp-tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/src/mcp   # gh#257: bash_allowlist.h
 )
 
 # Pass source-tree data dir for tool JSON resolution in tests

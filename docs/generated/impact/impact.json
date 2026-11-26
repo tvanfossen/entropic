@@ -2,362 +2,486 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-INFER-001",
-      "req_name": "Backend lifecycle is a three-state machine with gated generation",
+      "req_id": "REQ-ABI-002",
+      "req_name": "C++ exceptions never cross any .so boundary",
       "functions": [
         {
-          "name": "do_load",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0 [reviewed]"
-        },
-        {
-          "name": "do_activate",
-          "file": "src/inference/llama_cpp_backend.cpp",
+          "name": "entropic_create_identity",
+          "file": "src/facade/entropic.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "do_deactivate",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.12.0"
-        },
-        {
-          "name": "reload_model_cpu_only",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0 [reviewed]"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-002",
-      "req_name": "Teardown releases every model, context and adapter handle",
-      "functions": [
-        {
-          "name": "do_load_active",
-          "file": "src/inference/llama_cpp_backend.cpp",
+          "name": "entropic_update_identity",
+          "file": "src/facade/entropic.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-INFER-004",
-      "req_name": "All generation shapes share one render, sample and parse path",
+      "req_id": "REQ-API-005",
+      "req_name": "Uniform precondition guard on every exported entry point",
       "functions": [
         {
-          "name": "decode_loop",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.0"
+          "name": "entropic_deserialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
         },
         {
-          "name": "do_generate",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.12.0"
+          "name": "entropic_create_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "do_generate_text_only",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.2"
+          "name": "entropic_update_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "do_generate",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.4.2"
-        },
-        {
-          "name": "do_generate_streaming",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.8"
-        },
-        {
-          "name": "do_complete",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.12.0"
+          "name": "entropic_destroy_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-INFER-015",
-      "req_name": "MTP speculative decode fails loud and never silently falls back",
+      "req_id": "REQ-API-013",
+      "req_name": "Identity frontmatter threaded into config before the orchestrator snapshot",
       "functions": [
         {
-          "name": "mtp_run_draft",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0"
-        },
-        {
-          "name": "mtp_decode_and_process",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.9.0"
-        },
-        {
-          "name": "mtp_process_chunk",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.9.0"
+          "name": "cache_tier_allowed_tools",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.8"
         }
       ]
     },
     {
-      "req_id": "REQ-INFER-016",
-      "req_name": "Speculative decoding is gated on compatibility and must not change the output",
+      "req_id": "REQ-COMPACT-002",
+      "req_name": "Fill-gated tool-result pruning and persistent context anchors",
       "functions": [
         {
-          "name": "do_generate_speculative",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11 [reviewed]"
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-001",
+      "req_name": "Delegation admission guards reject before a child loop runs",
+      "functions": [
+        {
+          "name": "delegation_pair_block_reason",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "spec_prefill_minus_last",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11"
+          "name": "record_delegation_outcome",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "spec_build_batch",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11"
+          "name": "push_delegation_pair_blocked",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "spec_decode_both",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11 [reviewed]"
+          "name": "reject_delegation_if_guarded",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "spec_run_draft",
-          "file": "src/inference/llama_cpp_backend.cpp",
+          "name": "reject_repeated_delegation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-002",
+      "req_name": "Delegation lifecycle from preconditions to result fold-back",
+      "functions": [
+        {
+          "name": "persist_run_conversation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "execute_pending_delegation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-006",
+      "req_name": "Explicit delegation context, required-context tiers, resume by target",
+      "functions": [
+        {
+          "name": "extract_context_refs",
+          "file": "src/mcp/tool_executor.cpp",
           "version": "2.13.0"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-001",
+      "req_name": "Tier resolution contract and per-tier loop overrides",
+      "functions": [
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "spec_emit_token",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.9.2"
+          "name": "seed_system_prompt_for_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "spec_ckpt_save_dft",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11"
+          "name": "set_tier_info",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "spec_ckpt_save_tgt",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11"
+          "name": "has_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "spec_ckpt_restore_dft",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11"
+          "name": "get_tier_allowed_tools",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "spec_rollback_partial",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11"
+          "name": "tier_system_prompt",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "spec_trim_rejected_drafts",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11 [reviewed]"
+          "name": "set_handoff_rules",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.2"
         },
         {
-          "name": "spec_commit_accepted",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11"
+          "name": "tri_resolve_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-002",
+      "req_name": "Identity lifecycle separates immutable static from dynamic identities",
+      "functions": [
+        {
+          "name": "remove_tier_info",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "spec_prepare_draft",
-          "file": "src/inference/llama_cpp_backend.cpp",
+          "name": "identity_config_from_json",
+          "file": "src/facade/dynamic_identity.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "child_info_for_identity",
+          "file": "src/facade/dynamic_identity.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "register_dynamic_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_create_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_update_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "entropic_destroy_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-003",
+      "req_name": "Handoff rules and auto-chain continuation",
+      "functions": [
+        {
+          "name": "set_handoff_rules",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.2"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-004",
+      "req_name": "An identity's active phase sets the sampler fields it declares",
+      "functions": [
+        {
+          "name": "resolve_phase",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "declared_phases",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "dir_phase",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "refuse_phase_change",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "resolve_phase",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "declared_phases",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-026",
+      "req_name": "A prompt that cannot fit the tier context is refused, never decoded",
+      "functions": [
+        {
+          "name": "handle_terminal_finish_reasons",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-001",
+      "req_name": "Agent state machine with observable, dual-channel transitions",
+      "functions": [
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-002",
+      "req_name": "Bounded loop termination with synthetic completion that carries the run's last real output",
+      "functions": [
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-003",
+      "req_name": "Fixed per-iteration pipeline with pre-generate cancellation",
+      "functions": [
+        {
+          "name": "process_tool_results",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "execute_pending_delegation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-004",
+      "req_name": "Empty-turn allowance and tool-call correction nudge",
+      "functions": [
+        {
+          "name": "get_tier_allowed_tools",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-006",
+      "req_name": "Interrupt and pause semantics across nested loops",
+      "functions": [
+        {
+          "name": "handle_terminal_finish_reasons",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-007",
+      "req_name": "Engine-authored transcript shaping keeps the system prompt bit-stable",
+      "functions": [
+        {
+          "name": "process_tool_results",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-002",
+      "req_name": "Tool results always cross boundaries as a ServerResponse JSON envelope",
+      "functions": [
+        {
+          "name": "build_directive",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "extract_directive_array",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.0.2"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-010",
+      "req_name": "Per-identity MCP key authorization is opt-in but default-deny once enabled",
+      "functions": [
+        {
+          "name": "entropic_deserialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-012",
+      "req_name": "Tool calls pass an ordered precondition pipeline with typed rejection kinds",
+      "functions": [
+        {
+          "name": "check_authorization_gates",
+          "file": "include/entropic/mcp/tool_executor.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "check_dup_or_approval",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "1.9.4"
+        },
+        {
+          "name": "check_call_preconditions",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "check_authorization_gates",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.8"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-015",
+      "req_name": "Duplicates, errors, and denials return corrective guidance, not bare failure",
+      "functions": [
+        {
+          "name": "check_dup_or_approval",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "1.9.4"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-024",
+      "req_name": "Engine-level entropic.* tools validate their arguments and emit typed directives",
+      "functions": [
+        {
+          "name": "dir_stop",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4"
+        },
+        {
+          "name": "dir_clear_todos",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4"
+        },
+        {
+          "name": "dir_inject",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4"
+        },
+        {
+          "name": "dir_notify",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4"
+        },
+        {
+          "name": "build_complete_directive",
+          "file": "src/mcp/tool_executor.cpp",
           "version": "2.3.7"
         },
         {
-          "name": "spec_accept_round",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.3.7"
-        },
-        {
-          "name": "spec_check_preconditions",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11 [reviewed]"
-        },
-        {
-          "name": "spec_init_sampler_and_decoder",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.10.4"
-        },
-        {
-          "name": "spec_init_run",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.10.4"
-        },
-        {
-          "name": "spec_run_loop",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11"
-        },
-        {
-          "name": "spec_run_from_tokens",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.10.4"
-        },
-        {
-          "name": "generate_speculative_with_draft",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.6"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-018",
-      "req_name": "Same-prefix batch generation is gated, per-request-constrained and seq-safe",
-      "functions": [
-        {
-          "name": "batch_error_result",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.0"
-        },
-        {
-          "name": "prepare_batch_seqs",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0"
-        },
-        {
-          "name": "prefill_shared_and_fanout",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0"
-        },
-        {
-          "name": "prefill_batch_suffixes",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.0"
-        },
-        {
-          "name": "sample_batch_active",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.0"
-        },
-        {
-          "name": "run_batch_gen_loop",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.0"
-        },
-        {
-          "name": "build_batch_results",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.0"
-        },
-        {
-          "name": "release_temp_seqs",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0"
-        },
-        {
-          "name": "run_batched_decode",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0"
-        },
-        {
-          "name": "do_generate_batch",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.0"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-019",
-      "req_name": "Model pool dedup and VRAM residency policy govern which tier is resident",
-      "functions": [
-        {
-          "name": "apply_cpu_side_params",
-          "file": "src/inference/llama_cpp_backend.cpp",
+          "name": "build_directive",
+          "file": "src/mcp/tool_executor.cpp",
           "version": "2.14.7"
-        },
-        {
-          "name": "model_file_loads",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0"
-        },
-        {
-          "name": "reset_model_file_loads",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0"
         }
       ]
     },
     {
-      "req_id": "REQ-INFER-024",
-      "req_name": "Backends declare capabilities and expose state and log-probability introspection",
+      "req_id": "REQ-MCP-028",
+      "req_name": "An identity's bash_commands restricts bash.execute at dispatch",
       "functions": [
         {
-          "name": "do_evaluate_logprobs",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "1.10.2"
+          "name": "resolve_bash_commands",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.14.8"
         },
         {
-          "name": "allocate_temp_seq_id",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.0"
+          "name": "set_bash_commands_resolver",
+          "file": "include/entropic/mcp/tool_executor.h",
+          "version": "2.14.8"
         },
         {
-          "name": "release_temp_seq_id",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "1.10.2"
+          "name": "check_bash_commands",
+          "file": "include/entropic/mcp/tool_executor.h",
+          "version": "2.14.8"
         },
         {
-          "name": "extract_token_logprob",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "1.9.10"
+          "name": "resolve_bash_commands",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
         },
         {
-          "name": "do_backend_name",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "1.9.13"
+          "name": "bash_entry_matches",
+          "file": "src/mcp/bash_allowlist.h",
+          "version": "2.14.8"
         },
         {
-          "name": "do_info",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "1.9.13"
+          "name": "bash_command_refusal",
+          "file": "src/mcp/bash_allowlist.h",
+          "version": "2.14.8"
         },
         {
-          "name": "do_clear_state",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "1.9.13"
+          "name": "check_bash_commands",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.8"
         },
         {
-          "name": "do_save_state",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.4.0"
-        },
-        {
-          "name": "do_restore_state",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.4.0"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-025",
-      "req_name": "Multimodal input is bounded, tier-gated and degrades gracefully",
-      "functions": [
-        {
-          "name": "any_image_in",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.8"
-        },
-        {
-          "name": "strip_image_parts",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.8"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-027",
-      "req_name": "Expert-tensor offload places routed experts on the host while attention and KV stay resident (EXPERIMENTAL)",
-      "functions": [
-        {
-          "name": "build_load_mparams",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "do_load_active",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.7"
+          "name": "check_authorization_gates",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.8"
         }
       ]
     }

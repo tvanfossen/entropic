@@ -1240,6 +1240,20 @@ public:
     std::vector<std::string> declared_phases(const std::string& tier) const;
 
     /**
+     * @brief The bash_commands in force for (tier, phase) (v2.14.8, gh#257).
+     *
+     * The phase's list wins when the phase sets one; otherwise the tier's.
+     *
+     * @param tier Tier name.
+     * @param phase Active phase.
+     * @return The list, or nullopt when neither declares one (unrestricted).
+     * @req REQ-MCP-028
+     * @version 2.14.8
+     */
+    std::optional<std::vector<std::string>> resolve_bash_commands(
+        const std::string& tier, const std::string& phase) const;
+
+    /**
      * @brief Mark a tier as relay-on-single-delegate.
      *
      * When this tier is the active (lead) tier and exactly one delegate

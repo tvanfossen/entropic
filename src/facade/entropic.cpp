@@ -589,7 +589,7 @@ static void warn_grammar_completion(const std::string& name,
  * @param data_dir Resolved data directory for identity files.
  * @param shared_prefix Prefix assembled from constitution + app context.
  * @utility
- * @version 2.14.8
+ * @version 2.14.8 [reviewed 2]
  */
 static void populate_tier_info(entropic_handle_t h,
                                const std::filesystem::path& data_dir,
@@ -617,6 +617,7 @@ static void populate_tier_info(entropic_handle_t h,
             .value_or(std::vector<std::string>{});
         // gh#255 (v2.14.8): the identity's phases, applied per generation.
         if (parsed.frontmatter.phases) { info.phases = *parsed.frontmatter.phases; }
+        info.bash_commands = parsed.frontmatter.bash_commands;  // gh#257
         h->engine->set_tier_info(name, info);
     }
 }
@@ -1023,10 +1024,13 @@ static void apply_identity_frontmatter(
 
 /**
  * @brief Cache per-tier frontmatter fields from identity files.
+ *
+ * v2.14.8 (gh#257): also wires the executor's bash_commands resolver.
+ *
  * @param h Engine handle with config + engine constructed.
  * @param data_dir Bundled data directory.
  * @req REQ-API-013
- * @version 2.5.2
+ * @version 2.14.8
  */
 static void cache_tier_allowed_tools(
     entropic_handle_t h,
@@ -1051,6 +1055,11 @@ static void cache_tier_allowed_tools(
     // keeps this order-independent vs wire_tool_executor.
     if (h->tool_executor) {
         h->tool_executor->set_tier_allowed_tools(&h->tier_allowed_tools);
+        // gh#257 (v2.14.8): bash.execute is checked against bash_commands.
+        h->tool_executor->set_bash_commands_resolver(
+            [h](const std::string& tier, const std::string& phase) {
+                return h->engine->resolve_bash_commands(tier, phase);
+            });
     }
 }
 

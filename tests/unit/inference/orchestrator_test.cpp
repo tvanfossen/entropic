@@ -308,6 +308,23 @@ SCENARIO("v2.14.7: the bundled profiles exist after initialize",
     std::filesystem::remove(fake, ec);
 }
 
+// gh#235 (v2.14.7): the target is loaded before the MTP head is attached, so
+// the orchestrator must turn repacking off before the first load.
+SCENARIO("v2.14.7: an MTP tier reaches its backend with CPU repacking off",
+         "[inference][orchestrator_unit][mtp][gh235][2.14.7][REQ-INFER-015]")
+{
+    auto fake = make_placeholder_gguf("mtp_repack");
+    auto config = make_load_failure_config(fake);
+    config.models.tiers["lead"].speculative_mtp = true;
+    entropic::ModelOrchestrator orch;
+    orch.initialize(config);
+    auto* backend = orch.get_backend("lead");
+    REQUIRE(backend != nullptr);
+    CHECK_FALSE(backend->config().cpu_weight_repack);
+    std::error_code ec;
+    std::filesystem::remove(fake, ec);
+}
+
 SCENARIO("Orchestrator drives create_tier_backends + activation failure",
          "[v2.3.10][inference][orchestrator_unit][failure-mode]")
 {

@@ -16,6 +16,7 @@
 #include "llama_cpp_backend.h"
 #include <entropic/mcp/utf8_sanitize.h>
 #include "cpu_only_offload.h"  // gh#235: gpu_layers 0 is CPU-only
+#include "mtp_repack.h"       // gh#235: MTP tiers load unrepacked
 #include "cpu_threads.h"  // gh#228: physical-core thread defaults
 #include "generation_summary.h"  // gh#151: one summary line, both paths
 #include "grammar_source.h"
@@ -376,7 +377,7 @@ llama_model* load_tier_model(const char* path,
  *            `llama_model_default_params()`.
  * @return Default params overridden with the tier's GPU layers, mmap mode, split mode, main GPU and expert-offload buffer types.
  * @req REQ-INFER-027
- * @version 2.14.7
+ * @version 2.14.7 [reviewed 2]
  */
 llama_model_params build_load_mparams(
     const entropic::ModelConfig& cfg,
@@ -399,6 +400,8 @@ llama_model_params build_load_mparams(
                          cfg.offload_kqv_explicit)) {
         m.devices = kNoDevices;
     }
+    // gh#235: an MTP tier loads unrepacked, or its drafts are all rejected.
+    m.use_extra_bufts = cfg.cpu_weight_repack;
     return m;
 }
 
@@ -938,22 +941,72 @@ static int effective_n_draft(int n_max) {
  * shared KV dimensions match. Idempotent when the live head already
  * matches head_path; otherwise tears the stale head down and rebuilds.
  *
- * @utility
- * @version 2.11.0
+ * v2.14.7 (gh#235): refused, with a typed error, for a target loaded with
+ * CPU weight repacking and some weights on the CPU. Every draft would be
+ * rejected and decode would crawl. The orchestrator loads MTP tiers
+ * unrepacked; this catches a caller that builds a backend directly.
+ *
+ * @param head_path Path to the MTP head GGUF.
+ * @param n_max Draft window.
+ * @return true when the head context is live; false, with last_error_, on a
+ *         refusal or a failed load.
+ * @req REQ-INFER-015
+ * @version 2.14.7
  */
 bool LlamaCppBackend::setup_mtp_draft(const std::string& head_path, int n_max) {
     mtp_n_max_ = effective_n_draft(n_max);
     if (mtp_draft_ctx_ != nullptr && mtp_head_path_ == head_path) {
         return true;  // live head already bound to this ctx_
     }
+    const auto& cfg = config();
+    const bool gpu_present =
+        ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU) != nullptr
+        && !cpu_only_devices(cfg.gpu_layers, cfg.offload_kqv,
+                             cfg.offload_kqv_explicit);
+    if (cfg.cpu_weight_repack
+        && target_weights_on_cpu(cfg.gpu_layers, cfg.cpu_moe_layers,
+                                 llama_model_n_layer(model_), gpu_present)) {
+        last_error_ = "MTP needs the target loaded without CPU weight "
+                      "repacking (cpu_weight_repack: false) when any of its "
+                      "weights are on the CPU: repacked, every draft is "
+                      "rejected (gh#235)";
+        logger->error("{}", last_error_);
+        return false;
+    }
     teardown_mtp_draft();
     return build_mtp_head(head_path);
 }
 
 /**
+ * @brief Model params for an MTP head: placed, and repacked or not, as its
+ *        target is (gh#106, gh#235).
+ *
+ * The head shares the target's KV, so it sees the same devices. That was
+ * first blamed for the two-device CPU handle's 15 minutes of silence. The
+ * cause was CPU weight repacking (mtp_repack.h).
+ *
+ * @param cfg The target's model config.
+ * @return Params for llama_model_load_from_file.
+ * @req REQ-INFER-015
+ * @version 2.14.7
+ */
+static llama_model_params mtp_head_mparams(const entropic::ModelConfig& cfg) {
+    llama_model_params mparams = llama_model_default_params();
+    mparams.n_gpu_layers = cfg.gpu_layers;     // head is tiny — follow target
+    mparams.load_mode = LLAMA_LOAD_MODE_MMAP;  // mmap, never mlock
+    static ggml_backend_dev_t kNoDevices[] = {nullptr};
+    if (cpu_only_devices(cfg.gpu_layers, cfg.offload_kqv,
+                         cfg.offload_kqv_explicit)) {
+        mparams.devices = kNoDevices;
+    }
+    mparams.use_extra_bufts = cfg.cpu_weight_repack;
+    return mparams;
+}
+
+/**
  * @brief Load the MTP head GGUF + create its shared-KV context (gh#106).
  * @utility
- * @version 2.14.7
+ * @version 2.14.7 [reviewed 2]
  */
 bool LlamaCppBackend::build_mtp_head(const std::string& head_path) {
     if (ctx_ == nullptr) {
@@ -967,17 +1020,7 @@ bool LlamaCppBackend::build_mtp_head(const std::string& head_path) {
                       "none configured";
         return false;
     }
-    llama_model_params mparams = llama_model_default_params();
-    mparams.n_gpu_layers = config().gpu_layers;  // head is tiny — follow target
-    mparams.load_mode = LLAMA_LOAD_MODE_MMAP;    // mmap, never mlock (was use_mmap=true)
-    // v2.14.7 (gh#235): the head shares the target's KV, so it must see the
-    // same devices. A CPU-only target with a GPU-visible head hung the
-    // two-device test's CPU handle (no output for 15 minutes).
-    static ggml_backend_dev_t kNoDevices[] = {nullptr};
-    if (cpu_only_devices(config().gpu_layers, config().offload_kqv,
-                         config().offload_kqv_explicit)) {
-        mparams.devices = kNoDevices;
-    }
+    llama_model_params mparams = mtp_head_mparams(config());
     mtp_draft_model_ = llama_model_load_from_file(head_path.c_str(), mparams);
     if (mtp_draft_model_ != nullptr) {
         llama_context_params cparams = build_cparams(config());

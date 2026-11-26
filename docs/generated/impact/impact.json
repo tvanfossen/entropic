@@ -2,6 +2,22 @@
   "schema_version": 1,
   "entries": [
     {
+      "req_id": "REQ-HOOK-002",
+      "req_name": "Engine fires hooks at every lifecycle boundary, including a vetoable completion",
+      "functions": [
+        {
+          "name": "set_hooks",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "fire_vram_pressure",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
+        }
+      ]
+    },
+    {
       "req_id": "REQ-INFER-002",
       "req_name": "Teardown releases every model, context and adapter handle",
       "functions": [
@@ -17,13 +33,23 @@
       "req_name": "MTP speculative decode fails loud and never silently falls back",
       "functions": [
         {
-          "name": "mtp_prefill_and_seed",
+          "name": "setup_mtp_draft",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "mtp_run_loop",
+          "name": "mtp_head_mparams",
           "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "disable_repack_for_mtp_tiers",
+          "file": "src/inference/mtp_repack.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "target_weights_on_cpu",
+          "file": "src/inference/mtp_repack.h",
           "version": "2.14.7"
         }
       ]
@@ -36,6 +62,16 @@
           "name": "apply_cpu_side_params",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.7"
+        },
+        {
+          "name": "refuse_residency",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "apply_tier_profile",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
         }
       ]
     },
@@ -46,7 +82,7 @@
         {
           "name": "build_load_mparams",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.7"
+          "version": "2.14.7 [reviewed 2]"
         },
         {
           "name": "do_load_active",

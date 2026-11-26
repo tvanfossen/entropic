@@ -74,7 +74,7 @@ std::string extract_latest_user_message(const std::vector<Message>& messages) {
  *
  * @param config Full engine config.
  * @return true on success.
- * @utility
+ * @req REQ-INFER-019
  * @version 2.14.7
  */
 bool ModelOrchestrator::create_tier_backends(const ParsedConfig& config) {
@@ -373,7 +373,8 @@ bool ModelOrchestrator::resolve_mtp_effective(const std::string& tier_name) cons
 /**
  * @brief Run a generate call through speculative (if enabled+pair
  *        compatible) or fall back to plain decode.
- * @utility
+ * @return The generation result.
+ * @req REQ-INFER-016
  * @version 2.9.4
  */
 GenerationResult ModelOrchestrator::run_generate_dispatch(
@@ -545,7 +546,8 @@ bool ModelOrchestrator::try_speculative_route_streaming(
  *
  * gh#108: passes an EMPTY std::function (not a bound no-op lambda) so the MTP
  * path can distinguish non-streaming from streaming by callback bound-ness.
- * @utility
+ * @return true when the speculative route handled the call (result filled).
+ * @req REQ-INFER-016
  * @version 2.9.4
  */
 bool ModelOrchestrator::try_speculative_route(
@@ -815,7 +817,7 @@ static void log_orchestration(const GenerationResult& result,
  * @param params Generation parameters.
  * @param tier_name Explicit tier or empty for routing.
  * @return GenerationResult.
- * @utility
+ * @req REQ-INFER-020
  * @version 2.13.0
  */
 GenerationResult ModelOrchestrator::generate(
@@ -873,7 +875,8 @@ GenerationResult ModelOrchestrator::generate(
  * gh#154 (v2.13.0): carries the same pre-model tier-grammar gate as the
  * other overload — one rule, every entry point.
  *
- * @utility
+ * @return The generation result.
+ * @req REQ-INFER-020
  * @version 2.13.0
  */
 GenerationResult ModelOrchestrator::generate(
@@ -955,7 +958,8 @@ const std::string& batch_arm_tier(const std::vector<std::string>& tiers,
  * batch — a single decode over a shared prefill cannot run
  * half-constrained.
  *
- * @utility
+ * @return One GenerationResult per request, in request order.
+ * @req REQ-INFER-018
  * @version 2.13.0
  */
 std::vector<GenerationResult> ModelOrchestrator::generate_batch(
@@ -1010,7 +1014,7 @@ std::vector<GenerationResult> ModelOrchestrator::generate_batch(
  * @param tiers Per-request tier names ("" = `lead`).
  * @param lead Lead tier name.
  * @param resolved Grammar-resolved params, staged in place.
- * @utility
+ * @req REQ-INFER-018
  * @version 2.13.0
  */
 void ModelOrchestrator::stage_batch_arms(
@@ -1955,7 +1959,8 @@ RoutingResult ModelOrchestrator::last_routing_result() const {
 
 /**
  * @brief Last used tier name.
- * @utility
+ * @return The tier name; empty before any generation.
+ * @req REQ-INFER-020
  * @version 1.8.2
  */
 std::string ModelOrchestrator::last_used_tier() const {
@@ -1989,7 +1994,8 @@ std::vector<std::string> ModelOrchestrator::loaded_models() const {
 
 /**
  * @brief All configured tier names.
- * @utility
+ * @return Every configured tier name.
+ * @req REQ-INFER-020
  * @version 2.1.11
  */
 std::vector<std::string> ModelOrchestrator::available_models() const {
@@ -2189,7 +2195,7 @@ ChatAdapter* ModelOrchestrator::get_adapter(const std::string& tier_name) const 
  * @brief Deactivate any active LoRA adapter.
  * @param ctx llama_context to clear from.
  * @return true if an adapter was deactivated.
- * @utility
+ * @req REQ-INFER-023
  * @version 1.9.2
  */
 bool ModelOrchestrator::deactivate_if_active(llama_context* ctx) {
@@ -2289,7 +2295,7 @@ void ModelOrchestrator::preload_adapters_for_model(
  * Scans ENTROPIC_DATA_DIR/grammars/ for .gbnf files and registers
  * each with the grammar registry.
  *
- * @utility
+ * @req REQ-INFER-007
  * @version 2.0.6
  */
 void ModelOrchestrator::load_bundled_grammars() {
@@ -2318,7 +2324,7 @@ void ModelOrchestrator::load_bundled_grammars() {
  *
  * @param grammar_dir Path to directory containing .gbnf files.
  * @return Number of grammars loaded.
- * @utility
+ * @req REQ-INFER-007
  * @version 2.0.6
  */
 size_t ModelOrchestrator::load_grammars_from(
@@ -2385,7 +2391,7 @@ std::string ModelOrchestrator::select_vision_tier() const {
  *
  * @return Pointer to the loaded llama_model, or nullptr when no main
  *         tier is loaded or the backend is not LlamaCppBackend.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 static llama_model* resolve_target_model(
@@ -2879,7 +2885,7 @@ void ModelOrchestrator::ensure_vram_budget() {
  * @brief Whether initialize() should probe the device now (gh#198).
  * @param config Parsed engine config.
  * @return true unless defer_load is set and there is no env override.
- * @utility
+ * @req REQ-INFER-019
  * @version 2.14.0
  */
 bool ModelOrchestrator::budget_resolves_at_init(const ParsedConfig& config) {
@@ -2922,7 +2928,8 @@ size_t ModelOrchestrator::estimate_footprint_bytes(
 
 /**
  * @brief Public footprint accessor — memoizes via tier_footprint_bytes_.
- * @utility
+ * @return The tier's estimated footprint in bytes.
+ * @req REQ-INFER-019
  * @version 2.2.4
  */
 size_t ModelOrchestrator::tier_footprint_bytes(
@@ -2939,7 +2946,7 @@ size_t ModelOrchestrator::tier_footprint_bytes(
 
 /**
  * @brief Register / replace / clear the residency observer.
- * @utility
+ * @req REQ-INFER-019
  * @version 2.2.4
  */
 void ModelOrchestrator::set_residency_observer(ResidencyObserverFn cb) {
@@ -2984,7 +2991,7 @@ void ModelOrchestrator::fire_residency_observer(
  * @param vram_reserve_mb Configured headroom reserve.
  * @param last_ms Last activation time (ms).
  * @return JSON entry object.
- * @utility
+ * @req REQ-INFER-019
  * @version 2.3.7
  */
 static nlohmann::json make_residency_entry(
@@ -3034,7 +3041,7 @@ void ModelOrchestrator::forget_session_kv(const std::string& session_key) {
 /**
  * @brief Serialize the current VRAM residency snapshot to JSON.
  * @return JSON object describing budget, tiers and footprints.
- * @utility
+ * @req REQ-INFER-019
  * @version 2.14.0
  */
 std::string ModelOrchestrator::residency_snapshot_json() const {

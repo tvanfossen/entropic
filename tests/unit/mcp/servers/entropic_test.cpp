@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -641,4 +642,32 @@ TEST_CASE("gh#162: a requires_context tier refuses a contextless delegation",
     CHECK(extract_directive_types(pipe_refused).empty());
     CHECK(extract_result(pipe_refused).find("requires context")
           != std::string::npos);
+}
+
+// v2.14.7 gate: the delegate RESULT's max_turns was described as "-1 = the
+// tier's own limit". The model reads the output schema too: E4B sent an
+// explicit max_turns:-1, was refused (minimum 1), retried with 1, and its
+// child got a single iteration. -1 is only the engine's echo of an OMITTED
+// max_turns, and the description must say so and say not to send it.
+TEST_CASE("v2.14.7: a delegation result's max_turns is described as an echo, not a value to send",
+          "[entropic][delegate][2.14.7][REQ-MCP-024]") {
+    for (const char* tool : {"delegate", "resume_delegation"}) {
+        INFO(tool);
+        std::ifstream f(std::string(TEST_DATA_DIR) + "/tools/entropic/"
+                        + tool + ".json");
+        REQUIRE(f.good());
+        const auto def = json::parse(f);
+        std::string desc;
+        for (const auto& branch : def["outputSchema"]["oneOf"]) {
+            const auto& props = branch.value("properties", json::object());
+            if (props.contains("max_turns")) {
+                desc = props["max_turns"].value("description", "");
+            }
+        }
+        REQUIRE_FALSE(desc.empty());
+        CHECK(desc.find("omitted") != std::string::npos);
+        CHECK(desc.find("not a value to send") != std::string::npos);
+        // and the input it echoes still refuses a sentinel
+        CHECK(def["inputSchema"]["properties"]["max_turns"]["minimum"] == 1);
+    }
 }

@@ -375,7 +375,9 @@ static size_t carry_context(const nlohmann::json& args,
  *         `requires_context` error with NO directives (gh#162).
  * @req REQ-MCP-024
  * @req REQ-DELEG-006
- * @version 2.14.0
+ *
+ * v2.14.7: an omitted max_turns is logged as "omitted", not as -1.
+ * @version 2.14.7
  */
 ServerResponse DelegateTool::execute(const std::string& args_json) {
     auto args = nlohmann::json::parse(args_json);
@@ -405,8 +407,11 @@ ServerResponse DelegateTool::execute(const std::string& args_json) {
                 "lines/note) the delegate should read."), {}};
     }
 
+    // v2.14.7 gate: an omitted max_turns is logged as omitted. Printing the
+    // internal -1 read as if the model had sent -1 (a consumer counted 728).
     logger->info("[delegate] target='{}' task='{}' max_turns={} context={}",
-                 target, task, max_turns, refs);
+                 target, task,
+                 max_turns > 0 ? std::to_string(max_turns) : "omitted", refs);
 
     Directive delegate_d;
     delegate_d.type = ENTROPIC_DIRECTIVE_DELEGATE;
@@ -1579,7 +1584,9 @@ public:
  *         `invalid_args` error with NO directives — validation precedes any directive
  *         emission.
  * @req REQ-MCP-024
- * @version 2.14.0
+ *
+ * v2.14.7: an omitted max_turns is logged as "omitted", not as -1.
+ * @version 2.14.7
  */
 ServerResponse ResumeDelegationTool::execute(const std::string& args_json) {
     auto args = nlohmann::json::parse(args_json, nullptr, false);
@@ -1599,7 +1606,8 @@ ServerResponse ResumeDelegationTool::execute(const std::string& args_json) {
     }
     bool by_target = delegation_id.empty();
     logger->info("[resume_delegation] id='{}' target='{}' task='{}' "
-                 "max_turns={}", delegation_id, target, task, max_turns);
+                 "max_turns={}", delegation_id, target, task,
+                 max_turns > 0 ? std::to_string(max_turns) : "omitted");
 
     nlohmann::json result;
     result["action"] = "resume_delegation";

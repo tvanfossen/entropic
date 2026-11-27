@@ -1089,6 +1089,20 @@ private:
                             uint64_t file_bytes) const;
 
     /**
+     * @brief Write a derived auto placement into the tier's config (gh#243).
+     * @param tier_name Tier being resolved.
+     * @param shape The model's shape.
+     * @param placement The placement to apply (known).
+     * @param file_bytes Size of the tier's GGUF.
+     * @utility
+     * @version 2.14.8
+     */
+    void apply_auto_placement(const std::string& tier_name,
+                              const GgufShape& shape,
+                              const AutoPlacement& placement,
+                              uint64_t file_bytes);
+
+    /**
      * @brief Refuse an explicit config that provably cannot work (gh#148).
      * @param tier_name Tier being admitted.
      * @return true to proceed; false with `last_residency_error_` set.

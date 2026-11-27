@@ -79,7 +79,37 @@ struct AutoPlacement {
     /// states the margin so the operator can decide otherwise.
     uint64_t margin_bytes = 0;
     const char* reason = "";  ///< Why this placement, for the operator's log.
+    /// @brief gh#243 (v2.14.8): the shape was read and no placement fits,
+    ///        as distinct from an unreadable shape (known is false for both).
+    bool nothing_fits = false;
 };
+
+/**
+ * @brief What gpu_layers: auto does with a derived placement (gh#243).
+ * @version 2.14.8
+ */
+enum class AutoLayersAction {
+    apply,             ///< Write the placement into the tier's config.
+    keep_config,       ///< Nothing fits: leave the operator's config.
+    weights_estimate,  ///< Shape unreadable: the weights-only fallback.
+};
+
+/**
+ * @brief Map a placement to what auto does with it (gh#243).
+ * @param p Placement from derive_auto_placement.
+ * @return The action.
+ * @req REQ-INFER-019
+ * @version 2.14.8
+ */
+inline AutoLayersAction auto_layers_action(const AutoPlacement& p) {
+    AutoLayersAction a = AutoLayersAction::weights_estimate;
+    if (p.known) {
+        a = AutoLayersAction::apply;
+    } else if (p.nothing_fits) {
+        a = AutoLayersAction::keep_config;
+    }
+    return a;
+}
 
 /// @brief Measured compute scratch for ONE context at a 512-token ubatch
 ///        (vram_footprint.h: 1222 MiB, gemma-4 E4B with an MTP head).
@@ -329,7 +359,9 @@ inline bool try_smaller_ubatch(const GgufShape& shape,
  *         or nothing fits, and the caller must then leave the configuration
  *         as the operator wrote it.
  * @req REQ-INFER-019
- * @version 2.13.2
+ *
+ * v2.14.8 (gh#243): nothing fitting sets nothing_fits.
+ * @version 2.14.8
  */
 inline AutoPlacement derive_auto_placement(const GgufShape& shape,
                                            const FootprintInputs& base,
@@ -366,6 +398,7 @@ inline AutoPlacement derive_auto_placement(const GgufShape& shape,
         && !try_expert_offload(shape, base, budget, &out)
         && !try_fewer_layers(shape, base, budget, &out)) {
         out.reason = "nothing fits, even with no layers offloaded";
+        out.nothing_fits = true;  // gh#243: not an unreadable shape
         return out;
     }
     // The budget already has the compute allowance netted out, so this is

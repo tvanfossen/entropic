@@ -46,16 +46,22 @@ constexpr uint64_t kPartialOffloadReserveBytes = 2048ull * 1024 * 1024;
  *                 layers than fit — the dangerous direction. Underestimating
  *                 merely leaves GPU capacity unused. Pass the real value
  *                 when it is known.
+ * @param operator_reserve_bytes The operator's vram_reserve_mb, in bytes
+ *        (gh#243), charged on top of the fixed allowance.
  * @return Layer count in [0, n_layers]; 0 when nothing fits.
  * @req REQ-INFER-019
- * @version 2.12.0
+ * @version 2.14.8
  */
 inline int partial_gpu_layers_for(uint64_t file_bytes,
                                   uint64_t free_vram_bytes,
-                                  int n_layers = 30) {
+                                  int n_layers = 30,
+                                  uint64_t operator_reserve_bytes = 0) {
     if (file_bytes == 0 || n_layers <= 0) { return 0; }
-    if (free_vram_bytes <= kPartialOffloadReserveBytes) { return 0; }
-    const uint64_t budget = free_vram_bytes - kPartialOffloadReserveBytes;
+    // gh#243 (v2.14.8): the operator's vram_reserve_mb is charged on top of
+    // the fixed allowance, as on every other budget path.
+    const uint64_t reserve = kPartialOffloadReserveBytes + operator_reserve_bytes;
+    if (free_vram_bytes <= reserve) { return 0; }
+    const uint64_t budget = free_vram_bytes - reserve;
     // Per-layer cost approximated from the file: exact enough to choose a
     // split, and it needs no GGUF metadata this header refuses to read.
     const uint64_t per_layer =

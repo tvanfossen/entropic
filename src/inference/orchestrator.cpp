@@ -1371,6 +1371,33 @@ void ModelOrchestrator::log_fit_recommendation(
 }
 
 /**
+ * @brief Write a derived auto placement into the tier's config (gh#243).
+ *
+ * Extracted from resolve_auto_gpu_layers. v2.13.2: n_ubatch is only ever
+ * LOWERED, and only when that is what bought full residency; 0 means auto
+ * did not touch it, so an operator's own value is preserved unless it was
+ * the thing standing between them and the whole model on the card.
+ *
+ * @param tier_name Tier being resolved.
+ * @param shape The model's shape.
+ * @param placement The placement to apply (known).
+ * @param file_bytes Size of the tier's GGUF.
+ * @utility
+ * @version 2.14.8
+ */
+void ModelOrchestrator::apply_auto_placement(const std::string& tier_name,
+                                             const GgufShape& shape,
+                                             const AutoPlacement& placement,
+                                             uint64_t file_bytes) {
+    auto it = config_.models.tiers.find(tier_name);
+    if (it == config_.models.tiers.end()) { return; }
+    log_auto_placement(tier_name, shape, placement, file_bytes);
+    it->second.gpu_layers = placement.gpu_layers;
+    it->second.cpu_moe_layers = placement.cpu_moe_layers;
+    if (placement.n_ubatch > 0) { it->second.n_ubatch = placement.n_ubatch; }
+}
+
+/**
  * @brief Resolve `gpu_layers: auto` against measured free VRAM (gh#148).
  *
  * Writes the derived split into the tier's config so the activation that
@@ -1390,7 +1417,9 @@ void ModelOrchestrator::log_fit_recommendation(
  * @param tier_name Tier being admitted.
  * @utility
  * @req REQ-INFER-019
- * @version 2.14.6
+ *
+ * v2.14.8: nothing fitting keeps the operator's config (gh#243).
+ * @version 2.14.8
  */
 void ModelOrchestrator::resolve_auto_gpu_layers(const std::string& tier_name) {
     auto it = config_.models.tiers.find(tier_name);
@@ -1414,19 +1443,21 @@ void ModelOrchestrator::resolve_auto_gpu_layers(const std::string& tier_name) {
     const AutoPlacement placement = derive_tier_auto_placement(
         it->second, static_cast<uint64_t>(file_bytes), vram_budget_bytes_,
         config_.vram_reserve_mb, resident_draft_bytes(), shape);
-    if (!placement.known) {
+    const AutoLayersAction action = auto_layers_action(placement);
+    if (action == AutoLayersAction::keep_config) {
+        // gh#243 (v2.14.8): the shape WAS read and nothing fits under the
+        // reserve. Leave the operator's config; the footprint gate that
+        // follows refuses the tier typed (TIER_MODEL_TOO_LARGE).
+        logger->warn("[residency] tier '{}': gpu_layers=auto found no "
+                     "placement that fits {} MiB free with a {} MiB reserve "
+                     "({}) — keeping gpu_layers={}", tier_name,
+                     vram_budget_bytes_ / (1024 * 1024), config_.vram_reserve_mb,
+                     placement.reason, it->second.gpu_layers);
+    } else if (action == AutoLayersAction::weights_estimate) {
         fall_back_to_weights_estimate(tier_name, file_bytes, placement.reason);
-        return;
+    } else {
+        apply_auto_placement(tier_name, shape, placement, file_bytes);
     }
-
-    log_auto_placement(tier_name, shape, placement, file_bytes);
-    it->second.gpu_layers = placement.gpu_layers;
-    it->second.cpu_moe_layers = placement.cpu_moe_layers;
-    // v2.13.2: only ever LOWERED, and only when that is what bought full
-    // residency. 0 means auto did not touch it, so an operator's own value
-    // is preserved unless it was the thing standing between them and the
-    // whole model on the card.
-    if (placement.n_ubatch > 0) { it->second.n_ubatch = placement.n_ubatch; }
 }
 
 /**
@@ -1458,13 +1489,17 @@ uint64_t ModelOrchestrator::resident_draft_bytes() const {
  * @param file_bytes Size of the tier's GGUF.
  * @param why Why the shape was unusable, for the log.
  * @utility
- * @version 2.13.1
+ *
+ * v2.14.8: the weights-only fallback charges vram_reserve_mb (gh#243).
+ * @version 2.14.8
  */
 void ModelOrchestrator::fall_back_to_weights_estimate(
     const std::string& tier_name, uint64_t file_bytes, const char* why) {
     auto it = config_.models.tiers.find(tier_name);
     if (it == config_.models.tiers.end()) { return; }
-    const int layers = partial_gpu_layers_for(file_bytes, vram_budget_bytes_);
+    const int layers = partial_gpu_layers_for(  // gh#243: reserve charged
+        file_bytes, vram_budget_bytes_, 30,
+        static_cast<uint64_t>(config_.vram_reserve_mb) * 1024ull * 1024ull);
     logger->warn("[residency] tier '{}': gpu_layers=auto could not read the "
                  "model's shape ({}) — falling back to the weights-only "
                  "estimate, {} layers", tier_name, why, layers);

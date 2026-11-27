@@ -1099,3 +1099,11 @@ It owns all subsystems and controls their creation/destruction order.
     - `setup_mtp_draft` refuses, with a typed error, a repacked target that has CPU-resident weights, so a direct backend caller fails loud rather than crawling.
 
     The cost is the repack speed-up on CPU-resident weights of an MTP tier, which is a fair trade for drafts that are accepted at all. The dce2c3d attribution (the head seeing the GPU) was wrong. The original observation was correct but the cause was not, which is why the progress lines were added before anything else. **Rule:** "no output for N minutes" is not "hung"; instrument the loop before naming a cause.
+
+107. **A lazy tool-call grammar is armed on every decode path (v2.14.7, gh#241).** tool_choice AUTO renders a lazy grammar, one that binds once the model starts a call. `render_with_tools` kept the grammar but dropped `rendered->grammar_triggers`. So the speculative and MTP path built a lazy grammar with nothing to arm on, plain decode skipped it with an INFO line, and a started call was constrained nowhere. Only REQUIRED (non-lazy) was enforced.
+    - The triggers are captured with the grammar and have the same lifetime. They are stored the way `common_sampler_init` consumes them: WORD escaped, PATTERN_FULL anchored, TOKEN as an id (`grammar_triggers.h`). This keeps `common.h` out of the backend header, as `parse_parser_` does.
+    - Plain decode attaches the grammar with `llama_sampler_init_grammar_lazy_patterns` and no prefill. The speculative path receives the same lists back as `cps.grammar_triggers`, so both paths arm on the same thing.
+    - The eight speculative/MTP functions now take one `ToolCallGrammar` instead of the (gbnf, lazy, prefill) triple.
+    - A lazy grammar with no triggers can never arm. It is not attached, and that is an ERROR rather than INFO.
+
+    This changes decoding for every tools-staged turn, so it ships only behind a full model gate.

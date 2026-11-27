@@ -9,6 +9,8 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <entropic/inference/orchestrator.h>
 
@@ -240,6 +242,88 @@ entropic::ParsedConfig make_load_failure_config(
 }
 
 }  // namespace
+
+// gh#226 (v2.14.7): nothing called InferenceBackend::set_hooks in
+// production, so ON_MODEL_LOAD (and UNLOAD, ADAPTER_SWAP, VRAM_PRESSURE)
+// never fired for a host that registered them.
+SCENARIO("v2.14.7: the orchestrator hands the hook dispatch to its backends",
+         "[inference][orchestrator_unit][hooks][2.14.7][REQ-HOOK-002]")
+{
+    auto fake = make_placeholder_gguf("hooks");
+    static std::vector<int> fired;
+    fired.clear();
+    entropic::HookInterface hooks{};
+    hooks.fire_pre = [](void*, entropic_hook_point_t p, const char*,
+                        char** out) -> int {
+        fired.push_back(static_cast<int>(p));
+        *out = nullptr;
+        return 0;
+    };
+    hooks.fire_info = [](void*, entropic_hook_point_t p, const char*) {
+        fired.push_back(static_cast<int>(p));
+    };
+
+    entropic::ModelOrchestrator orch;
+    orch.set_hooks(hooks);
+    orch.initialize(make_load_failure_config(fake));  // load attempt fails
+
+    THEN("loading a tier fired ON_MODEL_LOAD") {
+        CHECK(std::find(fired.begin(), fired.end(),
+                        static_cast<int>(ENTROPIC_HOOK_ON_MODEL_LOAD))
+              != fired.end());
+    }
+    std::error_code ec;
+    std::filesystem::remove(fake, ec);
+}
+
+// gh#228 (v2.14.7): profiles were stored and never applied. A tier naming
+// one that is not registered is refused loudly rather than falling back.
+SCENARIO("v2.14.7: a tier naming an unregistered profile is refused",
+         "[inference][orchestrator_unit][profile][2.14.7][REQ-INFER-019]")
+{
+    auto fake = make_placeholder_gguf("profile");
+    auto config = make_load_failure_config(fake);
+    config.models.tiers["lead"].profile = "no_such_profile";
+    entropic::ModelOrchestrator orch;
+    orch.initialize(config);
+    CHECK(orch.last_residency_error() == ENTROPIC_ERROR_INVALID_CONFIG);
+    std::error_code ec;
+    std::filesystem::remove(fake, ec);
+}
+
+// gh#228 (v2.14.7): ProfileRegistry::load_bundled had no production caller,
+// so the four bundled profiles did not exist for a tier to name.
+SCENARIO("v2.14.7: the bundled profiles exist after initialize",
+         "[inference][orchestrator_unit][profile][2.14.7][REQ-INFER-019]")
+{
+    auto fake = make_placeholder_gguf("profile_bundled");
+    auto config = make_load_failure_config(fake);
+    config.models.tiers["lead"].profile = "background";
+    entropic::ModelOrchestrator orch;
+    orch.initialize(config);
+    CHECK(orch.profile_registry().has("balanced"));
+    CHECK(orch.profile_registry().has("background"));
+    CHECK(orch.last_residency_error() != ENTROPIC_ERROR_INVALID_CONFIG);
+    std::error_code ec;
+    std::filesystem::remove(fake, ec);
+}
+
+// gh#235 (v2.14.7): the target is loaded before the MTP head is attached, so
+// the orchestrator must turn repacking off before the first load.
+SCENARIO("v2.14.7: an MTP tier reaches its backend with CPU repacking off",
+         "[inference][orchestrator_unit][mtp][gh235][2.14.7][REQ-INFER-015]")
+{
+    auto fake = make_placeholder_gguf("mtp_repack");
+    auto config = make_load_failure_config(fake);
+    config.models.tiers["lead"].speculative_mtp = true;
+    entropic::ModelOrchestrator orch;
+    orch.initialize(config);
+    auto* backend = orch.get_backend("lead");
+    REQUIRE(backend != nullptr);
+    CHECK_FALSE(backend->config().cpu_weight_repack);
+    std::error_code ec;
+    std::filesystem::remove(fake, ec);
+}
 
 SCENARIO("Orchestrator drives create_tier_backends + activation failure",
          "[v2.3.10][inference][orchestrator_unit][failure-mode]")

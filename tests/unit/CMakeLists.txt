@@ -23,6 +23,8 @@ target_link_libraries(entropic-tests PRIVATE
 # v1.8.1: Config + Prompts tests
 add_executable(entropic-config-tests
     config/bundled_models_test.cpp
+    # v2.14.7 (gh#184): a truncated model file is never taken as installed.
+    config/download_verdict_test.cpp
     config/validate_test.cpp
     config/loader_test.cpp
     config/app_context_content_test.cpp
@@ -40,6 +42,7 @@ add_executable(entropic-config-tests
 
 target_include_directories(entropic-config-tests PRIVATE
     ${PROJECT_SOURCE_DIR}/src/config
+    ${PROJECT_SOURCE_DIR}/src/cli  # v2.14.7: download_verdict.h
 )
 
 target_link_libraries(entropic-config-tests PRIVATE
@@ -88,6 +91,10 @@ add_executable(entropic-inference-tests
     inference/tier_grammar_gate_test.cpp
     inference/empty_content_diagnosis_test.cpp
     inference/vram_footprint_test.cpp
+    # v2.14.7 (gh#235): KV priced from the attention shape.
+    inference/kv_shape_test.cpp
+    # v2.14.7 (gh#235): an MTP tier loads without CPU weight repacking.
+    inference/mtp_repack_test.cpp
     # gh#136 (v2.10.4): 316 sanitized at INGRESS, not per-egress-site.
     inference/utf8_ingress_invariant_test.cpp
     # gh#134/gh#58 (v2.10.4): the new per-turn staged backend state must be
@@ -166,6 +173,10 @@ add_executable(entropic-inference-tests
     inference/gemma4_required_grammar_test.cpp
     # v2.14.6: an unreadable Gemma 4 call span is never silently dropped.
     inference/gemma4_dropped_tool_text_test.cpp
+    # v2.14.7 (gh#222): a call missing a required argument is kept.
+    inference/response_parse_prefer_test.cpp
+    # v2.14.7 (gh#228): physical-core thread defaults, batch threads set.
+    inference/cpu_threads_test.cpp
     # v2.3.10: REAL llama.cpp paths for LlamaCppTokenizer + do_load /
     # do_unload using vocab-only ggml-vocab-*.gguf fixtures (CPU-only,
     # sub-100MB). Pushes llama_cpp_tokenizer.cpp 0% → ~100% and the
@@ -420,6 +431,10 @@ add_executable(entropic-mcp-tests
     # gh#158 (v2.13.0): the root lock's owner / shared / exclusive rules
     mcp/tool_root_lock_test.cpp
     mcp/tool_calling_loop_test.cpp
+    # v2.14.7: ON_COMPLETE rejection through the registry reaches the model.
+    mcp/complete_rejection_loop_test.cpp
+    # v2.14.7 (gh#253): every emitted directive reaches its handler.
+    mcp/directive_wiring_test.cpp
     # Per-server behavioral tests
     mcp/servers/filesystem_test.cpp
     # gh#203 (v2.14.0): outputSchema contract tests.
@@ -537,6 +552,10 @@ if(ENTROPIC_STORAGE_SQLITE)
 
     # database_test.cpp uses sqlite3 API directly for stmt binding
     target_link_libraries(entropic-storage-tests PRIVATE SQLite::SQLite3)
+    # v2.14.7 (gh#224): the header-only storage serializer the engine writes
+    # with, round-tripped through the real backend.
+    target_include_directories(entropic-storage-tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/core)
 endif()
 
 # v1.8.9: C API stabilization tests

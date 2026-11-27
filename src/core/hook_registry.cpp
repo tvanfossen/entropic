@@ -116,12 +116,21 @@ std::vector<HookEntry> HookRegistry::snapshot(
 
 /**
  * @brief Fire pre-hooks with modification chaining and cancellation.
+ *
+ * v2.14.7: a cancelling handler's own output is handed back as its reason.
+ * It used to be freed, so the ON_COMPLETE rejection feedback hooks.h
+ * promises ("injected as a user message") could never arrive through the
+ * registry (sassafras-class, 2.14.6). Text accumulated from earlier
+ * handlers is still dropped on a cancel: it modified a context that is no
+ * longer used. Every caller frees out_json whatever the return code.
+ *
  * @param point Hook point.
  * @param context_json Input context JSON.
- * @param out_json Output: accumulated modified JSON, or NULL.
+ * @param out_json Output: on proceed, the accumulated modified JSON; on
+ *        cancel, the cancelling handler's output (its reason); or NULL.
  * @return 0 = proceed, non-zero = cancelled.
  * @req REQ-HOOK-001
- * @version 2.0.0
+ * @version 2.14.7
  */
 int HookRegistry::fire_pre(
     entropic_hook_point_t point,
@@ -158,8 +167,7 @@ int HookRegistry::fire_pre(
 
         if (rc != 0) {
             free(accumulated);
-            free(modified);
-            accumulated = nullptr;
+            accumulated = modified;  // the cancel's reason, or NULL
             result = rc;
             break;
         }

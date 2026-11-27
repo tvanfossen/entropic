@@ -2,16 +2,18 @@
 
 | REQ | Name | Functions Changed |
 |-----|------|-------------------|
-| REQ-INFER-002 | Teardown releases every model, context and adapter handle | teardown_mtp_draft |
-| REQ-INFER-005 | Every decode path honours cooperative cancellation within one token | generate_after_prefill, run_sampling_loop, do_generate_text_only, do_generate_streaming_text_only, generate_mtp |
-| REQ-INFER-006 | Sampler chain construction has a fixed order and default-preserving gating | to_common_sampling |
-| REQ-INFER-008 | Every declared grammar source reaches the sampler and exactly one wins | tool_grammar_for, to_common_sampling |
-| REQ-INFER-009 | Tool staging drives a native render whose parse context is captured | to_common_chat, mcp_tools_to_common_chat, render_with_tools, parse_response |
-| REQ-INFER-015 | MTP speculative decode fails loud and never silently falls back | effective_n_draft, mtp_guard, generate_mtp |
-| REQ-INFER-025 | Multimodal input is bounded, tier-gated and degrades gracefully | generate_multimodal |
-| REQ-INFER-026 | A prompt that cannot fit the tier context is refused, never decoded | prefill_error |
-| REQ-INFER-027 | Expert-tensor offload places routed experts on the host while attention and KV stay resident (EXPERIMENTAL) | build_load_mparams, model_expert_count, expert_offload_admits, load_gpu_model |
-| REQ-LOOP-010 | Session conversations are readable, writable, and losslessly round-trippable | forget_session_kv |
-| REQ-TYPE-004 | Sentinel count members bound enum validity and force exhaustive wiring | do_supports |
+| REQ-COMPACT-002 | Fill-gated tool-result pruning and persistent context anchors | run, reinject_context_anchors, dir_anchor |
+| REQ-DELEG-001 | Delegation admission guards reject before a child loop runs | delegation_pair_block_reason, record_delegation_outcome, push_delegation_repeat_blocked, push_delegation_pair_blocked, push_delegation_isolation_unsafe, reject_delegation_if_guarded, reject_repeated_delegation |
+| REQ-DELEG-002 | Delegation lifecycle from preconditions to result fold-back | persist_run_conversation, execute_pending_delegation |
+| REQ-DELEG-005 | Opt-in delegation sandbox isolation, wired end to end | push_delegation_isolation_unsafe |
+| REQ-IDEN-001 | Tier resolution contract and per-tier loop overrides | run, seed_system_prompt_for_tier, set_tier_info, has_tier, get_tier_allowed_tools, tier_system_prompt, tri_resolve_tier, tri_tier_exists, tri_get_tier_param |
+| REQ-IDEN-002 | Identity lifecycle separates immutable static from dynamic identities | remove_tier_info |
+| REQ-INFER-026 | A prompt that cannot fit the tier context is refused, never decoded | handle_terminal_finish_reasons |
+| REQ-LOOP-001 | Agent state machine with observable, dual-channel transitions | run |
+| REQ-LOOP-002 | Bounded loop termination with synthetic completion that carries the run's last real output | run |
+| REQ-LOOP-003 | Fixed per-iteration pipeline with pre-generate cancellation | process_tool_results, execute_pending_delegation |
+| REQ-LOOP-004 | Empty-turn allowance and tool-call correction nudge | get_tier_allowed_tools |
+| REQ-LOOP-006 | Interrupt and pause semantics across nested loops | handle_terminal_finish_reasons |
+| REQ-LOOP-007 | Engine-authored transcript shaping keeps the system prompt bit-stable | defang_meta_action_envelope, process_tool_results |
 
-**Total: 11 requirement(s) affected, 24 function(s) changed**
+**Total: 13 requirement(s) affected, 32 function(s) changed**

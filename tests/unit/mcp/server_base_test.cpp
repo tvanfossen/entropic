@@ -137,11 +137,18 @@ TEST_CASE("ServerResponse JSON envelope", "[server_base]") {
     REQUIRE(j["directives"].is_array());
 }
 
-TEST_CASE("Context anchor auto-injection", "[server_base]") {
+// v2.14.7: the base used to push an anchor carrying only its type, which
+// never reached the engine (gh#253). With directives now delivered whole,
+// auto-anchoring would put each read_file result in context twice; the
+// maintainer turned file anchors off pending a design (gh#254). A declared
+// anchor_key no longer adds a directive; a tool that wants an anchor
+// emits it with its key and content.
+TEST_CASE("v2.14.7: a declared anchor_key is not auto-anchored (gh#254)",
+          "[server_base][2.14.7]") {
     TestServer server;
     auto result = server.execute("read_file", R"({"path":"src/main.cpp"})");
     auto j = nlohmann::json::parse(result);
-    REQUIRE(j["directives"].size() >= 1);
+    REQUIRE(j["directives"].empty());
 }
 
 TEST_CASE("No anchor by default", "[server_base]") {

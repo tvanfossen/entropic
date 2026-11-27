@@ -13,6 +13,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <unordered_map>
+
 #include <algorithm>
 #include <chrono>
 #include <memory>
@@ -863,12 +865,12 @@ std::optional<Message> ToolExecutor::check_dup_or_approval(
  *
  * @param call Tool call to validate.
  * @return nullopt when the arguments satisfy the declared schema (or
- *         there is nothing to check); otherwise a denial Message naming
+ *         there is nothing to check); otherwise an error Message naming
  *         the specific violation, logged at warning level. The tool is
  *         never invoked on the rejection path.
  * @req REQ-MCP-013
  * @req REQ-MCP-008
- * @version 2.0.6
+ * @version 2.14.7
  */
 std::optional<Message> ToolExecutor::check_schema(
     const ToolCall& call) {
@@ -881,7 +883,10 @@ std::optional<Message> ToolExecutor::check_schema(
     if (err.empty()) { return std::nullopt; }
     logger->warn("Tool '{}' argument validation failed: {}",
                  call.name, err);
-    return create_denied_message(call, err);
+    // gh#222 (v2.14.7): the error template, not the denial one. The denial
+    // says "not available to you. Do NOT retry it", and a model told that
+    // cannot fix a missing argument.
+    return create_error_message(call, err);
 }
 
 /**
@@ -1821,49 +1826,137 @@ static std::vector<ContextRef> extract_context_refs(
     return refs;
 }
 
+/// @brief Builds one typed Directive from its parameters (gh#253).
+using DirectiveBuilder =
+    std::unique_ptr<Directive> (*)(const nlohmann::json& p);
+
+/**
+ * @brief Build a delegate directive.
+ *
+ * gh#32 (v2.1.6): resume_delegation emits action=resume_delegation with a
+ * delegation_id and no target; the engine resolves the target later from
+ * storage. gh#162 (v2.13.0): carries the lead's file references and the
+ * resume-by-tier flag.
+ *
+ * @param p Parameters.
+ * @return The directive.
+ * @utility
+ * @version 2.14.7
+ */
+static std::unique_ptr<Directive> make_delegate(const nlohmann::json& p) {
+    auto dl = std::make_unique<DelegateDirective>(
+        p.value("target", ""), p.value("task", ""), p.value("max_turns", -1),
+        p.value("delegation_id", ""));
+    dl->context = extract_context_refs(p);
+    dl->resume_by_target = p.value("resume_by_target", false);
+    return dl;
+}
+
+/**
+ * @brief Build a pipeline directive (gh#162 context refs included).
+ * @param p Parameters.
+ * @return The directive.
+ * @utility
+ * @version 2.14.7
+ */
+static std::unique_ptr<Directive> make_pipeline(const nlohmann::json& p) {
+    auto pl = std::make_unique<PipelineDirective>(extract_pipeline_stages(p),
+                                                  p.value("task", ""));
+    pl->context = extract_context_refs(p);
+    return pl;
+}
+
+/**
+ * @brief Build a notify_presenter directive; data is carried as JSON text.
+ * @param p Parameters.
+ * @return The directive.
+ * @utility
+ * @version 2.14.7
+ */
+static std::unique_ptr<Directive> make_notify(const nlohmann::json& p) {
+    return std::make_unique<NotifyPresenterDirective>(
+        p.value("key", ""), p.contains("data") ? p["data"].dump() : "{}");
+}
+
+/**
+ * @brief The builder for every wire name the engine handles (gh#253).
+ *
+ * v2.14.7: all eleven. Only stop_processing, delegate, complete and
+ * pipeline used to be built; the other seven were dropped without a log
+ * line, so entropic.phase_change, entropic.prune_context and the todo
+ * anchor never took effect.
+ *
+ * @return Wire name → builder.
+ * @utility
+ * @version 2.14.7
+ */
+static const std::unordered_map<std::string, DirectiveBuilder>&
+directive_builders() {
+    static const std::unordered_map<std::string, DirectiveBuilder> kBuild = {
+        {"stop_processing", [](const nlohmann::json&)
+            -> std::unique_ptr<Directive> {
+            return std::make_unique<StopProcessingDirective>(); }},
+        {"tier_change", [](const nlohmann::json& p)
+            -> std::unique_ptr<Directive> {
+            return std::make_unique<TierChangeDirective>(
+                p.value("tier", ""), p.value("reason", "")); }},
+        {"delegate", make_delegate},
+        {"pipeline", make_pipeline},
+        {"complete", [](const nlohmann::json& p)
+            -> std::unique_ptr<Directive> {
+            return build_complete_directive(p); }},
+        {"clear_self_todos", [](const nlohmann::json&)
+            -> std::unique_ptr<Directive> {
+            return std::make_unique<ClearSelfTodosDirective>(); }},
+        {"inject_context", [](const nlohmann::json& p)
+            -> std::unique_ptr<Directive> {
+            return std::make_unique<InjectContextDirective>(
+                p.value("content", ""), p.value("role", "user")); }},
+        {"prune_messages", [](const nlohmann::json& p)
+            -> std::unique_ptr<Directive> {
+            return std::make_unique<PruneMessagesDirective>(
+                p.value("keep_recent", 2)); }},
+        {"context_anchor", [](const nlohmann::json& p)
+            -> std::unique_ptr<Directive> {
+            return std::make_unique<ContextAnchorDirective>(
+                p.value("key", ""), p.value("content", "")); }},
+        {"phase_change", [](const nlohmann::json& p)
+            -> std::unique_ptr<Directive> {
+            return std::make_unique<PhaseChangeDirective>(
+                p.value("phase", "")); }},
+        {"notify_presenter", make_notify},
+    };
+    return kBuild;
+}
+
 /**
  * @brief Build a Directive from a parsed directive + result JSON.
+ *
+ * v2.14.7 (gh#253): parameters come from the directive's own `params`
+ * when present, else from the tool's result JSON (how delegate, complete
+ * and pipeline have always carried theirs). An unknown name is logged at
+ * ERROR rather than skipped silently.
+ *
  * @param d Directive descriptor JSON carrying the wire "type" name.
- * @param result_json Parsed result JSON, source of the directive's
- *                    typed parameters.
- * @return An owned typed Directive for stop_processing, delegate,
- *         complete or pipeline; nullptr for any other wire name, which
- *         the caller then skips rather than dispatching.
+ * @param result_json Parsed result JSON, the fallback parameter source.
+ * @return An owned typed Directive; nullptr for an unknown wire name.
  * @req REQ-MCP-002
  * @req REQ-MCP-024
- * @version 2.13.0
+ * @version 2.14.7
  */
 static std::unique_ptr<Directive> build_directive(
     const nlohmann::json& d, const nlohmann::json& result_json) {
-    auto type_str = d.value("type", "");
-    std::unique_ptr<Directive> result;
-    if (type_str == "stop_processing") {
-        result = std::make_unique<StopProcessingDirective>();
-    } else if (type_str == "delegate") {
-        // gh#32 (v2.1.6): resume_delegation emits action=resume_delegation
-        // with delegation_id but no target. The directive's target is
-        // resolved later by the engine after loading the original
-        // delegation's tier from storage.
-        auto dl = std::make_unique<DelegateDirective>(
-            result_json.value("target", ""),
-            result_json.value("task", ""),
-            result_json.value("max_turns", -1),
-            result_json.value("delegation_id", ""));
-        // gh#162 (v2.13.0): carry the lead's file references and the
-        // resume-by-tier flag through to the engine.
-        dl->context = extract_context_refs(result_json);
-        dl->resume_by_target = result_json.value("resume_by_target", false);
-        result = std::move(dl);
-    } else if (type_str == "complete") {
-        result = build_complete_directive(result_json);
-    } else if (type_str == "pipeline") {
-        auto pl = std::make_unique<PipelineDirective>(
-            extract_pipeline_stages(result_json),
-            result_json.value("task", ""));
-        pl->context = extract_context_refs(result_json);  // gh#162
-        result = std::move(pl);
+    const auto type_str = d.value("type", "");
+    const auto& params = (d.contains("params") && d["params"].is_object())
+        ? d["params"] : result_json;
+    const auto& table = directive_builders();
+    auto it = table.find(type_str);
+    if (it == table.end()) {
+        logger->error("Tool result carried an unknown directive '{}'; it was "
+                      "not processed. Directive: {}", type_str, d.dump());
+        return nullptr;
     }
-    return result;
+    return it->second(params.is_object() ? params : nlohmann::json::object());
 }
 
 /**
@@ -1894,11 +1987,13 @@ extract_directive_array(const std::string& raw_result) {
  * answered, the directives array is read the same way and handed to the
  * engine's DirectiveProcessor as typed objects.
  *
+ * v2.14.7 (gh#253): delivers the directives' injected messages.
+ *
  * @param ctx Loop context (mutated by directive handlers).
  * @param raw_result Raw ServerResponse JSON string.
  * @req REQ-MCP-002
  * @req REQ-MCP-024
- * @version 2.0.2
+ * @version 2.14.7
  */
 void ToolExecutor::extract_and_process_directives(
     LoopContext& ctx, const std::string& raw_result) {
@@ -1921,7 +2016,13 @@ void ToolExecutor::extract_and_process_directives(
     ptrs.reserve(owned.size());
     for (const auto& d : owned) { ptrs.push_back(d.get()); }
     logger->info("Processing {} directives from tool result", ptrs.size());
-    hooks_.process_directives(ctx, ptrs, hooks_.user_data);
+    auto r = hooks_.process_directives(ctx, ptrs, hooks_.user_data);
+    // gh#253 (v2.14.7): inject_context's messages were collected here and
+    // dropped. They join the transcript after this call's result (the
+    // engine inserts tool results ahead of messages added while they ran).
+    for (auto& m : r.injected_messages) {
+        ctx.messages.push_back(std::move(m));
+    }
 }
 
 } // namespace entropic

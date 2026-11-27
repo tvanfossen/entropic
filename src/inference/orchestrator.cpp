@@ -26,6 +26,7 @@
 #include "response_parse.h"
 #include "grammar_source.h"    // gh#154: provenance for the result record
 #include "mtp_envelope.h"
+#include "mtp_repack.h"     // gh#235: MTP tiers load unrepacked
 #include <entropic/core/stream_think_filter.h>
 #include "adapters/adapter_registry.h"
 #include <entropic/inference/adapters/adapter_base.h>  // gh#88 recovery
@@ -74,7 +75,7 @@ std::string extract_latest_user_message(const std::vector<Message>& messages) {
  * @param config Full engine config.
  * @return true on success.
  * @utility
- * @version 2.1.11
+ * @version 2.14.7
  */
 bool ModelOrchestrator::create_tier_backends(const ParsedConfig& config) {
     for (const auto& [name, tier_config] : config.models.tiers) {
@@ -91,6 +92,7 @@ bool ModelOrchestrator::create_tier_backends(const ParsedConfig& config) {
         }
         if (model_pool_.find(path_key) == model_pool_.end()) {
             model_pool_[path_key] = std::make_shared<LlamaCppBackend>();
+            model_pool_[path_key]->set_hooks(hooks_);  // gh#226
         }
         tiers_[name] = model_pool_[path_key];
         adapters_[name] = create_adapter(
@@ -264,10 +266,16 @@ void ModelOrchestrator::route_ggml_logs(const ParsedConfig& config) {
  * @param config Parsed engine config.
  * @return true on success.
  * @utility
- * @version 2.14.0
+ * @version 2.14.7 [reviewed 2]
  */
 bool ModelOrchestrator::initialize(const ParsedConfig& config) {
     config_ = config;
+    // gh#235 (v2.14.7): before any load. The target is loaded before its MTP
+    // head attaches, and a repacked target rejects every draft.
+    for (const auto& name : disable_repack_for_mtp_tiers(config_)) {
+        logger->info("[mtp] tier '{}': CPU weight repacking off for MTP "
+                     "(gh#235)", name);
+    }
     default_tier_ = config.models.default_tier;
     // gh#198: a deferred handle leaves the device alone until it loads.
     if (budget_resolves_at_init(config)) {
@@ -282,6 +290,10 @@ bool ModelOrchestrator::initialize(const ParsedConfig& config) {
 
     logger->info("Initializing model orchestrator");
 
+    // gh#228 (v2.14.7): before any admission, which applies a tier's named
+    // profile. load_bundled had no production caller, so the four bundled
+    // profiles did not exist and entropic_profile_get returned defaults.
+    profile_registry_.load_bundled();
     if (!create_tier_backends(config)) { return false; }
     build_routing_tables(config);
     // gh#157 (v2.13.0): a no-op when `models.defer_load` is set.
@@ -1569,7 +1581,7 @@ bool ModelOrchestrator::config_admits(const std::string& tier_name) {
  * @param why Operator-actionable explanation.
  * @utility
  * @req REQ-INFER-019
- * @version 2.13.0
+ * @version 2.14.7
  */
 void ModelOrchestrator::refuse_residency(const std::string& tier_name,
                                          entropic_error_t code,
@@ -1577,6 +1589,85 @@ void ModelOrchestrator::refuse_residency(const std::string& tier_name,
     logger->error("[residency] tier '{}' refused: {}", tier_name, why);
     last_residency_error_ = code;
     last_residency_message_ = "Tier '" + tier_name + "': " + why;
+    fire_vram_pressure("refuse", tier_name, why);  // gh#226
+}
+
+/**
+ * @brief Apply a tier's named GPUResourceProfile (gh#228).
+ *
+ * v2.14.7: `entropic_profile_register` stored profiles that no production
+ * code read. A tier naming one now gets its n_batch, n_threads and
+ * n_threads_batch wherever the tier leaves the field at its default (0
+ * for the thread counts, ModelConfig's default for n_batch, so an explicit
+ * n_batch equal to the default cannot be told apart and the profile wins
+ * it). An unregistered name refuses the tier: falling back to "balanced",
+ * as ProfileRegistry::get does, would hide a typo.
+ *
+ * @param tier_name Tier being admitted.
+ * @return false when the tier names an unregistered profile.
+ * @req REQ-INFER-019
+ * @version 2.14.7
+ */
+bool ModelOrchestrator::apply_tier_profile(const std::string& tier_name) {
+    auto it = config_.models.tiers.find(tier_name);
+    if (it == config_.models.tiers.end() || it->second.profile.empty()) {
+        return true;
+    }
+    auto& cfg = it->second;
+    if (!profile_registry_.has(cfg.profile)) {
+        refuse_residency(tier_name, ENTROPIC_ERROR_INVALID_CONFIG,
+            "profile '" + cfg.profile + "' is not registered. Register it "
+            "with entropic_profile_register, or use a bundled one "
+            "(maximum, balanced, background, minimal).");
+        return false;
+    }
+    const auto prof = profile_registry_.get(cfg.profile);
+    if (cfg.n_batch == ModelConfig{}.n_batch) { cfg.n_batch = prof.n_batch; }
+    if (cfg.n_threads == 0) { cfg.n_threads = prof.n_threads; }
+    if (cfg.n_threads_batch == 0) { cfg.n_threads_batch = prof.n_threads_batch; }
+    logger->info("[residency] tier '{}': profile '{}' -> n_batch={} "
+                 "n_threads={} n_threads_batch={} (0 = physical cores)",
+                 tier_name, cfg.profile, cfg.n_batch, cfg.n_threads,
+                 cfg.n_threads_batch);
+    return true;
+}
+
+/**
+ * @brief Give the inference layer the handle's hook dispatch (gh#226).
+ * @param hooks Hook dispatch.
+ * @req REQ-HOOK-002
+ * @version 2.14.7
+ */
+void ModelOrchestrator::set_hooks(const HookInterface& hooks) {
+    hooks_ = hooks;
+    for (auto& [path, backend] : model_pool_) { backend->set_hooks(hooks); }
+    lora_manager_.set_hook_interface(hooks);
+    secondary_loader_.set_hooks(hooks);
+}
+
+/**
+ * @brief Fire ON_VRAM_PRESSURE (gh#226).
+ *
+ * context_json: {"action": "refuse"|"evict", "tier", "detail",
+ * "vram_budget_mib"}. "refuse": a tier could not be admitted (detail is the
+ * operator-facing reason). "evict": the resident main tier is leaving
+ * VRAM so another can load (detail names the incoming model path).
+ *
+ * @param action "refuse" or "evict".
+ * @param tier Tier refused or evicted.
+ * @param detail Reason or incoming model.
+ * @req REQ-HOOK-002
+ * @version 2.14.7
+ */
+void ModelOrchestrator::fire_vram_pressure(const char* action,
+                                           const std::string& tier,
+                                           const std::string& detail) const {
+    if (hooks_.fire_info == nullptr) { return; }
+    const nlohmann::json j = {
+        {"action", action}, {"tier", tier}, {"detail", detail},
+        {"vram_budget_mib", vram_budget_bytes_ / (1024 * 1024)}};
+    hooks_.fire_info(hooks_.registry, ENTROPIC_HOOK_ON_VRAM_PRESSURE,
+                     j.dump().c_str());
 }
 
 /**
@@ -1607,8 +1698,11 @@ uint64_t ModelOrchestrator::host_expert_bytes_for(const ModelConfig& cfg) {
  * `last_residency_error_ = TIER_MODEL_TOO_LARGE` when the single-tier
  * estimate exceeds a known engine VRAM budget. Returns true to admit.
  *
+ * v2.14.7: fires ON_VRAM_PRESSURE on refusal (gh#226); applies the tier's
+ * named profile before pricing it (gh#228, second change this release).
+ *
  * @utility
- * @version 2.14.0
+ * @version 2.14.7 [reviewed 2]
  */
 bool ModelOrchestrator::residency_admits(const std::string& tier_name) {
     // gh#198: a deferred handle measures here, on its first admission.
@@ -1617,7 +1711,9 @@ bool ModelOrchestrator::residency_admits(const std::string& tier_name) {
     // cannot work, BEFORE pricing the footprint — both change what is being
     // priced, and both are loud rather than silently corrected.
     resolve_auto_gpu_layers(tier_name);
-    if (!config_admits(tier_name)) { return false; }
+    if (!apply_tier_profile(tier_name) || !config_admits(tier_name)) {
+        return false;  // gh#228: an unregistered profile is refused
+    }
 
     size_t footprint = estimate_footprint_bytes(tier_name);
     if (footprint > 0) {
@@ -1634,6 +1730,10 @@ bool ModelOrchestrator::residency_admits(const std::string& tier_name) {
         // case the context length is not the lever and saying so is honest.
         log_fit_recommendation(tier_name);
         last_residency_error_ = ENTROPIC_ERROR_TIER_MODEL_TOO_LARGE;
+        fire_vram_pressure("refuse", tier_name,
+                           "TIER_MODEL_TOO_LARGE: footprint "
+                           + std::to_string(footprint / (1024 * 1024))
+                           + " MiB exceeds the VRAM budget");  // gh#226
         return false;
     }
     return true;
@@ -1791,7 +1891,7 @@ void ModelOrchestrator::ensure_tier_lora(const std::string& tier_name,
  *
  * @param incoming The backend about to be activated.
  * @utility
- * @version 2.3.7
+ * @version 2.14.7
  */
 void ModelOrchestrator::deactivate_current_if_needed(InferenceBackend* incoming) {
     auto it = loaded_main_tier_.empty()
@@ -1813,6 +1913,8 @@ void ModelOrchestrator::deactivate_current_if_needed(InferenceBackend* incoming)
             llama_backend->llama_context_ptr());
     }
 
+    fire_vram_pressure("evict", loaded_main_tier_,
+                       "swapping in another model");  // gh#226
     unload_or_warm_current(it->second.get());
 }
 

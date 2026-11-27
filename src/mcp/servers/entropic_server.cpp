@@ -229,7 +229,7 @@ std::string apply_todo_action(std::vector<TodoItem>& items,
  *         declared `out_of_range` error with NO directives (v2.14.0).
  * @req REQ-MCP-024
  * @req REQ-LOOP-009
- * @version 2.14.0
+ * @version 2.14.7
  */
 ServerResponse TodoTool::execute(const std::string& args_json) {
     auto args = nlohmann::json::parse(args_json);
@@ -248,10 +248,18 @@ ServerResponse TodoTool::execute(const std::string& args_json) {
     result["action"] = action;
     result["todo_state"] = rendered;
 
+    // gh#253 (v2.14.7): the directives carry their fields. They crossed
+    // with only a type, so the todo anchor and the presenter notification
+    // never reached the engine.
     Directive anchor_d;
     anchor_d.type = ENTROPIC_DIRECTIVE_CONTEXT_ANCHOR;
+    anchor_d.params_json = nlohmann::json{
+        {"key", anchor_key(args_json)},
+        {"content", "[TODO STATE]\n" + rendered}}.dump();
     Directive notify_d;
     notify_d.type = ENTROPIC_DIRECTIVE_NOTIFY_PRESENTER;
+    notify_d.params_json = nlohmann::json{
+        {"key", "todo_update"}, {"data", result}}.dump();
     return {result.dump(), {anchor_d, notify_d}};
 }
 
@@ -745,7 +753,7 @@ PhaseChangeTool::PhaseChangeTool()
  * @return A ServerResponse echoing the requested phase with a single
  *         phase_change directive for the DirectiveProcessor.
  * @req REQ-MCP-024
- * @version 1.8.5
+ * @version 2.14.7
  */
 ServerResponse PhaseChangeTool::execute(
     const std::string& args_json) {
@@ -760,6 +768,7 @@ ServerResponse PhaseChangeTool::execute(
 
     Directive phase_d;
     phase_d.type = ENTROPIC_DIRECTIVE_PHASE_CHANGE;
+    phase_d.params_json = nlohmann::json{{"phase", phase}}.dump();  // gh#253
 
     return {result.dump(), {phase_d}};
 }
@@ -797,7 +806,7 @@ public:
  * @return A ServerResponse echoing the retained-message count with a
  *         single prune_messages directive.
  * @req REQ-MCP-024
- * @version 1.8.5
+ * @version 2.14.7
  */
 ServerResponse PruneContextTool::execute(
     const std::string& args_json) {
@@ -814,6 +823,8 @@ ServerResponse PruneContextTool::execute(
 
     Directive prune_d;
     prune_d.type = ENTROPIC_DIRECTIVE_PRUNE_MESSAGES;
+    prune_d.params_json =
+        nlohmann::json{{"keep_recent", keep_recent}}.dump();  // gh#253
 
     return {result.dump(), {prune_d}};
 }
@@ -1772,20 +1783,29 @@ EntropicServer::EntropicServer(
 EntropicServer::~EntropicServer() = default;
 
 /**
- * @brief Skip duplicate check for delegate and pipeline.
+ * @brief Skip duplicate check for delegate, pipeline and complete.
  *
- * Both are legitimately repeatable side effects — the same delegation
- * issued twice is two delegations, not a stuck model.
+ * delegate and pipeline are legitimately repeatable side effects — the
+ * same delegation issued twice is two delegations, not a stuck model.
+ *
+ * v2.14.7: complete as well. A completion's only effect is the verdict of
+ * the ON_COMPLETE hook, and a hook that rejected one may accept the next.
+ * The result is recorded for dedup when the call runs, before the hook
+ * rejects it, so an identical retry used to be answered from the cache
+ * with the {"action":"complete"} envelope. The hook was never asked again
+ * and the turn could not conclude (sassafras-class, 2.14.6). An accepted
+ * complete ends the loop, so nothing is lost by always running it.
  *
  * @param tool_name Local tool name.
- * @return true for "delegate" and "pipeline"; false for every other
- *         entropic tool, which stay duplicate-checked.
+ * @return true for "delegate", "pipeline" and "complete"; false for every
+ *         other entropic tool, which stay duplicate-checked.
  * @req REQ-MCP-015
- * @version 1.8.5
+ * @version 2.14.7
  */
 bool EntropicServer::skip_duplicate_check(
     const std::string& tool_name) const {
-    return tool_name == "delegate" || tool_name == "pipeline";
+    return tool_name == "delegate" || tool_name == "pipeline"
+        || tool_name == "complete";
 }
 
 /**

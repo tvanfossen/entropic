@@ -33,6 +33,8 @@
 #pragma once
 
 #include <cstdint>
+#include "kv_shape.h"
+
 #include <string>
 
 namespace entropic {
@@ -69,6 +71,11 @@ struct GgufShape {
 
     /// @brief Bytes not attributable to any block — always resident.
     uint64_t non_block_bytes = 0;
+
+    /// @brief KV elements per cell from the attention metadata (gh#235).
+    ///        `kv.known == false` when the keys are absent or inconsistent.
+    /// @version 2.14.7
+    KvCellCost kv;
 
     /**
      * @brief Average bytes per transformer block.

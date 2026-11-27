@@ -29,7 +29,11 @@ namespace entropic::test {
 struct MockInference {
     std::string response = "Hello, world!";    ///< Scripted response (fallback)
     std::string tier = "default";              ///< Routed tier name
-    std::string finish_reason = "stop";        ///< Finish reason
+    std::string finish_reason = "stop";        ///< Finish reason (reported only via the _ex entry points)
+    /// @brief gh#245 (v2.14.7): also wire generate_ex / generate_stream_ex,
+    ///        which report finish_reason. Off by default so the plain
+    ///        entry points keep their coverage.
+    bool wire_ex = false;
     bool stream_token_by_token = false;        ///< Stream char-by-char
     int generate_call_count = 0;               ///< Call counter
     int route_call_count = 0;                  ///< Route call counter
@@ -136,6 +140,29 @@ inline int mock_generate(
 }
 
 /**
+ * @brief Mock batch generate_ex — mock_generate plus the finish reason.
+ * @param messages_json Messages.
+ * @param params_json Params.
+ * @param result_text Output response.
+ * @param finish Output finish reason (mock.finish_reason).
+ * @param cancel Cancel flag (unused).
+ * @param user_data MockInference pointer.
+ * @return mock.generate_rc.
+ * @internal
+ * @version 2.14.7
+ */
+inline int mock_generate_ex(const char* messages_json,
+                            const char* params_json, char** result_text,
+                            char** finish, int* /*cancel*/,
+                            void* user_data) {
+    int rc = mock_generate(messages_json, params_json, result_text,
+                           user_data);
+    auto* mock = static_cast<MockInference*>(user_data);
+    if (finish != nullptr) { *finish = mock_strdup(mock->finish_reason); }
+    return rc;
+}
+
+/**
  * @brief Mock streaming generate — fires tokens then completes.
  * @param messages_json Messages (unused).
  * @param params_json Params (unused).
@@ -199,6 +226,30 @@ inline int mock_generate_stream(
     }
 
     return 0;
+}
+
+/**
+ * @brief Mock streaming generate_ex — mock_generate_stream plus the reason.
+ * @param messages_json Messages.
+ * @param params_json Params.
+ * @param on_token Token callback.
+ * @param token_ud Token callback data.
+ * @param cancel Cancel flag.
+ * @param finish Output finish reason (mock.finish_reason).
+ * @param user_data MockInference pointer.
+ * @return mock.generate_rc.
+ * @internal
+ * @version 2.14.7
+ */
+inline int mock_generate_stream_ex(
+    const char* messages_json, const char* params_json,
+    void (*on_token)(const char*, size_t, void*), void* token_ud,
+    int* cancel, char** finish, void* user_data) {
+    int rc = mock_generate_stream(messages_json, params_json, on_token,
+                                  token_ud, cancel, user_data);
+    auto* mock = static_cast<MockInference*>(user_data);
+    if (finish != nullptr) { *finish = mock_strdup(mock->finish_reason); }
+    return rc;
 }
 
 /**
@@ -326,6 +377,10 @@ inline entropic::InferenceInterface make_mock_interface(
     iface.is_response_complete = mock_is_complete;
     iface.free_fn = mock_free;
     iface.get_tool_prompt = mock_get_tool_prompt;  // v2.14.6
+    if (mock.wire_ex) {  // gh#245 (v2.14.7)
+        iface.generate_ex = mock_generate_ex;
+        iface.generate_stream_ex = mock_generate_stream_ex;
+    }
     iface.tool_prompt_data = &mock;
     iface.backend_data = &mock;
     iface.orchestrator_data = &mock;

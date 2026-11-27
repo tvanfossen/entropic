@@ -51,26 +51,28 @@ static std::vector<std::string> required_params(const std::string& tools_json,
 }
 
 /**
- * @brief Verify every required key is present, warning on the first absent one.
+ * @brief Verify every required key is present, naming the first absent one.
  *
  * Split out of one_call_satisfies_schema to stay under the 3-return gate.
+ * v2.14.7 (gh#222): the log no longer blames the parser. The argument may
+ * be absent from the model's output too; prefer_complete_calls decides.
  *
  * @param args Parsed argument object.
  * @param required Declared required parameter names.
  * @param call_name Tool name, for the diagnostic.
  * @return false on the first missing key.
  * @utility
- * @version 2.10.3
+ * @version 2.14.7
  */
 static bool has_all_required(const nlohmann::json& args,
                              const std::vector<std::string>& required,
                              const std::string& call_name) {
     for (const auto& key : required) {
         if (!args.contains(key)) {
-            logger->warn(
-                "Template parse of '{}' is missing required parameter '{}' — "
-                "common_chat's PEG autoparser extracts only the first "
-                "<parameter=>; falling back to the adapter parser.",
+            logger->info(
+                "Parsed call '{}' lacks required parameter '{}'; checking "
+                "whether the adapter parser recovers it (common_chat's PEG "
+                "parser can drop later <parameter=> blocks).",
                 call_name, key);
             return false;
         }
@@ -118,20 +120,17 @@ bool calls_satisfy_schema(const std::vector<ToolCall>& calls,
 }
 
 /**
- * @brief Tool calls from the template parser, when trustworthy.
+ * @brief Run the template parser when its format is reliable.
  *
- * Trustworthiness is an a-posteriori check, not a try/catch: common_chat's
- * PEG autoparser silently extracts only the FIRST `<parameter=>` of a
- * multi-parameter call and returns a well-formed ToolCall with arguments
- * missing, so the result is validated against the staged schema.
+ * v2.14.7 (gh#222): no longer judges the result. Whether a
+ * schema-incomplete parse is kept is prefer_complete_calls's decision.
  *
  * @param llama Backend.
  * @param raw Raw output.
- * @param[out] out Result to populate on success.
- * @return true when the format is reliable AND the parsed calls satisfy the
- *         staged schema; false routes the caller to the adapter parser.
+ * @param[out] out Result, with used_template set.
+ * @return true when the parse ran (the format is reliable).
  * @req REQ-INFER-010
- * @version 2.10.3
+ * @version 2.14.7 [reviewed 2]
  */
 static bool try_template_parse(LlamaCppBackend* llama, const std::string& raw,
                                ParsedModelResponse& out) {
@@ -139,14 +138,61 @@ static bool try_template_parse(LlamaCppBackend* llama, const std::string& raw,
         return false;
     }
     auto parsed = llama->parse_response(raw);
-    apply_action_envelope_recovery(parsed.tool_calls, raw);  // gh#88
-    if (!calls_satisfy_schema(parsed.tool_calls, llama->active_tools_json())) {
-        return false;
-    }
+    // gh#88. v2.14.7: recover from the parsed CONTENT, not the raw text. The
+    // raw text still holds the thought channel, where a model often drafts
+    // the same call it then writes, so recovering from it found every call
+    // twice.
+    apply_action_envelope_recovery(parsed.tool_calls, parsed.content);
     out.content = std::move(parsed.content);
     out.tool_calls = std::move(parsed.tool_calls);
     out.used_template = true;
     return true;
+}
+
+/**
+ * @brief The adapter's parse, or the raw text when there is no adapter.
+ * @param adapter Adapter, or nullptr.
+ * @param raw Raw output.
+ * @return Parse result (used_template false).
+ * @utility
+ * @version 2.14.7
+ */
+static ParsedModelResponse adapter_parse(ChatAdapter* adapter,
+                                         const std::string& raw) {
+    ParsedModelResponse out;
+    if (adapter != nullptr) {
+        auto parsed = adapter->parse_tool_calls(raw);
+        out.content = std::move(parsed.cleaned_content);
+        out.tool_calls = std::move(parsed.tool_calls);
+    } else {
+        out.content = raw;
+    }
+    return out;
+}
+
+/**
+ * @brief Choose between a schema-incomplete template parse and the adapter's.
+ * @param templ Template parse, or nullptr.
+ * @param adapter_out Adapter parse.
+ * @param tools_json Staged MCP tool defs.
+ * @return The chosen result.
+ * @req REQ-INFER-010
+ * @version 2.14.7
+ */
+ParsedModelResponse prefer_complete_calls(const ParsedModelResponse* templ,
+                                          ParsedModelResponse adapter_out,
+                                          const std::string& tools_json) {
+    const bool adapter_complete = !adapter_out.tool_calls.empty()
+        && calls_satisfy_schema(adapter_out.tool_calls, tools_json);
+    const bool keep_template = templ != nullptr
+        && !templ->tool_calls.empty() && !adapter_complete;
+    if (keep_template) {
+        logger->warn("The model's call to '{}' omits a required parameter "
+                     "(absent from its output, not lost by the parser); "
+                     "passing it on so the tool returns the error to the "
+                     "model.", templ->tool_calls.front().name);
+    }
+    return keep_template ? *templ : std::move(adapter_out);
 }
 
 /**
@@ -159,6 +205,9 @@ static bool try_template_parse(LlamaCppBackend* llama, const std::string& raw,
  * adapter's reasoning strip ALWAYS runs over whichever branch produced the
  * content, and is idempotent so no path can be missed.
  *
+ * v2.14.7 (gh#222): a call the model wrote without a required argument is
+ * kept, so the executor can tell the model what is missing.
+ *
  * @param llama Backend, or nullptr when not llama.cpp-backed.
  * @param adapter Resolved chat adapter, or nullptr.
  * @param raw Raw model output.
@@ -167,22 +216,19 @@ static bool try_template_parse(LlamaCppBackend* llama, const std::string& raw,
  *         schema-incomplete template parse, the adapter's calls instead —
  *         and the raw text as content when there is no adapter either.
  * @req REQ-INFER-010
- * @version 2.10.3
+ * @version 2.14.7
  */
 ParsedModelResponse parse_model_response(LlamaCppBackend* llama,
                                          ChatAdapter* adapter,
                                          const std::string& raw) {
-    ParsedModelResponse out;
-
-    if (!try_template_parse(llama, raw, out)) {
-        if (adapter != nullptr) {
-            auto parsed = adapter->parse_tool_calls(raw);
-            out.content = std::move(parsed.cleaned_content);
-            out.tool_calls = std::move(parsed.tool_calls);
-        } else {
-            out.content = raw;
-        }
-    }
+    ParsedModelResponse templ;
+    const bool ran = try_template_parse(llama, raw, templ);
+    const std::string tools = ran ? llama->active_tools_json() : "";
+    ParsedModelResponse out =
+        (ran && calls_satisfy_schema(templ.tool_calls, tools))
+            ? std::move(templ)
+            : prefer_complete_calls(ran ? &templ : nullptr,
+                                    adapter_parse(adapter, raw), tools);
 
     // Content cleanup ALWAYS runs the adapter's strip, on either branch.
     // Idempotent: a no-op when the template already removed reasoning. This is

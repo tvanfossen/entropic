@@ -15,6 +15,9 @@
 
 #include "llama_cpp_backend.h"
 #include <entropic/mcp/utf8_sanitize.h>
+#include "cpu_only_offload.h"  // gh#235: gpu_layers 0 is CPU-only
+#include "mtp_repack.h"       // gh#235: MTP tiers load unrepacked
+#include "cpu_threads.h"  // gh#228: physical-core thread defaults
 #include "generation_summary.h"  // gh#151: one summary line, both paths
 #include "grammar_source.h"
 #include "gemma4_required_grammar.h"  // v2.14.6: f072b10371 root mirror
@@ -42,6 +45,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <cstdlib>  // std::atoi — GGUF expert_count arrives as a string
 #include <cstring>
@@ -373,7 +377,7 @@ llama_model* load_tier_model(const char* path,
  *            `llama_model_default_params()`.
  * @return Default params overridden with the tier's GPU layers, mmap mode, split mode, main GPU and expert-offload buffer types.
  * @req REQ-INFER-027
- * @version 2.13.0
+ * @version 2.14.7 [reviewed 2]
  */
 llama_model_params build_load_mparams(
     const entropic::ModelConfig& cfg,
@@ -389,6 +393,15 @@ llama_model_params build_load_mparams(
     // gh#153 #42(iii) (v2.13.0, EXPERIMENTAL): routed-expert tensors to the
     // host so attention and its KV keep the VRAM. nullptr when off.
     m.tensor_buft_overrides = moe.data();
+    // v2.14.7 (gh#235): a CPU-only tier sees no GPU devices, so its context
+    // builds no CUDA backend and takes no VRAM.
+    static ggml_backend_dev_t kNoDevices[] = {nullptr};
+    if (cpu_only_devices(cfg.gpu_layers, cfg.offload_kqv,
+                         cfg.offload_kqv_explicit)) {
+        m.devices = kNoDevices;
+    }
+    // gh#235: an MTP tier loads unrepacked, or its drafts are all rejected.
+    m.use_extra_bufts = cfg.cpu_weight_repack;
     return m;
 }
 
@@ -486,6 +499,34 @@ void LlamaCppBackend::bind_model_handles() {
  */
 namespace {
 /**
+ * @brief Thread counts and CPU-only offload flags for a context.
+ *
+ * gh#228 (v2.14.7): physical cores by default (hyperthreads measured
+ * slower), and n_threads_batch set at all; it stayed at llama.cpp's 4.
+ * gh#235 (v2.14.7): gpu_layers 0 is CPU-only. llama.cpp kept the KV cache
+ * (offload_kqv) and large host-tensor ops (op_offload) on the GPU, so a
+ * "CPU" handle took VRAM another handle had planned for.
+ *
+ * @param c Context params (mutated).
+ * @param cfg Tier config.
+ * @req REQ-INFER-019
+ * @version 2.14.7
+ */
+void apply_cpu_side_params(llama_context_params& c,
+                           const entropic::ModelConfig& cfg) {
+    static const int kPhysical = host_physical_cores();
+    const auto [gen, batch] = resolve_cpu_threads(cfg.n_threads,
+                                                  cfg.n_threads_batch,
+                                                  kPhysical);
+    c.n_threads = static_cast<int32_t>(gen);
+    c.n_threads_batch = static_cast<int32_t>(batch);
+    const auto [kqv, op] = resolve_offload(cfg.gpu_layers, cfg.offload_kqv,
+                                           cfg.offload_kqv_explicit);
+    c.offload_kqv = kqv;
+    if (!op) { c.op_offload = false; }  // else keep llama.cpp's default
+}
+
+/**
  * @brief Build llama_context_params from a ModelConfig.
  *
  * Extracted from `do_activate` in v2.2.9 to keep SLOC under the knots
@@ -496,7 +537,8 @@ namespace {
  * n_parallel>1 so the same-prefix batch fan-out's seq_cp is supported.
  *
  * @utility
- * @version 2.12.0
+ * v2.14.7 second change (gh#235): gpu_layers 0 keeps KV and ops on the CPU.
+ * @version 2.14.7 [reviewed 2]
  */
 llama_context_params build_cparams(const entropic::ModelConfig& cfg) {
     llama_context_params c = llama_context_default_params();
@@ -513,9 +555,7 @@ llama_context_params build_cparams(const entropic::ModelConfig& cfg) {
     if (cfg.n_ubatch > 0) {
         c.n_ubatch = static_cast<uint32_t>(cfg.n_ubatch);
     }
-    c.n_threads = cfg.n_threads > 0
-        ? static_cast<uint32_t>(cfg.n_threads)
-        : std::thread::hardware_concurrency();
+    apply_cpu_side_params(c, cfg);  // gh#228 threads, gh#235 offload
     c.flash_attn_type = cfg.flash_attn
         ? LLAMA_FLASH_ATTN_TYPE_ENABLED
         : LLAMA_FLASH_ATTN_TYPE_DISABLED;
@@ -523,7 +563,6 @@ llama_context_params build_cparams(const entropic::ModelConfig& cfg) {
     c.type_v = parse_kv_cache_type(cfg.cache_type_v);
     // gh#23 MVP item 8 (v2.3.20): offload_kqv. true (default) matches
     // llama.cpp's default — bit-identical for callers not opting out.
-    c.offload_kqv = cfg.offload_kqv;
     // gh#23 MVP items 9 + 10 (v2.3.21 + v2.3.22): RoPE frequency
     // overrides. Both 0.0 = use model's trained value — bit-identical.
     c.rope_freq_base = cfg.rope_freq_base;
@@ -559,11 +598,36 @@ llama_context_params build_cparams(const entropic::ModelConfig& cfg) {
  *
  * @return true on success.
  * @utility
- * @version 2.13.0
+ * @version 2.14.7
  */
 bool LlamaCppBackend::do_activate() {
     if (!load_gpu_model()) { return false; }
-    return finish_activation();
+    return release_if_failed(finish_activation());  // gh#244
+}
+
+/**
+ * @brief Free a half-finished activation's buffers (gh#244).
+ *
+ * v2.14.7: when the weights loaded but the context could not be built
+ * (the v2.14.6 gate: 9.5 GB resident, then a 535 MB compute buffer
+ * refused), the model stayed allocated. Its device buffer was freed during
+ * static teardown, after the CUDA driver had shut down, and the host
+ * aborted on exit. A failed activation now frees everything it allocated
+ * before reporting, so nothing GPU-side is left for a destructor. The
+ * state machine still lets a later activate reload from the path.
+ *
+ * @param ok Whether the activation succeeded.
+ * @return ok, unchanged.
+ * @utility
+ * @version 2.14.7
+ */
+bool LlamaCppBackend::release_if_failed(bool ok) {
+    if (!ok) {
+        logger->error("Activation failed after the model loaded ({}); "
+                      "freeing its buffers now", last_error_);
+        do_unload();
+    }
+    return ok;
 }
 
 /**
@@ -609,7 +673,7 @@ bool LlamaCppBackend::finish_activation() {
  * @return true on success; sets last_error_ on failure.
  * @req REQ-INFER-002
  * @req REQ-INFER-027
- * @version 2.13.0 [reviewed]
+ * @version 2.14.7
  */
 bool LlamaCppBackend::do_load_active(const ModelConfig& config) {
     // Outlives the load below — llama.cpp borrows the pattern strings.
@@ -630,12 +694,15 @@ bool LlamaCppBackend::do_load_active(const ModelConfig& config) {
     }
 
     bind_model_handles();
-    if (!expert_offload_admits(config)) { return false; }
-    logger->info("Model loaded into target residency: gpu_layers={}, "
-                 "{} tokens in vocab, recurrent={}",
-                 config.gpu_layers, llama_vocab_n_tokens(vocab_),
-                 is_recurrent_);
-    return finish_activation();
+    bool ok = expert_offload_admits(config);
+    if (ok) {
+        logger->info("Model loaded into target residency: gpu_layers={}, "
+                     "{} tokens in vocab, recurrent={}",
+                     config.gpu_layers, llama_vocab_n_tokens(vocab_),
+                     is_recurrent_);
+        ok = finish_activation();
+    }
+    return release_if_failed(ok);  // gh#244
 }
 
 /**
@@ -874,22 +941,72 @@ static int effective_n_draft(int n_max) {
  * shared KV dimensions match. Idempotent when the live head already
  * matches head_path; otherwise tears the stale head down and rebuilds.
  *
- * @utility
- * @version 2.11.0
+ * v2.14.7 (gh#235): refused, with a typed error, for a target loaded with
+ * CPU weight repacking and some weights on the CPU. Every draft would be
+ * rejected and decode would crawl. The orchestrator loads MTP tiers
+ * unrepacked; this catches a caller that builds a backend directly.
+ *
+ * @param head_path Path to the MTP head GGUF.
+ * @param n_max Draft window.
+ * @return true when the head context is live; false, with last_error_, on a
+ *         refusal or a failed load.
+ * @req REQ-INFER-015
+ * @version 2.14.7
  */
 bool LlamaCppBackend::setup_mtp_draft(const std::string& head_path, int n_max) {
     mtp_n_max_ = effective_n_draft(n_max);
     if (mtp_draft_ctx_ != nullptr && mtp_head_path_ == head_path) {
         return true;  // live head already bound to this ctx_
     }
+    const auto& cfg = config();
+    const bool gpu_present =
+        ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU) != nullptr
+        && !cpu_only_devices(cfg.gpu_layers, cfg.offload_kqv,
+                             cfg.offload_kqv_explicit);
+    if (cfg.cpu_weight_repack
+        && target_weights_on_cpu(cfg.gpu_layers, cfg.cpu_moe_layers,
+                                 llama_model_n_layer(model_), gpu_present)) {
+        last_error_ = "MTP needs the target loaded without CPU weight "
+                      "repacking (cpu_weight_repack: false) when any of its "
+                      "weights are on the CPU: repacked, every draft is "
+                      "rejected (gh#235)";
+        logger->error("{}", last_error_);
+        return false;
+    }
     teardown_mtp_draft();
     return build_mtp_head(head_path);
 }
 
 /**
+ * @brief Model params for an MTP head: placed, and repacked or not, as its
+ *        target is (gh#106, gh#235).
+ *
+ * The head shares the target's KV, so it sees the same devices. That was
+ * first blamed for the two-device CPU handle's 15 minutes of silence. The
+ * cause was CPU weight repacking (mtp_repack.h).
+ *
+ * @param cfg The target's model config.
+ * @return Params for llama_model_load_from_file.
+ * @req REQ-INFER-015
+ * @version 2.14.7
+ */
+static llama_model_params mtp_head_mparams(const entropic::ModelConfig& cfg) {
+    llama_model_params mparams = llama_model_default_params();
+    mparams.n_gpu_layers = cfg.gpu_layers;     // head is tiny — follow target
+    mparams.load_mode = LLAMA_LOAD_MODE_MMAP;  // mmap, never mlock
+    static ggml_backend_dev_t kNoDevices[] = {nullptr};
+    if (cpu_only_devices(cfg.gpu_layers, cfg.offload_kqv,
+                         cfg.offload_kqv_explicit)) {
+        mparams.devices = kNoDevices;
+    }
+    mparams.use_extra_bufts = cfg.cpu_weight_repack;
+    return mparams;
+}
+
+/**
  * @brief Load the MTP head GGUF + create its shared-KV context (gh#106).
  * @utility
- * @version 2.13.0
+ * @version 2.14.7 [reviewed 2]
  */
 bool LlamaCppBackend::build_mtp_head(const std::string& head_path) {
     if (ctx_ == nullptr) {
@@ -903,9 +1020,7 @@ bool LlamaCppBackend::build_mtp_head(const std::string& head_path) {
                       "none configured";
         return false;
     }
-    llama_model_params mparams = llama_model_default_params();
-    mparams.n_gpu_layers = config().gpu_layers;  // head is tiny — follow target
-    mparams.load_mode = LLAMA_LOAD_MODE_MMAP;    // mmap, never mlock (was use_mmap=true)
+    llama_model_params mparams = mtp_head_mparams(config());
     mtp_draft_model_ = llama_model_load_from_file(head_path.c_str(), mparams);
     if (mtp_draft_model_ != nullptr) {
         llama_context_params cparams = build_cparams(config());
@@ -4880,11 +4995,28 @@ bool mtp_process_chunk(SpeculativeRunState& state, int off, int chunk) {
 }
 
 /**
+ * @brief Milliseconds since @p t0.
+ * @param t0 Start time.
+ * @return Elapsed milliseconds.
+ * @utility
+ * @version 2.14.7
+ */
+static long long ms_since(std::chrono::steady_clock::time_point t0) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - t0).count();
+}
+
+/**
  * @brief Prefill prompt-minus-last on ctx_tgt, processing each chunk so
  *        pending_h is seeded before the first draft.
+ *
+ * v2.14.7 (gh#235): logs each chunk. A CPU-only MTP handle went silent for
+ * 15 minutes after "MTP: N input tokens" with no way to tell prefill from
+ * decode.
+ *
  * @return true on success.
- * @utility
- * @version 2.9.0
+ * @req REQ-INFER-015
+ * @version 2.14.7
  */
 bool mtp_prefill_and_seed(SpeculativeRunState& state, int start = 0) {
     int total = static_cast<int>(state.prompt_tgt.size());
@@ -4893,12 +5025,15 @@ bool mtp_prefill_and_seed(SpeculativeRunState& state, int start = 0) {
     // resident and provably unchanged — the caller matched them against the
     // KV's own occupancy before choosing the cut.
     int n_batch = llama_n_batch(state.ctx_tgt);
+    const auto t0 = std::chrono::steady_clock::now();
     for (int off = start; off < total; off += n_batch) {
         int chunk = std::min(n_batch, total - off);
         if (!mtp_process_chunk(state, off, chunk)) { return false; }
         // gh#144 (v2.12.0): count what this path actually decodes, so
         // last_prefill_tokens() is meaningful under speculative.mtp.
         state.n_prefilled += chunk;
+        logger->info("[MTP] prefill {}/{} tokens, {} ms", off + chunk, total,
+                     ms_since(t0));
     }
     return true;
 }
@@ -4989,16 +5124,46 @@ std::string mtp_init_run(
     return "";
 }
 
+/// @brief MTP decode progress is logged every this many generated tokens.
+constexpr int kMtpProgressEvery = 32;
+
+/**
+ * @brief Log MTP decode progress when another kMtpProgressEvery tokens are done.
+ * @param state Run state.
+ * @param t0 Decode start.
+ * @param[in,out] next Token count at which to log next.
+ * @utility
+ * @version 2.14.7
+ */
+static void mtp_log_progress(const SpeculativeRunState& state,
+                             std::chrono::steady_clock::time_point t0,
+                             int& next) {
+    if (next > state.n_generated) { return; }
+    const long long ms = ms_since(t0);
+    logger->info("[MTP] decode: generated={} drafted={} accepted={} {} ms "
+                 "({:.1f} tok/s)", state.n_generated, state.n_drafted,
+                 state.n_accepted, ms,
+                 ms > 0 ? 1000.0 * state.n_generated / static_cast<double>(ms)
+                        : 0.0);
+    next = state.n_generated + kMtpProgressEvery;
+}
+
 /**
  * @brief Run the MTP accept-round loop until completion / EOS / cancel.
- * @utility
- * @version 2.9.0
+ *
+ * v2.14.7 (gh#235): logs progress every kMtpProgressEvery tokens.
+ *
+ * @req REQ-INFER-015
+ * @version 2.14.7
  */
 void mtp_run_loop(
     SpeculativeRunState& state, int n_max, const llama_vocab* vocab,
     int max_tokens, std::function<void(std::string_view)>& on_token,
     std::atomic<bool>& cancel) {
+    const auto t0 = std::chrono::steady_clock::now();
+    int next_log = kMtpProgressEvery;
     while (state.n_generated < max_tokens) {
+        mtp_log_progress(state, t0, next_log);
         if (cancel.load(std::memory_order_acquire)) {
             state.error_code = ENTROPIC_ERROR_CANCELLED;
             state.finish_reason = "cancelled";

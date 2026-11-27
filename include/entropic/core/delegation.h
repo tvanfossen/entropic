@@ -314,6 +314,13 @@ private:
     std::string extract_summary(const LoopContext& child_ctx) const;
 
     /**
+     * @brief Persist a finished child's messages (gh#224, v2.14.7).
+     * @param child_ctx Finished child context.
+     * @version 2.14.7
+     */
+    void save_child_conversation(const LoopContext& child_ctx) const;
+
+    /**
      * @brief Run the three pre-flight checks for a single delegation.
      *
      * Returns a populated `DelegationResult` (caller should early-exit)

@@ -173,6 +173,15 @@ struct ModelConfig {
     /// @version 2.13.0
     bool gpu_layers_auto = false;
 
+    /// @brief Let llama.cpp repack CPU-resident weights (gh#235).
+    ///
+    /// Maps to llama.cpp's `use_extra_bufts` for this model and its MTP head.
+    /// The orchestrator turns it off for a tier that runs MTP: with either
+    /// model repacked, every MTP draft was rejected (0 of 1024 on E4B) and a
+    /// CPU-resident MTP tier decoded at about 2 tok/s. See mtp_repack.h.
+    /// @version 2.14.7
+    bool cpu_weight_repack = true;
+
     /// @brief Keep this model resident in host RAM (WARM) when it leaves the
     /// active slot, instead of unloading it (gh#157).
     ///
@@ -236,7 +245,14 @@ struct ModelConfig {
     /// @version 2.3.17
     int n_ubatch = 0;
 
-    int n_threads = 0;                       ///< CPU threads (0 = auto-detect)
+    int n_threads = 0;                       ///< CPU threads (0 = physical cores, v2.14.7)
+    /// @brief Threads for prefill / batch decode (0 = follow n_threads).
+    /// Never reached llama.cpp before v2.14.7 (gh#228), so it was 4.
+    int n_threads_batch = 0;
+    /// @brief GPUResourceProfile applied at activation ("" = none; gh#228).
+    /// Fills n_batch, n_threads and n_threads_batch where the tier leaves
+    /// them at their defaults; an unregistered name refuses the tier.
+    std::string profile;
     std::string tensor_split;                ///< Multi-GPU tensor split ratios (empty = single GPU)
 
     /// @brief Multi-GPU split mode for model load (gh#23 MVP item 6).
@@ -263,8 +279,13 @@ struct ModelConfig {
     /// llama.cpp's default — KQV runs on GPU for max throughput.
     /// Set `false` to keep KQV on the CPU side; saves VRAM at a
     /// throughput cost. Useful for tight-VRAM single-GPU setups.
-    /// @version 2.3.20
+    /// v2.14.7 (gh#235): a tier with `gpu_layers: 0` is CPU-only, so it
+    /// keeps the KV cache and host-tensor ops off the GPU unless the config
+    /// sets offload_kqv explicitly (offload_kqv_explicit records that).
+    /// @version 2.14.7
     bool offload_kqv = true;
+    /// @brief The config named offload_kqv (set by the loader; gh#235).
+    bool offload_kqv_explicit = false;
 
     /// @brief RoPE base frequency override (gh#23 MVP item 9).
     /// llama.cpp's `cparams.rope_freq_base`. `0.0` (default) takes

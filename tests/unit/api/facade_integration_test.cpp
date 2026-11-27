@@ -322,6 +322,90 @@ SCENARIO("Dynamic identity create and destroy", "[api][facade][identity]") {
     }
 }
 
+// gh#225 (v2.14.7): run_as gates on AgentEngine::has_tier, which only knew
+// the tiers registered at configure, so a created identity could never run.
+SCENARIO("v2.14.7: a dynamic identity is reachable by run_as from create "
+         "until destroy", "[api][facade][identity][2.14.7][REQ-IDEN-002]") {
+    ConfiguredHandle h;
+    REQUIRE(h.configured());
+    GIVEN("a dynamic identity created after configure") {
+        REQUIRE(entropic_create_identity(h,
+            R"({"name":"npc_guard","system_prompt":"You are a guard.",)"
+            R"("focus":["guard"],"allowed_tools":["filesystem.read_file"],)"
+            R"("explicit_completion":true})") == ENTROPIC_OK);
+        THEN("the engine knows it, with its prompt and tool list") {
+            CHECK(h.h->engine->has_tier("npc_guard"));
+            CHECK(h.h->engine->tier_system_prompt("npc_guard")
+                      .find("You are a guard.") != std::string::npos);
+            CHECK(h.h->engine->get_tier_allowed_tools("npc_guard")
+                  == std::vector<std::string>{"filesystem.read_file"});
+        }
+        AND_WHEN("it is updated") {
+            REQUIRE(entropic_update_identity(h, "npc_guard",
+                R"({"system_prompt":"You are a captain.","focus":["guard"]})")
+                == ENTROPIC_OK);
+            THEN("the engine sees the new prompt") {
+                CHECK(h.h->engine->tier_system_prompt("npc_guard")
+                          .find("You are a captain.") != std::string::npos);
+            }
+        }
+        AND_WHEN("it is destroyed") {
+            REQUIRE(entropic_destroy_identity(h, "npc_guard") == ENTROPIC_OK);
+            THEN("run_as on it is refused again") {
+                CHECK_FALSE(h.h->engine->has_tier("npc_guard"));
+            }
+        }
+    }
+}
+
+// gh#225 (v2.14.7): create parsed only name, system_prompt and focus and
+// silently dropped every other documented field. A dynamic identity runs on
+// routing.fallback_tier's model and sampling, so those fields are refused by
+// name instead.
+SCENARIO("v2.14.7: dynamic identity fields it cannot honour are refused by "
+         "name", "[api][facade][identity][2.14.7][REQ-IDEN-002]") {
+    ConfiguredHandle h;
+    REQUIRE(h.configured());
+    WHEN("the config sets a sampling field") {
+        auto rc = entropic_create_identity(h,
+            R"({"name":"npc_a","system_prompt":"x","focus":["a"],)"
+            R"("temperature":0.2})");
+        THEN("create fails and last_error names the field") {
+            CHECK(rc == ENTROPIC_ERROR_INVALID_CONFIG);
+            CHECK(h.h->last_error.find("temperature") != std::string::npos);
+            CHECK_FALSE(h.h->engine->has_tier("npc_a"));
+        }
+    }
+    WHEN("the config has a misspelled field") {
+        auto rc = entropic_create_identity(h,
+            R"({"name":"npc_b","system_prompt":"x","focus":["a"],)"
+            R"("alowed_tools":["git.status"]})");
+        THEN("create fails and last_error names it as unknown") {
+            CHECK(rc == ENTROPIC_ERROR_INVALID_CONFIG);
+            CHECK(h.h->last_error.find("unknown field(s): alowed_tools")
+                  != std::string::npos);
+        }
+    }
+    WHEN("allowed_tools is an empty list") {
+        auto rc = entropic_create_identity(h,
+            R"({"name":"npc_c","system_prompt":"x","focus":["a"],)"
+            R"("allowed_tools":[]})");
+        THEN("create fails rather than allow every tool") {
+            CHECK(rc == ENTROPIC_ERROR_INVALID_CONFIG);
+            CHECK(h.h->last_error.find("allowed_tools") != std::string::npos);
+        }
+    }
+    WHEN("mcp_keys is given") {
+        auto rc = entropic_create_identity(h,
+            R"({"name":"npc_d","system_prompt":"x","focus":["a"],)"
+            R"("mcp_keys":[{"tool_pattern":"filesystem.*","level":"READ"}]})");
+        THEN("it is accepted") {
+            INFO("last_error: " << h.h->last_error);
+            CHECK(rc == ENTROPIC_OK);
+        }
+    }
+}
+
 SCENARIO("List identities returns JSON array", "[api][facade][identity]") {
     ConfiguredHandle h;
     REQUIRE(h.configured());

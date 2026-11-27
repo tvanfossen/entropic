@@ -1089,35 +1089,24 @@ TEST_CASE("test_path_security_rejects_traversal",
     CHECK(envelope["directives"].empty());
 }
 
-TEST_CASE("test_read_file_anchor_key", "[filesystem]") {
-    /**
-     * @brief Verify read_file response includes a ContextAnchor
-     *        directive (auto-injected by MCPServerBase for tools
-     *        that declare anchor_key).
-     * @internal
-     * @version 1.8.5
-     */
+// v2.14.7 (gh#253/gh#254): read_file declares anchor_key "file:<path>", but
+// file anchors are off until designed, so its envelope carries none.
+TEST_CASE("test_read_file_anchor_key", "[filesystem][2.14.7]") {
     TempDir tmp;
     write_test_file(tmp.path(), "anchored.txt", "content");
     auto server = make_server(tmp.path());
 
     json args;
     args["path"] = "anchored.txt";
-    auto envelope_str = server.execute("read_file", args.dump());
-    auto envelope = json::parse(envelope_str);
+    auto envelope = json::parse(server.execute("read_file", args.dump()));
 
     REQUIRE(envelope.contains("directives"));
-    auto& directives = envelope["directives"];
-    REQUIRE(directives.is_array());
-    REQUIRE_FALSE(directives.empty());
-
     bool found_anchor = false;
-    for (const auto& d : directives) {
-        if (d["type"].get<std::string>() == "context_anchor") {
-            found_anchor = true;
-        }
+    for (const auto& d : envelope["directives"]) {
+        found_anchor = found_anchor
+            || d["type"].get<std::string>() == "context_anchor";
     }
-    REQUIRE(found_anchor);
+    CHECK_FALSE(found_anchor);
 }
 
 TEST_CASE("test_skip_duplicate_check_read", "[filesystem]") {

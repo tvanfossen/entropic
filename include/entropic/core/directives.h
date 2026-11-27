@@ -31,10 +31,18 @@ struct LoopContext; // forward declaration
 
 /**
  * @brief Base directive — all directives carry a type tag.
- * @version 1.8.4
+ *
+ * v2.14.7 (gh#253): plus the directive's parameters as a JSON object
+ * string. A server returns directives by value in ServerResponse, so a
+ * derived struct's fields would be sliced off; params_json is how an
+ * emitter's fields reach the wire, and build_directive rebuilds the typed
+ * directive from them.
+ *
+ * @version 2.14.7
  */
 struct Directive {
     entropic_directive_type_t type; ///< Discriminant for dispatch
+    std::string params_json;        ///< Parameters ("" = none; gh#253)
 };
 
 /**

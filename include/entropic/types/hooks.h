@@ -57,7 +57,17 @@ typedef enum {
 
     /* --- v1.9.1 additions --- */
     ENTROPIC_HOOK_ON_ADAPTER_SWAP,      ///< 16: Adapter/LoRA swap requested
-    ENTROPIC_HOOK_ON_VRAM_PRESSURE,     ///< 17: VRAM pressure detected
+    /**
+     * @brief 17: VRAM pressure (info hook; v2.14.7, gh#226).
+     *
+     * Fired by the residency gate. context_json:
+     * {"action": "refuse"|"evict", "tier": "<tier>", "detail": "<why>",
+     *  "vram_budget_mib": <int>}. "refuse": the tier could not be admitted
+     * (detail is the operator-facing reason). "evict": the resident main
+     * tier is leaving VRAM so another model can load. Declared since
+     * v1.9.1, it never fired before v2.14.7.
+     */
+    ENTROPIC_HOOK_ON_VRAM_PRESSURE,
     ENTROPIC_HOOK_ON_DIRECTIVE,         ///< 18: Before processing a directive
     ENTROPIC_HOOK_ON_CUSTOM_DIRECTIVE,  ///< 19: Unrecognized directive type
     ENTROPIC_HOOK_ON_LOOP_START,        ///< 20: Agentic loop entry

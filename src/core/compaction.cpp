@@ -9,6 +9,8 @@
 #include <entropic/core/engine_types.h>
 #include <entropic/types/logging.h>
 
+#include "message_json.h"
+
 #include <sstream>
 
 static auto logger = entropic::log::get("core.compaction");
@@ -468,51 +470,13 @@ void CompactionManager::set_storage(const StorageInterface* storage) {
  * @utility
  * @version 1.8.8
  */
-/**
- * @brief Escape a string for JSON embedding.
- * @param input Raw string.
- * @return JSON-safe escaped string.
- * @utility
- * @version 1.8.8
- */
-static std::string json_escape(const std::string& input) {
-    std::ostringstream oss;
-    for (char c : input) {
-        if (c == '"') oss << "\\\"";
-        else if (c == '\\') oss << "\\\\";
-        else if (c == '\n') oss << "\\n";
-        else oss << c;
-    }
-    return oss.str();
-}
-
-/**
- * @brief Serialize messages to minimal JSON array.
- * @param messages Messages to serialize.
- * @return JSON array string.
- * @req REQ-COMPACT-001
- * @version 1.8.8
- */
-static std::string serialize_messages_json(
-        const std::vector<Message>& messages) {
-    std::ostringstream oss;
-    oss << '[';
-    for (size_t i = 0; i < messages.size(); ++i) {
-        if (i > 0) oss << ',';
-        oss << "{\"role\":\"" << messages[i].role
-            << "\",\"content\":\"" << json_escape(messages[i].content)
-            << "\"}";
-    }
-    oss << ']';
-    return oss.str();
-}
 
 /**
  * @brief Save pre-compaction snapshot via storage interface.
  * @param conversation_id Conversation to snapshot.
  * @param messages Messages before compaction.
  * @req REQ-COMPACT-001
- * @version 1.8.8
+ * @version 2.14.7
  */
 void CompactionManager::save_snapshot(
     const std::string& conversation_id,
@@ -521,7 +485,7 @@ void CompactionManager::save_snapshot(
         return;
     }
 
-    auto json_str = serialize_messages_json(messages);
+    auto json_str = messages_to_storage_json(messages);  // v2.14.7
     storage_->save_snapshot(
         conversation_id.c_str(), json_str.c_str(),
         storage_->user_data);

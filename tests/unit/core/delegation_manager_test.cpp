@@ -8,6 +8,7 @@
 #include <entropic/core/delegation.h>
 #include <entropic/core/engine_types.h>
 #include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 #include <string>
 #include <vector>
@@ -291,6 +292,41 @@ TEST_CASE("extract_summary falls back to last assistant message",
 
     auto result = mgr.execute_delegation(parent, "eng", "task");
     REQUIRE(result.summary == "Fallback summary");
+}
+
+// gh#222 (v2.14.7): a child whose turn failed handed its last raw output to
+// the lead as the failure reason. Here that was call markup,
+// "<|tool_call>call:sassafras.update_lesson{...", which told the lead
+// nothing it could repeat to the parent. The reason is now the sentence
+// the engine already writes for a failed turn.
+SCENARIO("v2.14.7: a failed delegation reports why, not the child's raw "
+         "output", "[delegation][2.14.7][REQ-DELEG-002]") {
+    MockTierResolution tier_mock;
+    auto tier_res = make_mock_tier_res(tier_mock);
+    auto loop_fn = [](LoopContext& ctx, void* /*ud*/) {
+        Message m;
+        m.role = "assistant";
+        m.content = "<|tool_call>call:sassafras.update_lesson{description:"
+                    "<|\"|>Halves<|\"|>}<tool_call|>";
+        ctx.messages.push_back(std::move(m));
+        ctx.metadata["failure_reason"] =
+            "zero_tool_calls_with_explicit_completion";
+        ctx.metadata["failure_tier"] = "curriculum";
+        ctx.state = AgentState::ERROR;
+    };
+    int dummy = 0;
+    DelegationManager mgr(loop_fn, &dummy, tier_res);
+    LoopContext parent;
+    auto result = mgr.execute_delegation(parent, "curriculum", "update lesson 3");
+    THEN("the summary is the failure sentence") {
+        INFO("summary: " << result.summary);
+        CHECK_FALSE(result.success);
+        CHECK(result.summary.find("<|tool_call>") == std::string::npos);
+        CHECK(result.summary.find("zero_tool_calls_with_explicit_completion")
+              != std::string::npos);
+        CHECK(result.summary.find("must end every turn with a tool call")
+              != std::string::npos);
+    }
 }
 
 TEST_CASE("extract_summary returns placeholder when no response",
@@ -909,7 +945,22 @@ struct MockStorage {
     int complete_called = 0;
     std::string parent_id, delegating_tier, target_tier, task;
     std::string status, summary;
+    std::string saved_conversation_id;  ///< gh#224 (v2.14.7)
+    std::string saved_messages_json;    ///< gh#224 (v2.14.7)
 };
+
+/**
+ * @brief Mock save_conversation: record what was persisted (gh#224).
+ * @internal
+ * @version 2.14.7
+ */
+static bool mock_save_conversation(const char* cid, const char* mj,
+                                   void* ud) {
+    auto* m = static_cast<MockStorage*>(ud);
+    m->saved_conversation_id = cid ? cid : "";
+    m->saved_messages_json = mj ? mj : "";
+    return true;
+}
 
 static bool mock_create_delegation(
     const char* pid, const char* dt, const char* tt, const char* tk,
@@ -993,6 +1044,40 @@ TEST_CASE("execute_resume_delegation precondition rejections",
             parent, "eng", "task", {});
         CHECK_FALSE(result.success);
         CHECK(loop_mock.call_count == 0);
+    }
+}
+
+// gh#224 (v2.14.7): StorageInterface::save_conversation had no caller, so
+// a delegation's child conversation row stayed empty and
+// entropic.resume_delegation, which promises "full conversation state
+// loaded", resumed with no history at all.
+SCENARIO("v2.14.7: a delegation persists its child conversation",
+         "[delegation][storage][2.14.7][REQ-DELEG-002]") {
+    using namespace v2310;
+    MockTierResolution tier_mock;
+    auto tier_res = make_mock_tier_res(tier_mock);
+    MockStorage mock_storage;
+    StorageInterface storage_iface{};
+    storage_iface.create_delegation = mock_create_delegation;
+    storage_iface.complete_delegation = mock_complete_delegation;
+    storage_iface.save_conversation = mock_save_conversation;
+    storage_iface.user_data = &mock_storage;
+    MockChildLoop loop_mock;
+    loop_mock.response = "Measured the span: 412 m.";
+    DelegationManager mgr(mock_run_child, &loop_mock, tier_res);
+    mgr.set_storage(&storage_iface);
+    LoopContext parent;
+    parent.conversation_id = "root-conv-1";
+    mgr.execute_delegation(parent, "eng", "measure the span");
+    THEN("the child's messages are saved under its own conversation") {
+        CHECK(mock_storage.saved_conversation_id == "child-conv-1");
+        auto j = nlohmann::json::parse(mock_storage.saved_messages_json,
+                                       nullptr, false);
+        REQUIRE(j.is_array());
+        CHECK(mock_storage.saved_messages_json.find("Measured the span")
+              != std::string::npos);
+        CHECK(mock_storage.saved_messages_json.find("measure the span")
+              != std::string::npos);  // the task the child was given
     }
 }
 

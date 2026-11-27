@@ -182,6 +182,23 @@ set_tests_properties(model/test-v2146-e4b-vision PROPERTIES TIMEOUT 300)
 # (an unreadable call is nudged, and the forced-grammar retry must execute).
 add_model_test(test-v2146-thinking-tool-call test_v2146_thinking_tool_call.cpp)
 set_tests_properties(model/test-v2146-thinking-tool-call PROPERTIES TIMEOUT 480)
+# v2.14.7 (gh#245): a loop turn cut at max_tokens fails typed; the next
+# turn in the same conversation still concludes.
+add_model_test(test-v2147-length-loop test_v2147_length_loop.cpp)
+# v2.14.7 (gh#244): a load that fails after its weights are resident frees
+# them, so the process exits cleanly instead of aborting in static teardown.
+add_model_test(test-v2147-failed-load-exit test_v2147_failed_load_exit.cpp)
+# v2.14.7 (gh#251/gh#252): a host's completion rejection reaches the model
+# with its feedback and the retry is put to the hook again.
+add_model_test(test-v2147-complete-rejection test_v2147_complete_rejection.cpp)
+set_tests_properties(model/test-v2147-complete-rejection PROPERTIES TIMEOUT 480)
+# v2.14.7 (gh#253): the todo anchor reaches the model across turns.
+add_model_test(test-v2147-todo-anchor test_v2147_todo_anchor.cpp)
+set_tests_properties(model/test-v2147-todo-anchor PROPERTIES TIMEOUT 480)
+# v2.14.7 (gh#235): a CPU handle with MTP and a GPU handle generate at once.
+add_model_test(test-v2147-two-devices test_v2147_two_devices.cpp)
+set_tests_properties(model/test-v2147-two-devices PROPERTIES TIMEOUT 900)
+set_tests_properties(model/test-v2147-length-loop PROPERTIES TIMEOUT 480)
 add_model_test(test-v2146-gemma4-required-grammar
                test_v2146_gemma4_required_grammar.cpp)
 target_link_libraries(test-v2146-gemma4-required-grammar PRIVATE llama)

@@ -111,6 +111,36 @@ TEST_CASE("Root conversation created at run() init when storage wired (gh#48)",
     (void) captured_title;
 }
 
+// gh#224 (v2.14.7): the root conversation row was created and never filled.
+SCENARIO("v2.14.7: a run saves its transcript to its root conversation",
+         "[engine][storage][2.14.7][REQ-DELEG-002]") {
+    MockInference mock;
+    mock.response = "The span is 412 m.";
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    struct Saved { std::string id, json; } saved;
+    StorageInterface si{};
+    si.create_conversation = [](const char*, std::string& out_id,
+                                void*) -> bool {
+        out_id = "root-1";
+        return true;
+    };
+    si.save_conversation = [](const char* cid, const char* mj,
+                              void* ud) -> bool {
+        auto* s = static_cast<Saved*>(ud);
+        s->id = cid;
+        s->json = mj;
+        return true;
+    };
+    si.user_data = &saved;
+    engine.set_storage(si);
+    engine.run(make_messages());
+    CHECK(saved.id == "root-1");
+    CHECK(saved.json.find("The span is 412 m.") != std::string::npos);
+}
+
 TEST_CASE("Max iterations stops loop", "[engine]") {
     MockInference mock;
     mock.is_complete = false; // Never complete
@@ -427,6 +457,37 @@ SCENARIO("tier_requires_explicit_completion honours tier resolver",
 }
 
 // ── gh#209 / gh#212 (v2.14.5): a failed turn is reported, not hidden ─
+
+// gh#245 (v2.14.7, option (c)): the interface carried content only, so the
+// loop never saw "length", and its "[DECISION] length, continuing" branch
+// was unreachable. The v2.14.6 length-loop model test had 8 backend length
+// finishes and 0 observed by the engine, and both turns burnt the nudge
+// ladder on forced calls that could not fit. A cut turn now fails, typed.
+SCENARIO("v2.14.7: a turn cut at max_output_tokens fails as "
+         "output_budget_exhausted", "[engine][2.14.7][REQ-LOOP-003]") {
+    for (bool streaming : {false, true}) {
+        DYNAMIC_SECTION((streaming ? "streaming" : "batch")) {
+            MockInference mock;
+            mock.response = "The first of six paragraphs, cut off mid-";
+            mock.tier = "lead";
+            mock.finish_reason = "length";
+            mock.is_complete = false;
+            mock.wire_ex = true;
+            auto iface = make_mock_interface(mock);
+            LoopConfig lc;
+            lc.max_iterations = 8;
+            lc.stream_output = streaming;
+            CompactionConfig cc;
+            AgentEngine engine(iface, lc, cc);
+            engine.run(make_messages());
+            auto why = engine.last_turn_failure();
+            INFO("failure: " << why);
+            CHECK(why.find("output_budget_exhausted") != std::string::npos);
+            CHECK(why.find("max_output_tokens") != std::string::npos);
+            CHECK(mock.generate_call_count == 1);  // no retry of a cut reply
+        }
+    }
+}
 
 SCENARIO("gh#209/#212: a turn that ends in ERROR records why, for the caller",
          "[engine][gh209][gh212][2.14.5]")
@@ -931,6 +992,57 @@ SCENARIO("is_delegation_cycle flags ancestor reuse",
                 REQUIRE_FALSE(
                     engine.is_delegation_cycle(ctx, "qa"));
             }
+        }
+    }
+}
+
+// ── gh#187 (v2.14.7): the same (target, task) failing again is refused ──
+// gh#64 counts consecutive failures per target, so a lead alternating
+// between two delegations reset it and could re-run a failing one without
+// bound. The pair counter survives that, and the refusal names why.
+SCENARIO("v2.14.7: a delegation that keeps failing is refused with its "
+         "earlier reason, even when the lead alternates targets",
+         "[engine][delegation][2.14.7][REQ-DELEG-001]") {
+    MockInference mock;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;  // max_consecutive_failed_delegations = 2
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    LoopContext ctx{};
+    DelegationResult fail;
+    fail.success = false;
+    fail.summary = "the delegate's turn failed: notes.md is outside the root";
+    DelegationResult other_fail;
+    other_fail.success = false;
+    other_fail.summary = "the delegate's turn failed: something else";
+
+    GIVEN("eng failed 'read notes', then research failed, then eng failed "
+          "'read notes' again") {
+        engine.record_delegation_outcome(ctx, "eng", "read notes", fail);
+        engine.record_delegation_outcome(ctx, "research", "find x", other_fail);
+        engine.record_delegation_outcome(ctx, "eng", "read notes", fail);
+        THEN("gh#64 alone would allow it (the target alternated)") {
+            CHECK_FALSE(engine.is_delegation_repeat_blocked(ctx, "eng"));
+        }
+        THEN("the pair is refused, naming the earlier failure") {
+            auto why = engine.delegation_pair_block_reason(ctx, "eng",
+                                                           "read notes");
+            CHECK(why.find("outside the root") != std::string::npos);
+        }
+        THEN("a different task to the same tier is still allowed") {
+            CHECK(engine.delegation_pair_block_reason(ctx, "eng", "write x")
+                      .empty());
+        }
+    }
+    GIVEN("the pair failed once and then succeeded") {
+        DelegationResult ok;
+        ok.success = true;
+        engine.record_delegation_outcome(ctx, "eng", "read notes", fail);
+        engine.record_delegation_outcome(ctx, "eng", "read notes", ok);
+        engine.record_delegation_outcome(ctx, "eng", "read notes", fail);
+        THEN("one failure since the success is under the cap") {
+            CHECK(engine.delegation_pair_block_reason(ctx, "eng", "read notes")
+                      .empty());
         }
     }
 }

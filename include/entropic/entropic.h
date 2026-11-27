@@ -2814,11 +2814,18 @@ ENTROPIC_EXPORT entropic_error_t entropic_audit_read(
  * @param handle Engine handle.
  * @param config_json Identity configuration as JSON string.
  *        Required fields: "name", "system_prompt", "focus" (array, min 1).
- *        Optional fields: "examples", "grammar_id", "auto_chain",
- *        "allowed_tools", "bash_commands", "mcp_keys", "adapter_path",
- *        "max_output_tokens", "temperature", "repeat_penalty",
- *        "enable_thinking", "interstitial",
- *        "routable", "explicit_completion", "phases".
+ *        Optional fields: "examples", "auto_chain", "allowed_tools"
+ *        (non-empty; omit for every tool), "bash_commands", "mcp_keys"
+ *        ([{"tool_pattern", "level": "READ"|"WRITE"}]), "interstitial",
+ *        "routable", "explicit_completion".
+ *
+ * A dynamic identity runs on `routing.fallback_tier`'s model and sampling.
+ * Since v2.14.7 (gh#225) the sampling and model fields ("grammar_id",
+ * "adapter_path", "max_output_tokens", "temperature", "repeat_penalty",
+ * "enable_thinking", "phases") and any unknown field are refused with
+ * ENTROPIC_ERROR_INVALID_CONFIG and a last_error naming them; before, they
+ * were accepted and ignored. Once created, the identity can be run with
+ * entropic_run_as and the session variants.
  * @return ENTROPIC_OK on success.
  *         - ENTROPIC_ERROR_INVALID_HANDLE — handle is NULL.
  *         - ENTROPIC_ERROR_INVALID_ARGUMENT — config_json is NULL.
@@ -2829,7 +2836,7 @@ ENTROPIC_EXPORT entropic_error_t entropic_audit_read(
  * @threadsafety Serialized per-handle.
  * @req REQ-IDEN-002
  * @req REQ-API-005
- * @version 1.9.6
+ * @version 2.14.7
  */
 ENTROPIC_EXPORT entropic_error_t entropic_create_identity(
     entropic_handle_t handle,
@@ -2840,7 +2847,8 @@ ENTROPIC_EXPORT entropic_error_t entropic_create_identity(
  *
  * @param handle Engine handle.
  * @param name Identity name (null-terminated).
- * @param config_json Full replacement config as JSON string.
+ * @param config_json Full replacement config as JSON string, with the
+ *        fields entropic_create_identity accepts.
  * @return ENTROPIC_OK on success.
  *         - ENTROPIC_ERROR_INVALID_HANDLE — handle is NULL.
  *         - ENTROPIC_ERROR_INVALID_ARGUMENT — name or config_json is NULL.
@@ -2851,7 +2859,7 @@ ENTROPIC_EXPORT entropic_error_t entropic_create_identity(
  * @threadsafety Serialized per-handle.
  * @req REQ-IDEN-002
  * @req REQ-API-005
- * @version 1.9.6
+ * @version 2.14.7
  */
 ENTROPIC_EXPORT entropic_error_t entropic_update_identity(
     entropic_handle_t handle,
@@ -2873,7 +2881,7 @@ ENTROPIC_EXPORT entropic_error_t entropic_update_identity(
  * @threadsafety Serialized per-handle.
  * @req REQ-IDEN-002
  * @req REQ-API-005
- * @version 1.9.6
+ * @version 2.14.7
  */
 ENTROPIC_EXPORT entropic_error_t entropic_destroy_identity(
     entropic_handle_t handle,

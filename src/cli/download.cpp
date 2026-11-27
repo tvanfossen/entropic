@@ -15,17 +15,23 @@
  *   entropic download --dir DIR <key>    # override target directory
  *
  * Target: $ENTROPIC_MODEL_DIR → ~/.entropic/models → /opt/entropic/models
- * (first writable; default ~/.entropic/models). Skips the download if
- * the target file already exists and is non-empty, so reruns are cheap.
+ * (first writable; default ~/.entropic/models). Skips the download only
+ * when the file on disk is whole (gh#184): its size matches the server's
+ * content-length, or, offline, the registry's size_gb. A short file is
+ * resumed.
  *
- * @version 2.0.5
+ * @version 2.14.7
  */
 
 #include <entropic/config/bundled_models.h>
 
+#include "download_verdict.h"
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cctype>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <sys/wait.h>
@@ -108,6 +114,60 @@ int curl_download(const std::string& url, const std::filesystem::path& dest)
         return WEXITSTATUS(status);
     }
     return 1;
+}
+
+/**
+ * @brief Read the last content-length from a HEAD response (gh#184).
+ *
+ * The last one counts: HuggingFace answers with redirects, and each hop
+ * prints its own headers.
+ *
+ * @param headers Raw `curl -sIL` output.
+ * @return Bytes, or 0 when no content-length was present.
+ * @utility
+ * @version 2.14.7
+ */
+std::uint64_t last_content_length(const std::string& headers) {
+    std::string lower(headers.size(), '\0');
+    for (size_t i = 0; headers.size() > i; ++i) {
+        lower[i] = static_cast<char>(std::tolower(
+            static_cast<unsigned char>(headers[i])));
+    }
+    const std::string key = "content-length:";
+    const auto at = lower.rfind(key);
+    return at == std::string::npos
+        ? 0 : std::strtoull(lower.c_str() + at + key.size(), nullptr, 10);
+}
+
+/**
+ * @brief The server's size for a URL, via `curl -sIL` (gh#184).
+ * @param url Source URL.
+ * @return Bytes, or 0 when the HEAD failed or carried no length.
+ * @utility
+ * @version 2.14.7
+ */
+std::uint64_t remote_content_length(const std::string& url) {
+    int fds[2];
+    if (pipe(fds) != 0) { return 0; }
+    pid_t pid = fork();
+    if (pid == 0) {
+        dup2(fds[1], STDOUT_FILENO);
+        close(fds[0]);
+        close(fds[1]);
+        execlp("curl", "curl", "-sIL", "--max-time", "30", url.c_str(),
+               static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    close(fds[1]);
+    std::string out;
+    char buf[4096];
+    for (ssize_t n = 0; (n = read(fds[0], buf, sizeof buf)) > 0;) {
+        out.append(buf, static_cast<size_t>(n));
+    }
+    close(fds[0]);
+    int status = 0;
+    if (pid > 0) { waitpid(pid, &status, 0); }
+    return last_content_length(out);
 }
 
 } // anonymous namespace
@@ -240,44 +300,80 @@ const entropic::config::BundledModelEntry* resolve_entry(
 }
 
 /**
+ * @brief Transfer (or resume) a model file and report the outcome.
+ * @param entry Registry entry.
+ * @param target_dir Directory.
+ * @param target_file Destination file.
+ * @param resume True when a partial file is being completed.
+ * @return curl's exit code (0 on success).
+ * @utility
+ * @version 2.14.7
+ */
+int transfer(const entropic::config::BundledModelEntry& entry,
+             const std::filesystem::path& target_dir,
+             const std::filesystem::path& target_file, bool resume) {
+    std::printf("%s %s (%.1f GB)\n  from: %s\n  to:   %s\n",
+                resume ? "Resuming" : "Downloading", entry.name.c_str(),
+                entry.size_gb, entry.url.c_str(), target_file.c_str());
+    int rc = curl_download(entry.url, target_file);
+    if (rc != 0) {
+        // gh#184: true now that a rerun checks the size and resumes.
+        std::fprintf(stderr,
+                     "entropic download: curl exited with status %d\n"
+                     "Partial file left at %s — rerun to resume.\n",
+                     rc, target_file.c_str());
+    } else {
+        std::printf("\nDone. Point the engine at this dir with:\n"
+                    "  export ENTROPIC_MODEL_DIR=%s\n", target_dir.c_str());
+    }
+    return rc;
+}
+
+/**
  * @brief Download one registry entry to a target directory.
+ *
+ * v2.14.7 (gh#184): a file already there is checked against the server's
+ * content-length (else the registry size). A short one is resumed, and a
+ * larger one is refused with instructions, never reported as installed.
+ *
  * @req REQ-PROD-001
- * @return 0 on success (or already-present), non-zero on failure.
- * @version 1
+ * @return 0 on success (or already whole), non-zero on failure.
+ * @version 2.14.7
  */
 int fetch_to(const entropic::config::BundledModelEntry& entry,
              const std::filesystem::path& target_dir,
              const std::string& key)
 {
-    int rc = 0;
     std::error_code ec;
     std::filesystem::create_directories(target_dir, ec);
-    auto target_file = target_dir / (entry.name + ".gguf");
-    const bool already = std::filesystem::exists(target_file)
-        && std::filesystem::file_size(target_file) > 0;
-
     if (ec) {
         std::fprintf(stderr, "entropic download: cannot create %s: %s\n",
                      target_dir.c_str(), ec.message().c_str());
+        return 1;
+    }
+    auto target_file = target_dir / (entry.name + ".gguf");
+    const std::uint64_t actual = std::filesystem::exists(target_file)
+        ? std::filesystem::file_size(target_file) : 0;
+    const std::uint64_t remote =
+        actual > 0 ? remote_content_length(entry.url) : 0;
+    const auto verdict = download_verdict(actual, remote, entry.size_gb);
+    int rc = 0;
+    if (verdict == DownloadVerdict::complete) {
+        std::printf("Model '%s' already at %s (%llu bytes, %s) — nothing to "
+                    "do.\n", key.c_str(), target_file.c_str(),
+                    static_cast<unsigned long long>(actual),
+                    remote > 0 ? "matches the server" : "registry size; "
+                    "the server size could not be read");
+    } else if (verdict == DownloadVerdict::oversize) {
+        std::fprintf(stderr, "entropic download: %s is %llu bytes, larger "
+                     "than the server's %llu. Delete it and rerun.\n",
+                     target_file.c_str(),
+                     static_cast<unsigned long long>(actual),
+                     static_cast<unsigned long long>(remote));
         rc = 1;
-    } else if (already) {
-        std::printf("Model '%s' already at %s — nothing to do.\n",
-                    key.c_str(), target_file.c_str());
     } else {
-        std::printf("Downloading %s (%.1f GB)\n  from: %s\n  to:   %s\n",
-                    entry.name.c_str(), entry.size_gb,
-                    entry.url.c_str(), target_file.c_str());
-        rc = curl_download(entry.url, target_file);
-        if (rc != 0) {
-            std::fprintf(stderr,
-                         "entropic download: curl exited with status %d\n"
-                         "Partial file left at %s — rerun to resume.\n",
-                         rc, target_file.c_str());
-        } else {
-            std::printf("\nDone. Point the engine at this dir with:\n"
-                        "  export ENTROPIC_MODEL_DIR=%s\n",
-                        target_dir.c_str());
-        }
+        rc = transfer(entry, target_dir, target_file,
+                      verdict == DownloadVerdict::resume);
     }
     return rc;
 }

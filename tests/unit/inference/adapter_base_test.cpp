@@ -362,6 +362,33 @@ TEST_CASE("recover_action_envelope_calls maps {action} envelope + name shape",
     }
 }
 
+// v2.14.7: in the 2026-11-26 gate (test-gh87-backend-common-chat, "thinking
+// on, free-form"), gemma-4 A4B answered with this markdown block instead of
+// its native <|tool_call>. The call was lost: recovery read single lines only
+// and did not accept the "tool" key.
+SCENARIO("v2.14.7: a fenced {tool, parameters} JSON block is recovered as one call",
+         "[gh88][inference][adapter_base_topup][2.14.7][REQ-INFER-012]")
+{
+    const std::string content =
+        "```json\n{\n  \"tool\": \"read_file\",\n  \"parameters\": {\n"
+        "    \"path\": \"/etc/hostname\"\n  }\n}\n```";
+    auto calls = entropic::recover_action_envelope_calls(content);
+    REQUIRE(calls.size() == 1);
+    CHECK(calls[0].name == "read_file");
+    REQUIRE(calls[0].arguments.count("path") == 1);
+    CHECK(calls[0].arguments.at("path").find("/etc/hostname")
+          != std::string::npos);
+    WHEN("the block is not a call") {
+        CHECK(entropic::recover_action_envelope_calls(
+            "```json\n{\n  \"status\": \"ok\"\n}\n```").empty());
+    }
+    WHEN("one-line envelopes sit beside a fenced block") {
+        auto both = entropic::recover_action_envelope_calls(
+            R"({"action":"complete","summary":"done"})");
+        CHECK(both.size() == 1);  // the single-line path is unchanged
+    }
+}
+
 TEST_CASE("apply_action_envelope_recovery substitutes only when empty + found",
           "[gh88][inference][adapter_base_topup]")
 {

@@ -66,10 +66,11 @@ public:
     ~EntropicServer() override;
 
     /**
-     * @brief delegate and pipeline skip duplicate check.
+     * @brief delegate, pipeline and complete skip duplicate check.
      * @param tool_name Tool name.
-     * @return true for delegate and pipeline.
-     * @version 1.8.5
+     * @return true for delegate, pipeline and complete (v2.14.7: a
+     *         completion the ON_COMPLETE hook rejected may be retried).
+     * @version 2.14.7
      */
     bool skip_duplicate_check(const std::string& tool_name) const override;
 

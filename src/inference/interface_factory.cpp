@@ -189,51 +189,111 @@ static char* dup(const std::string& s) {
 // ── C-callable wrappers ────────────────────────────────────
 
 /**
- * @brief Generate via orchestrator.
+ * @brief Run a batch generate whose decode an int flag can cancel.
  *
- * gh#214 (v2.14.6): returns the result's error_code. All three generate
- * wrappers returned 0 unconditionally, so a typed failure (a prompt that
- * does not fit, a failed MTP decode, a residency refusal) reached the loop
- * as an empty successful turn.
+ * gh#81 (v2.4.2): bridges the engine's `int* cancel` to the backend's
+ * `std::atomic<bool>` with a small poller thread (the batch contract has no
+ * per-token hook). Bypasses the speculative dispatch, as before.
+ *
+ * @param ctx Interface context.
+ * @param messages Parsed messages.
+ * @param params Parsed params.
+ * @param tier Tier.
+ * @param cancel Engine cancel flag (non-null).
+ * @return The orchestrator's result.
+ * @utility
+ * @version 2.14.7
+ */
+static GenerationResult generate_cancellable(
+    InterfaceContext* ctx, const std::vector<Message>& messages,
+    const GenerationParams& params, const std::string& tier, int* cancel) {
+    std::atomic<bool> cancel_flag(false);
+    std::atomic<bool> done(false);
+    std::thread poller([cancel, &cancel_flag, &done]() {
+        while (!done.load(std::memory_order_acquire)) {
+            if (*cancel != 0) {
+                cancel_flag.store(true, std::memory_order_release);
+                return;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    });
+    auto result = ctx->orchestrator->generate(messages, params, cancel_flag,
+                                              tier);
+    done.store(true, std::memory_order_release);
+    poller.join();
+    return result;
+}
+
+/**
+ * @brief Batch generate reporting the finish reason (gh#245, v2.14.7).
+ *
+ * The one batch implementation; iface_generate and
+ * iface_generate_with_cancel call it. With no cancel flag it runs the
+ * orchestrator's full dispatch (speculative/MTP included); with one, the
+ * cancellable decode (gh#81). gh#214 (v2.14.6): returns the result's error
+ * code, so a typed failure is never an empty successful turn.
  *
  * @callback
- * @version 2.14.6
+ * @version 2.14.7
+ */
+static int iface_generate_ex(const char* msgs_json, const char* params_json,
+                             char** result_text, char** finish_reason,
+                             int* cancel, void* user_data) {
+    auto* ctx = static_cast<InterfaceContext*>(user_data);
+    auto messages = parse_msgs(msgs_json);
+    auto params = parse_params(params_json);
+    auto tier = extract_tier(params_json, ctx->default_tier);
+    auto result = cancel == nullptr
+        ? ctx->orchestrator->generate(messages, params, tier)
+        : generate_cancellable(ctx, messages, params, tier, cancel);
+    auto& out = result.raw_content.empty()
+        ? result.content : result.raw_content;
+    *result_text = dup(out);
+    if (finish_reason != nullptr) { *finish_reason = dup(result.finish_reason); }
+    return static_cast<int>(result.error_code);
+}
+
+/**
+ * @brief Generate via orchestrator (no cancel, no finish reason).
+ * @callback
+ * @version 2.14.7
  */
 static int iface_generate(const char* msgs_json,
                           const char* params_json,
                           char** result_json,
                           void* user_data) {
-    auto* ctx = static_cast<InterfaceContext*>(user_data);
-    auto messages = parse_msgs(msgs_json);
-    auto params = parse_params(params_json);
-    auto tier = extract_tier(params_json, ctx->default_tier);
-    auto result = ctx->orchestrator->generate(
-        messages, params, tier);
-    auto& out = result.raw_content.empty()
-        ? result.content : result.raw_content;
-    *result_json = dup(out);
-    return static_cast<int>(result.error_code);  // gh#214
+    return iface_generate_ex(msgs_json, params_json, result_json, nullptr,
+                             nullptr, user_data);
 }
 
 /**
- * @brief Streaming generate via orchestrator.
+ * @brief Batch generate with cancel via orchestrator (gh#81, v2.4.2).
+ * @callback
+ * @version 2.14.7
+ */
+static int iface_generate_with_cancel(
+    const char* msgs_json, const char* params_json,
+    char** result_json, int* cancel, void* user_data) {
+    return iface_generate_ex(msgs_json, params_json, result_json, nullptr,
+                             cancel, user_data);
+}
+
+/**
+ * @brief Streaming generate reporting the finish reason (gh#245, v2.14.7).
  *
  * gh#81 (v2.4.2): bridges `int* cancel` (engine-side ABI) to
  * `std::atomic<bool> cancel_flag` (backend contract) per-token
- * inside the on_token lambda. Pre-fix the local atomic was
- * initialized once from `*cancel` at entry and never re-read,
- * so an interrupt raised mid-stream by the engine's per-token
- * callback (`stream_token_callback` raising `*cancel_flag = 1`)
- * never reached the backend's decode loop. The backend polls
- * the atomic but the atomic stayed false.
+ * inside the on_token lambda, so an interrupt raised mid-stream reaches
+ * the backend's decode loop. gh#214 (v2.14.6): returns the error code.
  *
  * @callback
- * @version 2.14.6
+ * @version 2.14.7
  */
-static int iface_generate_stream(
+static int iface_generate_stream_ex(
     const char* msgs_json, const char* params_json,
     void (*on_token)(const char*, size_t, void*),
-    void* token_ud, int* cancel, void* user_data) {
+    void* token_ud, int* cancel, char** finish_reason, void* user_data) {
     auto* ctx = static_cast<InterfaceContext*>(user_data);
     auto messages = parse_msgs(msgs_json);
     auto params = parse_params(params_json);
@@ -248,54 +308,21 @@ static int iface_generate_stream(
     auto tier = extract_tier(params_json, ctx->default_tier);
     auto result = ctx->orchestrator->generate_streaming(
         messages, params, cb, cancel_flag, tier);
-    return static_cast<int>(result.error_code);  // gh#214
+    if (finish_reason != nullptr) { *finish_reason = dup(result.finish_reason); }
+    return static_cast<int>(result.error_code);
 }
 
 /**
- * @brief Batch generate with cancel via orchestrator (gh#81, v2.4.2).
- *
- * Batch shape with mid-decode cancellation. The pre-v2.4.2
- * `iface_generate` accepted no cancel pointer and ran the backend
- * to natural stop; this entry adds the cancel bridge using a
- * small poller thread (no per-token hook in the batch contract).
- *
+ * @brief Streaming generate via orchestrator (no finish reason).
  * @callback
- * @version 2.14.6
+ * @version 2.14.7
  */
-static int iface_generate_with_cancel(
+static int iface_generate_stream(
     const char* msgs_json, const char* params_json,
-    char** result_json, int* cancel, void* user_data) {
-    auto* ctx = static_cast<InterfaceContext*>(user_data);
-    auto messages = parse_msgs(msgs_json);
-    auto params = parse_params(params_json);
-    auto tier = extract_tier(params_json, ctx->default_tier);
-
-    std::atomic<bool> cancel_flag(false);
-    std::atomic<bool> done(false);
-    std::thread poller;
-    if (cancel != nullptr) {
-        poller = std::thread([cancel, &cancel_flag, &done]() {
-            while (!done.load(std::memory_order_acquire)) {
-                if (*cancel != 0) {
-                    cancel_flag.store(true, std::memory_order_release);
-                    return;
-                }
-                std::this_thread::sleep_for(
-                    std::chrono::milliseconds(10));
-            }
-        });
-    }
-
-    auto result = ctx->orchestrator->generate(
-        messages, params, cancel_flag, tier);
-
-    done.store(true, std::memory_order_release);
-    if (poller.joinable()) { poller.join(); }
-
-    auto& out = result.raw_content.empty()
-        ? result.content : result.raw_content;
-    *result_json = dup(out);
-    return static_cast<int>(result.error_code);  // gh#214
+    void (*on_token)(const char*, size_t, void*),
+    void* token_ud, int* cancel, void* user_data) {
+    return iface_generate_stream_ex(msgs_json, params_json, on_token,
+                                    token_ud, cancel, nullptr, user_data);
 }
 
 /**
@@ -611,11 +638,14 @@ static int iface_is_complete(const char* /*content*/,
 
 /**
  * @brief Build InferenceInterface wired to an orchestrator.
+ *
+ * v2.14.7 (gh#245): also wires generate_ex / generate_stream_ex.
+ *
  * @param orchestrator Orchestrator to wire.
  * @param default_tier Default tier name.
  * @return Wired interface.
  * @utility
- * @version 2.4.2
+ * @version 2.14.7
  */
 InferenceInterface build_orchestrator_interface(
     ModelOrchestrator* orchestrator,
@@ -628,6 +658,8 @@ InferenceInterface build_orchestrator_interface(
     iface.generate = iface_generate;
     iface.generate_cancellable = iface_generate_with_cancel;  // gh#81, v2.4.2
     iface.generate_stream = iface_generate_stream;
+    iface.generate_ex = iface_generate_ex;                 // gh#245, v2.14.7
+    iface.generate_stream_ex = iface_generate_stream_ex;   // gh#245, v2.14.7
     iface.route = iface_route;
     iface.complete = iface_complete;
     iface.parse_tool_calls = iface_parse_tool_calls;

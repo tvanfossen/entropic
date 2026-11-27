@@ -481,6 +481,17 @@ struct LoopContext {
     /// target, we still want to enforce the cap). Compared against
     /// LoopConfig::max_consecutive_failed_delegations.
     int consecutive_failed_delegations = 0;
+
+    /// @brief gh#187 (v2.14.7): failures per (target, task) pair in this
+    /// loop, keyed "target\ntask". Unlike the gh#64 counter, another
+    /// target's failure does not reset it, so a lead that alternates
+    /// between delegations still cannot re-run one that keeps failing. A
+    /// success clears its pair.
+    std::unordered_map<std::string, int> delegation_pair_failures;
+
+    /// @brief gh#187: the latest failure summary per pair (same key), named
+    /// in the rejection so the lead can act on it.
+    std::unordered_map<std::string, std::string> delegation_pair_reasons;
 };
 
 /**

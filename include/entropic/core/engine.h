@@ -42,6 +42,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -51,6 +52,8 @@
 #include <nlohmann/json_fwd.hpp>  // gh#32 (v2.1.6) resume payload type
 
 namespace entropic {
+
+struct DelegationResult;  // core/delegation.h (gh#187 record_delegation_outcome)
 
 /**
  * @brief Core agent execution engine.
@@ -1153,12 +1156,26 @@ public:
      * Called at configure time. The engine uses this data for
      * delegation instead of external TierResolutionInterface callbacks.
      *
+     * v2.14.7 (gh#225): also called at runtime when a dynamic identity is
+     * created or updated, so the map is guarded by tier_info_mutex_.
+     *
      * @param name Tier name.
      * @param info Pre-resolved context info (system prompt, tools, etc.).
-     * @version 2.0.2
+     * @version 2.14.7
      */
     void set_tier_info(const std::string& name,
                        const ChildContextInfo& info);
+
+    /**
+     * @brief Forget a tier's context info (gh#225, v2.14.7).
+     *
+     * Called when a dynamic identity is destroyed, so run_as on it is
+     * refused again with ENTROPIC_ERROR_IDENTITY_NOT_FOUND.
+     *
+     * @param name Tier name.
+     * @version 2.14.7
+     */
+    void remove_tier_info(const std::string& name);
 
     /**
      * @brief Whether a tier name is known (gh#99).
@@ -1193,11 +1210,14 @@ public:
      * Backs the batch entry point, which builds each request's messages with
      * its tier's system prompt so same-tier requests share a prompt prefix.
      *
+     * v2.14.7: returns a copy. The map can change at runtime (gh#225), so a
+     * reference into it could dangle.
+     *
      * @param name Tier name.
      * @return The tier's system prompt, or "" if the tier is unknown.
-     * @version 2.8.0
+     * @version 2.14.7
      */
-    const std::string& tier_system_prompt(const std::string& name) const;
+    std::string tier_system_prompt(const std::string& name) const;
 
     /**
      * @brief Mark a tier as relay-on-single-delegate.
@@ -1247,6 +1267,40 @@ public:
      */
     bool is_delegation_cycle(
         const LoopContext& ctx, const std::string& target) const;
+
+    /**
+     * @brief The earlier failure, when this exact delegation keeps failing.
+     *
+     * gh#187 (v2.14.7): bounds re-running the same (target, task) at the
+     * lead. Each child keeps its own budget, since its permissions or root
+     * may differ. Exposed for tests, like is_delegation_repeat_blocked.
+     *
+     * @param ctx Active loop context.
+     * @param target Proposed delegation target tier.
+     * @param task Proposed task text.
+     * @return The latest failure summary when the pair has failed
+     *         max_consecutive_failed_delegations times or more; "" otherwise.
+     * @version 2.14.7
+     */
+    std::string delegation_pair_block_reason(const LoopContext& ctx,
+                                             const std::string& target,
+                                             const std::string& task) const;
+
+    /**
+     * @brief Record a finished delegation for both repeat guards.
+     *
+     * gh#64 counts consecutive failures per target; gh#187 (v2.14.7)
+     * counts failures per (target, task) pair and keeps the latest reason.
+     *
+     * @param ctx Loop context (counters mutated).
+     * @param target Delegation target tier.
+     * @param task Task text.
+     * @param result The delegation's result.
+     * @version 2.14.7
+     */
+    void record_delegation_outcome(LoopContext& ctx, const std::string& target,
+                                   const std::string& task,
+                                   const DelegationResult& result) const;
 
     /**
      * @brief Predicate: should this delegation be blocked because the
@@ -1362,6 +1416,14 @@ private:
      * @version 2.3.7
      */
     void init_session_conversation(LoopContext& ctx);
+
+    /**
+     * @brief Save a finished run's messages to its root conversation
+     *        (gh#224, v2.14.7).
+     * @param ctx Finished loop context.
+     * @version 2.14.7
+     */
+    void persist_run_conversation(const LoopContext& ctx);
 
     /**
      * @brief Fold a finished run's metrics into the per-tier totals.
@@ -1673,6 +1735,16 @@ private:
      */
     bool reject_delegation_if_guarded(LoopContext& ctx,
                                       const PendingDelegation& pending);
+
+    /**
+     * @brief The gh#64 and gh#187 repeat guards.
+     * @param ctx Loop context.
+     * @param pending Pending delegation.
+     * @return true when the delegation was refused.
+     * @version 2.14.7
+     */
+    bool reject_repeated_delegation(LoopContext& ctx,
+                                    const PendingDelegation& pending);
 
     /**
      * @brief Apply the pre-run pipeline guards (depth, isolation reach).
@@ -2122,10 +2194,16 @@ private:
     mutable std::mutex delegation_cb_mutex_;
     char* (*validation_provider_)(void*) = nullptr;       ///< E3: ON_COMPLETE validation JSON
     void* validation_provider_data_ = nullptr;            ///< Forwarded to provider
-    std::unordered_map<std::string, std::string> context_anchors_; ///< Persistent anchors
+    /// @brief Persistent anchors, per session key, then per anchor key.
+    /// v2.14.7: one map for the whole handle leaked a session's anchors
+    /// (the todo list) into every other session's turn once #253 delivered
+    /// the context_anchor directive.
+    std::unordered_map<std::string,
+                       std::unordered_map<std::string, std::string>>
+        context_anchors_;
     /// @brief gh#158: guards `context_anchors_` as a container. Anchors are
-    /// handle-wide but written from INSIDE the loop by the `context_anchor`
-    /// directive, so two concurrent runs both anchoring raced on the map.
+    /// written from INSIDE the loop by the `context_anchor` directive, so
+    /// two concurrent runs both anchoring raced on the map.
     mutable std::mutex anchors_mutex_;
     ToolExecutionInterface tool_exec_;                     ///< Tool execution (v1.8.5)
     TierResolutionInterface tier_res_;                    ///< Tier resolution (v1.8.6)
@@ -2306,6 +2384,9 @@ private:
 
     // ── Pre-resolved tier data (v2.0.2) ─────────────────────
     std::unordered_map<std::string, ChildContextInfo> tier_info_;  ///< Tier → context info
+    /// @brief Guards tier_info_: written at configure and on dynamic
+    ///        identity create/update/destroy, read by every turn (v2.14.7).
+    mutable std::shared_mutex tier_info_mutex_;
     std::unordered_map<std::string, std::vector<std::string>> handoff_rules_; ///< Tier → targets
     /// @brief Tiers that relay single-delegate results verbatim (v2.0.11).
     std::unordered_set<std::string> relay_single_delegate_tiers_;

@@ -76,6 +76,12 @@ entropic::GenerationParams greedy_params() {
     entropic::GenerationParams p;
     p.max_tokens = 48;
     p.temperature = 0.0f;
+    // v2.14.7 gate (user decision 2026-11-27): thinking defaults ON, and
+    // with 48 tokens gemma4 sometimes spent the whole budget inside an
+    // unterminated <|channel> block. The engine then correctly delivered no
+    // content, and REQUIRE_FALSE(content.empty()) failed. This test is
+    // about MTP routing, not reasoning.
+    p.enable_thinking = false;
     return p;
 }
 

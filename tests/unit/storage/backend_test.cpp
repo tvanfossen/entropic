@@ -9,6 +9,8 @@
 #include <entropic/storage/backend.h>
 #include <nlohmann/json.hpp>
 
+#include "message_json.h"
+
 #include <filesystem>
 #include <string>
 
@@ -664,4 +666,28 @@ SCENARIO("Storage write failures are reported, not swallowed",
             CHECK(t.storage.save_messages(id, msgs.dump()));
         }
     }
+}
+
+// gh#224 (v2.14.7): what the engine now saves at the delegation boundary,
+// through the real backend, is what resume_delegation loads.
+SCENARIO("v2.14.7: a delegation's saved child messages load back for resume",
+         "[storage][backend][2.14.7][REQ-STOR-005]") {
+    TempStorage t;
+    auto root = t.storage.create_conversation("session");
+    std::string del_id, child_id;
+    REQUIRE(t.storage.create_delegation(root, "lead", "eng", "measure",
+                                        0, del_id, child_id));
+    std::vector<entropic::Message> msgs(2);
+    msgs[0].role = "user";
+    msgs[0].content = "measure the span\tplease";  // a tab: the old
+    msgs[1].role = "assistant";                     // serializer broke on it
+    msgs[1].content = "412 m";
+    REQUIRE(t.storage.save_messages(child_id,
+                                    entropic::messages_to_storage_json(msgs)));
+    std::string loaded;
+    REQUIRE(t.storage.load_conversation(child_id, loaded));
+    auto j = json::parse(loaded);
+    REQUIRE(j["messages"].size() == 2);
+    CHECK(j["messages"][0]["content"] == "measure the span\tplease");
+    CHECK(j["messages"][1]["content"] == "412 m");
 }

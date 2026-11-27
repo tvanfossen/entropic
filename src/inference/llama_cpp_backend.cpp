@@ -15,6 +15,9 @@
 
 #include "llama_cpp_backend.h"
 #include "grammar_triggers.h"
+#include "thinking_guard.h"
+
+#include <limits>
 #include <entropic/mcp/utf8_sanitize.h>
 #include "cpu_only_offload.h"  // gh#235: gpu_layers 0 is CPU-only
 #include "mtp_repack.h"       // gh#235: MTP tiers load unrepacked
@@ -2176,6 +2179,55 @@ std::string LlamaCppBackend::apply_chat_template_lowlevel(
 // ── Sampler ────────────────────────────────────────────────
 
 /**
+ * @brief Params with thinking-off enforced (see header).
+ * @param params Generation params.
+ * @return A copy, with the ban added when thinking is off.
+ * @req REQ-INFER-006
+ * @version 2.14.7
+ */
+GenerationParams LlamaCppBackend::with_thinking_guard(
+    const GenerationParams& params) const {
+    GenerationParams out = params;
+    if (!params.enable_thinking && vocab_ != nullptr) {
+        const auto ban = thinking_off_ban(
+            [this](const std::string& t) { return tokenize_special(t); },
+            [this](int32_t t) {
+                // Control OR user-defined: Qwen3.5's <think> is an added
+                // user-defined token, not a control token. Either way a
+                // single token spelling the marker is never ordinary text.
+                const auto a = static_cast<int>(llama_vocab_get_attr(vocab_, t));
+                return (a & (LLAMA_TOKEN_ATTR_CONTROL
+                             | LLAMA_TOKEN_ATTR_USER_DEFINED)) != 0;
+            });
+        for (int32_t t : ban) {
+            out.logit_bias[t] = -std::numeric_limits<float>::infinity();
+        }
+    }
+    return out;
+}
+
+/**
+ * @brief Tokenize with special tokens parsed (see header).
+ * @param text Text.
+ * @return Token ids.
+ * @utility
+ * @version 2.14.7
+ */
+std::vector<int32_t> LlamaCppBackend::tokenize_special(
+    const std::string& text) const {
+    std::vector<int32_t> out;
+    if (vocab_ != nullptr) {
+        std::vector<llama_token> buf(text.size() + 8);
+        const int n = llama_tokenize(vocab_, text.c_str(),
+                                     static_cast<int32_t>(text.size()),
+                                     buf.data(), static_cast<int32_t>(buf.size()),
+                                     /*add_special=*/false, /*parse_special=*/true);
+        if (n > 0) { out.assign(buf.begin(), buf.begin() + n); }
+    }
+    return out;
+}
+
+/**
  * @brief Build a Sampler for one generation via the v2.3.10 seam.
  *
  * Pre-v2.3.10 this method built a `llama_sampler*` chain inline.
@@ -2205,7 +2257,9 @@ std::string LlamaCppBackend::apply_chat_template_lowlevel(
  * @utility
  *
  * gh#241 (v2.14.8): hands the factory the staged grammar with its triggers.
- * @version 2.14.8
+ *
+ * v2.14.7: thinking off is enforced through with_thinking_guard.
+ * @version 2.14.7
  */
 std::unique_ptr<Sampler> LlamaCppBackend::create_sampler(
     const GenerationParams& params) const
@@ -2219,10 +2273,12 @@ std::unique_ptr<Sampler> LlamaCppBackend::create_sampler(
     }
     auto* production =
         dynamic_cast<LlamaCppSamplerFactory*>(sampler_factory_.get());
+    // v2.14.7: thinking off is enforced (the reasoning-open token banned).
+    const GenerationParams guarded = with_thinking_guard(params);
     if (production == nullptr || tool_grammar.empty()) {
-        return sampler_factory_->create(params);
+        return sampler_factory_->create(guarded);
     }
-    return production->create(params, staged_tool_grammar());  // gh#241
+    return production->create(guarded, staged_tool_grammar());  // gh#241
 }
 
 // ── Decode loop ────────────────────────────────────────────
@@ -4890,7 +4946,9 @@ static GenerationResult spec_run_from_tokens(
  * @return The generation result.
  *
  * gh#241 (v2.14.7): passes staged_tool_grammar(), triggers included.
- * @version 2.14.7
+ *
+ * v2.14.7: thinking off is enforced through with_thinking_guard.
+ * @version 2.14.7 [reviewed 2]
  */
 GenerationResult LlamaCppBackend::generate_speculative_with_draft(
     const std::vector<Message>& messages,
@@ -4923,7 +4981,8 @@ GenerationResult LlamaCppBackend::generate_speculative_with_draft(
                          "n_draft_max={}",
                          tokens.size(), params.max_tokens, n_draft_max);
             result = spec_run_from_tokens(
-                ctx_, draft.ctx_, model_, tokens, params, on_token,
+                ctx_, draft.ctx_, model_, tokens,
+                with_thinking_guard(params), on_token,  // v2.14.7
                 cancel, n_draft_max, draft_path, t0,
                 staged_tool_grammar());   // v2.14.6; gh#241 triggers
         }
@@ -5383,7 +5442,9 @@ int LlamaCppBackend::mtp_reuse_cut(
  * @req REQ-INFER-005
  *
  * gh#241 (v2.14.8): passes staged_tool_grammar(), triggers included.
- * @version 2.14.8
+ *
+ * v2.14.7: thinking off is enforced through with_thinking_guard.
+ * @version 2.14.7
  */
 GenerationResult LlamaCppBackend::generate_mtp(
     const std::vector<Message>& messages,
@@ -5413,7 +5474,8 @@ GenerationResult LlamaCppBackend::generate_mtp(
     logger->info("MTP: {} input tokens, reusing {}, max_tokens={}, n_max={}",
                  tokens.size(), reuse_cut, params.max_tokens, mtp_n_max_);
     auto mtp_result = mtp_run_from_tokens(
-        ctx_, mtp_draft_ctx_, model_, tokens, params,
+        ctx_, mtp_draft_ctx_, model_, tokens,
+        with_thinking_guard(params),  // v2.14.7: thinking off enforced
         on_token, cancel, mtp_n_max_,
         effective_stop(params), t0,  // gh#108: honor stops
         staged_tool_grammar(), reuse_cut);   // gh#134; gh#241

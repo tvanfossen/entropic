@@ -23,6 +23,12 @@ engine, and a reply cut at its output budget fails typed instead of looping.
   a tier's `profile:` fills its unset batch and thread settings, and an
   unregistered profile name refuses the tier with `INVALID_CONFIG`. It used
   to fall back to "balanced" silently (gh#228).
+- **Behaviour change: a tool call the model starts on an AUTO turn is now
+  grammar-constrained.** tool_choice AUTO renders a lazy grammar that binds
+  once a call starts. Its triggers were dropped, so it never armed on any
+  decode path, and a started call could be malformed. Example:
+  `{path:/etc/hostname}`, with no string delimiters, which the parser then
+  dropped (gh#241). This changes decoding on every tools-staged turn.
 - **A `gpu_layers: 0` tier is CPU-only and takes no VRAM.** An MTP tier is
   loaded without CPU weight repacking. With repacking every draft was
   rejected, so a CPU MTP tier decoded at about 2 tok/s and looked hung
@@ -56,6 +62,12 @@ engine, and a reply cut at its output budget fails typed instead of looping.
 
 - A fenced `{"tool": ..., "parameters": ...}` JSON call is recovered from
   the parsed content.
+- The delegate and resume_delegation results described `max_turns` as
+  "-1 = the tier's own limit". A model read that as a value to send, was
+  refused (the minimum is 1), retried with 1, and its child got a single
+  iteration. The description now says -1 is only the echo of an omitted
+  `max_turns`, and the `[delegate]` / `[resume_delegation]` log lines print
+  `max_turns=omitted` instead of -1.
 
 ## Other fixes
 
@@ -68,9 +80,9 @@ engine, and a reply cut at its output budget fails typed instead of looping.
 
 - Multi-turn model coverage for the loop and tool changes, plus two
   handles on two devices (CPU + GPU) in one process.
-- Gate: 2044/2044 unit, 105/105 model. Two tests passed only on retry and
-  were fixed (both were fixtures counting the model's reasoning-only turns
-  as engine failures), then passed 3 of 3 first try.
+- The gh#93 autoparser probe asserts the file the call wrote, not words in
+  the prompt (gh#176).
+- Gate: see the release's model-results-v2.14.7.json.
 
 # entropic v2.14.6
 

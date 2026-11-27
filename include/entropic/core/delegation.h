@@ -83,6 +83,9 @@ struct TodoCallbacks {
     void (*install_fresh)(void* user_data) = nullptr;
     /// @brief Restore a previously saved todo list state.
     void (*restore)(const std::string& saved, void* user_data) = nullptr;
+    /// @brief gh#177 (v2.14.8): release a finished child's state scope
+    ///        (its todo list). Called once per child, after it ends.
+    void (*release_scope)(const std::string& scope, void* user_data) = nullptr;
     void* user_data = nullptr; ///< Opaque pointer (facade context)
 };
 
@@ -433,6 +436,14 @@ private:
     RunChildLoopFn run_child_fn_;                      ///< Engine loop callback
     void* run_child_data_;                             ///< Engine instance
     TierResolutionInterface tier_res_;                 ///< Tier lookup callbacks
+    /**
+     * @brief Release a finished child's state scope (gh#177).
+     * @param scope The child's state scope.
+     * @utility
+     * @version 2.14.8
+     */
+    void release_child_scope(const std::string& scope) const;
+
     TodoCallbacks todo_callbacks_;                     ///< Todo save/restore
     ScopedSandbox::SwapDirFn swap_dir_fn_ = nullptr;   ///< Dir swap callback
     void* swap_dir_data_ = nullptr;                    ///< Dir swap user data

@@ -1743,7 +1743,7 @@ static std::vector<std::string> facade_unsafe_external_tools(
  * @brief Install the gh#160 session-root + dir-swap seams on the engine.
  * @param h Engine handle with engine + server_manager constructed.
  * @utility
- * @version 2.13.0 [reviewed]
+ * @version 2.14.8
  */
 static void wire_session_roots(entropic_handle_t h) {
     entropic::SessionRootInterface iface;
@@ -1752,6 +1752,14 @@ static void wire_session_roots(entropic_handle_t h) {
     iface.user_data = h;
     h->engine->set_session_root_interface(iface);
     h->engine->set_dir_swap(entropic::swap_session_tool_dir, h);
+    // gh#177 (v2.14.8): a finished child's own todo list is released.
+    entropic::TodoCallbacks todo;
+    todo.release_scope = [](const std::string& scope, void* ud) {
+        entropic::release_session_tool_state(static_cast<entropic_handle_t>(ud),
+                                             scope);
+    };
+    todo.user_data = h;
+    h->engine->set_todo_callbacks(todo);
 }
 
 /**

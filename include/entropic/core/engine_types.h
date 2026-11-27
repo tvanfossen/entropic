@@ -397,6 +397,11 @@ struct LoopContext {
     std::string base_system;                               ///< Base system prompt (pre-tier formatting)
     std::unordered_map<std::string, std::string> metadata; ///< Runtime metadata
     int delegation_depth = 0;                              ///< 0 = root, 1+ = child
+    /// @brief gh#177 (v2.14.8): the key a loop's OWN state lives under
+    ///        (todo list, context anchors). "" at the root, which means
+    ///        session_key; a delegated child gets its own, under the
+    ///        session's, while still sharing session_key (gh#158).
+    std::string state_scope;
     std::vector<std::string> delegation_ancestor_tiers;    ///< Tier stack from root to this loop (P1-9, 2.0.6-rc16)
     std::string parent_conversation_id;                    ///< Parent conv ID (delegation)
     std::vector<std::string> child_conversation_ids;       ///< Spawned child IDs

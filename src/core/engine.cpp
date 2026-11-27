@@ -436,7 +436,7 @@ void AgentEngine::begin_loop_preamble(LoopContext& ctx) {
  * @req REQ-LOOP-006
  * @req REQ-COMPACT-002
  * @req REQ-IDEN-001
- * @version 2.13.0
+ * @version 2.14.8
  */
 void AgentEngine::run_loop(LoopContext& ctx, bool inherit_interrupt) {
     // gh#158 (v2.13.0): publish THIS run's cancel token to THIS thread, so
@@ -457,6 +457,10 @@ void AgentEngine::run_loop(LoopContext& ctx, bool inherit_interrupt) {
     loop(ctx);
     ctx.metrics.end_time = now_seconds();
     accumulate_per_tier(ctx);
+    if (!ctx.state_scope.empty()) {  // gh#177: a child's anchors end with it
+        std::lock_guard<std::mutex> guard(anchors_mutex_);
+        context_anchors_.erase(ctx.state_scope);
+    }
 }
 
 /**
@@ -1726,6 +1730,17 @@ std::pair<int, int> AgentEngine::context_usage(
 }
 
 /**
+ * @brief The key a loop's anchors live under (gh#177, v2.14.8).
+ * @param ctx Loop context.
+ * @return The child's own state scope, else the session key.
+ * @utility
+ * @version 2.14.8
+ */
+static const std::string& anchor_scope(const LoopContext& ctx) {
+    return ctx.state_scope.empty() ? ctx.session_key : ctx.state_scope;
+}
+
+/**
  * @brief Reinject all cached context anchors.
  *
  * gh#158 (v2.13.0): iterates a SNAPSHOT taken under `anchors_mutex_`, not
@@ -1740,13 +1755,13 @@ std::pair<int, int> AgentEngine::context_usage(
  *
  * @param ctx Loop context.
  * @req REQ-COMPACT-002
- * @version 2.14.7
+ * @version 2.14.8
  */
 void AgentEngine::reinject_context_anchors(LoopContext& ctx) {
     std::unordered_map<std::string, std::string> snapshot;
     {
         std::lock_guard<std::mutex> guard(anchors_mutex_);
-        auto it = context_anchors_.find(ctx.session_key);
+        auto it = context_anchors_.find(anchor_scope(ctx));
         if (it != context_anchors_.end()) { snapshot = it->second; }
     }
     for (const auto& [key, content] : snapshot) {
@@ -1951,7 +1966,7 @@ void AgentEngine::dir_prune(
  * v2.14.7: stored under the run's session key (see reinject_context_anchors).
  *
  * @req REQ-COMPACT-002
- * @version 2.14.7
+ * @version 2.14.8
  */
 void AgentEngine::dir_anchor(
     LoopContext& ctx, const Directive& d, DirectiveResult&) {
@@ -1959,7 +1974,7 @@ void AgentEngine::dir_anchor(
     if (ca.content.empty()) {
         {
             std::lock_guard<std::mutex> guard(anchors_mutex_);
-            context_anchors_[ctx.session_key].erase(ca.key);
+            context_anchors_[anchor_scope(ctx)].erase(ca.key);
         }
         remove_anchor_messages(ctx, ca.key);
         logger->info("Removed anchor: {}", ca.key);
@@ -1967,7 +1982,7 @@ void AgentEngine::dir_anchor(
     }
     {
         std::lock_guard<std::mutex> guard(anchors_mutex_);
-        context_anchors_[ctx.session_key][ca.key] = ca.content;
+        context_anchors_[anchor_scope(ctx)][ca.key] = ca.content;
     }
     remove_anchor_messages(ctx, ca.key);
     Message anchor;
@@ -3372,11 +3387,40 @@ bool AgentEngine::reject_pipeline_if_guarded(
 }
 
 /**
+ * @brief Hand a DelegationManager this engine's per-delegation wiring.
+ *
+ * Both delegation entry points built the same wiring by hand. gh#33 /
+ * gh#160: the sandbox and root are per SESSION (passed at construction),
+ * and the dir-swap callback is passed on, without which every ScopedSandbox
+ * took the non-sandboxed branch. gh#29: the delegation callbacks are read
+ * through a snapshot under their mutex, so a concurrent
+ * set_delegation_callbacks cannot tear the read. gh#177: the todo
+ * callbacks release a finished child's own list.
+ *
+ * @param mgr Manager to configure.
+ * @req REQ-DELEG-002
+ * @version 2.14.8
+ */
+void AgentEngine::configure_delegation_manager(DelegationManager& mgr) const {
+    auto swap = dir_swap_snapshot();
+    mgr.set_dir_swap(swap.first, swap.second);
+    mgr.set_todo_callbacks(todo_callbacks_);
+    if (storage_.create_delegation != nullptr) {
+        mgr.set_storage(&storage_);
+    }
+    auto cb_snap = delegation_callbacks_snapshot();
+    mgr.set_delegation_callbacks(
+        cb_snap.start, cb_snap.complete, cb_snap.user_data);
+}
+
+/**
  * @brief Execute a pending pipeline after tool processing.
  * @param ctx Loop context with pending_pipeline set.
  * @req REQ-DELEG-004
  * @req REQ-DELEG-001
- * @version 2.13.0 [reviewed]
+ *
+ * v2.14.8: the manager wiring is configure_delegation_manager (gh#177).
+ * @version 2.14.8
  */
 void AgentEngine::execute_pending_pipeline(LoopContext& ctx) {
     auto pending = std::move(*ctx.pending_pipeline);
@@ -3386,25 +3430,10 @@ void AgentEngine::execute_pending_pipeline(LoopContext& ctx) {
 
     set_state(ctx, AgentState::DELEGATING);
 
-    // gh#33 (v2.1.6): engine-scoped sandbox; non-owning pointer.
-    // gh#160 (v2.13.0): both the root and the sandbox are per SESSION now,
-    // and the dir-swap callback is finally passed on — without it every
-    // ScopedSandbox took the non-sandboxed branch.
-    auto root = resolve_session_root(ctx.session_key);
     DelegationManager mgr(run_child_loop_trampoline, this,
-                          tier_res_, root,
+                          tier_res_, resolve_session_root(ctx.session_key),
                           sandbox_for_session(ctx.session_key));
-    auto swap = dir_swap_snapshot();
-    mgr.set_dir_swap(swap.first, swap.second);
-    if (storage_.create_delegation != nullptr) {
-        mgr.set_storage(&storage_);
-    }
-    // gh#29 (v2.1.5): snapshot under the mutex (see execute_pending_
-    // delegation comment); avoids a torn read against a concurrent
-    // set_delegation_callbacks call.
-    auto cb_snap = delegation_callbacks_snapshot();
-    mgr.set_delegation_callbacks(
-        cb_snap.start, cb_snap.complete, cb_snap.user_data);
+    configure_delegation_manager(mgr);
     std::vector<DelegationResult> stage_log;
     auto result = mgr.execute_pipeline(
         ctx, pending.stages, pending.task, stage_log, pending.context);
@@ -3771,7 +3800,9 @@ bool AgentEngine::resolve_resume_delegation(
  * @param resume_history  Pre-loaded history (empty for cold delegations).
  * @return DelegationResult from the child loop.
  * @req REQ-DELEG-002
- * @version 2.13.0 [reviewed]
+ *
+ * v2.14.8: the manager wiring is configure_delegation_manager (gh#177).
+ * @version 2.14.8
  */
 DelegationResult AgentEngine::run_pending_delegation(
         LoopContext& ctx,
@@ -3782,14 +3813,7 @@ DelegationResult AgentEngine::run_pending_delegation(
     DelegationManager mgr(run_child_loop_trampoline, this,
                           tier_res_, resolve_session_root(ctx.session_key),
                           sandbox_for_session(ctx.session_key));
-    auto swap = dir_swap_snapshot();  // gh#160
-    mgr.set_dir_swap(swap.first, swap.second);
-    if (storage_.create_delegation != nullptr) {
-        mgr.set_storage(&storage_);
-    }
-    auto cb_snap = delegation_callbacks_snapshot();
-    mgr.set_delegation_callbacks(
-        cb_snap.start, cb_snap.complete, cb_snap.user_data);
+    configure_delegation_manager(mgr);
     if (resume_history.empty()) {
         return mgr.execute_delegation(
             ctx, pending.target, pending.task, max_turns, pending.context);
@@ -3860,6 +3884,16 @@ void AgentEngine::set_dir_swap(ScopedSandbox::SwapDirFn swap_fn,
     std::lock_guard<std::mutex> guard(sandbox_mutex_);
     swap_dir_fn_ = swap_fn;
     swap_dir_data_ = user_data;
+}
+
+/**
+ * @brief Install the todo callbacks for child delegations (gh#177).
+ * @param callbacks Todo callbacks.
+ * @req REQ-DELEG-002
+ * @version 2.14.8
+ */
+void AgentEngine::set_todo_callbacks(const TodoCallbacks& callbacks) {
+    todo_callbacks_ = callbacks;
 }
 
 /**

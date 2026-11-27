@@ -395,6 +395,57 @@ TEST_CASE("todo list saved and restored across delegation",
     REQUIRE(todo.restored_with == "parent_todos");
 }
 
+// gh#177 (v2.14.8): each child runs in its own state scope (todo list and
+// context anchors), derived from the parent's, and the scope is released
+// through the facade's callback when the child finishes.
+TEST_CASE("v2.14.8: a delegated child gets its own state scope, released after",
+          "[delegation][gh177][2.14.8][REQ-DELEG-002]") {
+    MockTierResolution tier_mock;
+    auto tier_res = make_mock_tier_res(tier_mock);
+    struct Seen {
+        std::vector<std::string> child_scopes;
+        std::vector<std::string> child_sessions;
+        std::vector<std::string> released;
+    } seen;
+    auto loop_fn = [](LoopContext& ctx, void* ud) {
+        auto* s = static_cast<Seen*>(ud);
+        s->child_scopes.push_back(ctx.state_scope);
+        s->child_sessions.push_back(ctx.session_key);
+        ctx.state = AgentState::COMPLETE;
+        Message m;
+        m.role = "assistant";
+        m.content = "done";
+        ctx.messages.push_back(std::move(m));
+    };
+    DelegationManager mgr(loop_fn, &seen, tier_res);
+    TodoCallbacks tc;
+    tc.release_scope = [](const std::string& scope, void* ud) {
+        static_cast<Seen*>(ud)->released.push_back(scope);
+    };
+    tc.user_data = &seen;
+    mgr.set_todo_callbacks(tc);
+    LoopContext parent;
+    parent.session_key = "s";
+    mgr.execute_delegation(parent, "eng", "first");
+    mgr.execute_delegation(parent, "eng", "second");
+    REQUIRE(seen.child_scopes.size() == 2);
+    CHECK(seen.child_sessions[0] == "s");  // the session is still shared
+    CHECK_FALSE(seen.child_scopes[0].empty());
+    CHECK(seen.child_scopes[0] != "s");
+    CHECK(seen.child_scopes[0].rfind("s\x1f", 0) == 0);  // under the session
+    CHECK(seen.child_scopes[0] != seen.child_scopes[1]);
+    // The engine builds a manager per delegation: a second manager (a
+    // grandchild's) must not reuse a scope the first handed out.
+    DelegationManager other(loop_fn, &seen, tier_res);
+    other.execute_delegation(parent, "eng", "nested");
+    REQUIRE(seen.child_scopes.size() == 3);
+    CHECK(seen.child_scopes[2] != seen.child_scopes[0]);
+    CHECK(seen.child_scopes[2] != seen.child_scopes[1]);
+    CHECK(seen.released.size() == 2);  // `other` has no release callback
+    CHECK(seen.released[0] == seen.child_scopes[0]);
+    CHECK(seen.released[1] == seen.child_scopes[1]);
+}
+
 TEST_CASE("pipeline executes stages sequentially",
           "[delegation][REQ-DELEG-004]") {
     MockTierResolution tier_mock;

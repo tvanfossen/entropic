@@ -568,7 +568,9 @@ static void tag_tool_result(Message& msg, const ToolCall& call) {
  * @req REQ-MCP-020
  * @req REQ-MCP-027
  * @req REQ-LOOP-009
- * @version 2.14.6 [reviewed]
+ *
+ * v2.14.8 (gh#177): also publishes the state scope (the todo list).
+ * @version 2.14.8
  */
 std::pair<Message, std::string> ToolExecutor::execute_tool(
     LoopContext& ctx, const ToolCall& call) {
@@ -597,6 +599,7 @@ std::pair<Message, std::string> ToolExecutor::execute_tool(
     std::string result_json;
     {
         RunSessionScope session_scope(ctx.session_key);
+        RunStateScope state_scope(ctx.state_scope);  // gh#177: todo list
         result_json = mcp::sanitize_utf8(
             servers_for(ctx.session_key).execute(call.name, args_json));
     }

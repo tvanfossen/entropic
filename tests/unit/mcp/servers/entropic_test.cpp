@@ -185,6 +185,35 @@ TEST_CASE("gh#158: the todo list belongs to the calling session",
     CHECK_FALSE(server.release_session("s-none"));
 }
 
+// gh#177 (v2.14.8, user decision): a delegated child shares its parent's
+// session key (gh#158), so its todo writes landed in the parent's list. A
+// child's checklist belongs to the delegation: the list is keyed by the
+// STATE scope the executor publishes, which is the session key at the root
+// and a per-child key inside a delegation.
+TEST_CASE("v2.14.8: a delegated child's todo list is its own",
+          "[entropic][gh177][2.14.8][REQ-MCP-024]") {
+    EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
+    auto add = [&](const char* scope, const char* item) {
+        RunSessionScope session("s");
+        RunStateScope state(scope);
+        json args;
+        args["action"] = "add";
+        args["content"] = item;
+        auto resp = json::parse(server.execute("todo", args.dump()));
+        return resp["result"].get<std::string>();
+    };
+    add("s", "parent plan");
+    const auto child = add("s\x1f" "d1", "child step");
+    CHECK(child.find("child step") != std::string::npos);
+    CHECK(child.find("parent plan") == std::string::npos);
+    const auto parent = add("s", "parent next");
+    CHECK(parent.find("parent plan") != std::string::npos);
+    CHECK(parent.find("child step") == std::string::npos);
+    // Releasing the session releases its children's lists too.
+    CHECK(server.release_session("s"));
+    CHECK(server.session_count() == 0U);
+}
+
 TEST_CASE("test_delegate_emits_stop", "[entropic][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
 

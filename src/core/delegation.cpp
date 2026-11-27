@@ -14,6 +14,10 @@
  */
 
 #include <entropic/core/delegation.h>
+#include <entropic/types/run_scope.h>  // kStateScopeSep (gh#177)
+
+#include <atomic>
+#include <cstdint>
 #include <entropic/core/engine_types.h>
 #include <entropic/mcp/utf8_sanitize.h>
 #include <entropic/types/logging.h>
@@ -937,6 +941,51 @@ void DelegationManager::complete_storage_record(
 }
 
 /**
+ * @brief A process-wide unique number for a child's state scope (gh#177).
+ *
+ * Uniqueness is all it carries, so one counter for the process is safe
+ * across handles (it holds no handle's state).
+ *
+ * @return The next id, starting at 1.
+ * @utility
+ * @version 2.14.8
+ */
+static uint64_t next_child_scope_id() {
+    static std::atomic<uint64_t> next{0};
+    return ++next;
+}
+
+/**
+ * @brief A child's own state scope (gh#177, v2.14.8, user decision).
+ *
+ * The child keeps its parent's session key (sandbox, KV slot, read
+ * tracker), but its todo list and anchors live under this key. The id is
+ * process-wide: the engine builds a DelegationManager per delegation, and
+ * a grandchild's manager must not reuse its parent's id.
+ *
+ * @param session_key The shared session key.
+ * @return session_key + kStateScopeSep + "d" + a unique id.
+ * @utility
+ * @version 2.14.8
+ */
+static std::string child_state_scope(const std::string& session_key) {
+    return session_key + kStateScopeSep + "d"
+        + std::to_string(next_child_scope_id());
+}
+
+/**
+ * @brief Release a finished child's state scope through the facade (gh#177).
+ * @param scope The child's state scope.
+ * @utility
+ * @version 2.14.8
+ */
+void DelegationManager::release_child_scope(const std::string& scope) const {
+    if (todo_callbacks_.release_scope != nullptr) {
+        todo_callbacks_.release_scope(scope, todo_callbacks_.user_data);
+    }
+}
+
+/**
  * @brief Run child loop with todo save/restore and storage records.
  * @param child_ctx Child context to execute.
  * @param target_tier Tier name.
@@ -947,13 +996,17 @@ void DelegationManager::complete_storage_record(
  *        operator's limit and keeps the stricter of the two.
  * @return DelegationResult.
  * @req REQ-DELEG-002
- * @version 2.14.7
+ *
+ * gh#177 (v2.14.8): gives the child its own state scope and releases it.
+ * @version 2.14.8
  */
 DelegationResult DelegationManager::run_child(
     LoopContext& child_ctx,
     const std::string& target_tier,
     const std::string& task,
     std::optional<int> max_turns) {
+
+    child_ctx.state_scope = child_state_scope(child_ctx.session_key);
 
     // Save parent todo list
     std::string saved_todo;
@@ -998,6 +1051,7 @@ DelegationResult DelegationManager::run_child(
     if (todo_callbacks_.restore != nullptr && !saved_todo.empty()) {
         todo_callbacks_.restore(saved_todo, todo_callbacks_.user_data);
     }
+    release_child_scope(child_ctx.state_scope);  // gh#177
 
     auto result = build_child_result(
         target_tier, task, child_ctx);

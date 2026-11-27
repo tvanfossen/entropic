@@ -1122,3 +1122,9 @@ It owns all subsystems and controls their creation/destruction order.
     - A lazy grammar with no triggers can never arm. It is not attached, and that is an ERROR rather than INFO.
 
     This changes decoding for every tools-staged turn, so it ships only behind a full model gate.
+
+112. **A delegated child's todo list and anchors belong to the delegation (v2.14.8, gh#177, user decision 2026-11-26).** A child shares its parent's session key (gh#158) for its sandbox, KV slot and filesystem read tracker. So its entropic.todo writes landed in the parent's list, and the parent's `[TODO STATE]` anchor was re-injected into the child. The model test showed it: on the old code the lead's list after a delegation held the planner's two items.
+    - `LoopContext::state_scope` is the key a loop's own state lives under: "" at the root (meaning the session key), and `session + \x1f + "d" + id` for a child. The id is process-wide, because the engine builds a DelegationManager per delegation and a grandchild's manager must not reuse its parent's.
+    - ToolExecutor publishes the scope next to the session key (`RunStateScope`, `current_state_scope()`). The todo list and the engine's anchor map key on it. The filesystem tracker keeps the session key, so a child's read still satisfies its parent's write.
+    - The child's anchors are dropped at the end of its `run_loop`. Its list is released through `TodoCallbacks::release_scope`, which the facade now wires; `set_todo_callbacks` had no production caller, which is gh#177's literal complaint. Dropping a session also releases every scope under it.
+    - The save/install/restore members of `TodoCallbacks` stay unwired. They swap one handle-wide list, which concurrent sessions cannot share, and are dead code with a stale test; removing them is the user's call.

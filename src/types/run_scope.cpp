@@ -117,6 +117,42 @@ RunSessionScope::~RunSessionScope() {
 }
 
 namespace {
+thread_local std::string t_state_scope;
+}  // namespace
+
+/**
+ * @brief gh#177: this thread's state scope — see header.
+ * @return The published scope, else the run session key.
+ * @req REQ-LOOP-009
+ * @version 2.14.8
+ */
+std::string current_state_scope() {
+    return t_state_scope.empty() ? t_run_session : t_state_scope;
+}
+
+/**
+ * @brief gh#177 RAII enter — see header.
+ * @param scope State scope to publish.
+ * @return n/a (constructor).
+ * @req REQ-LOOP-009
+ * @version 2.14.8
+ */
+RunStateScope::RunStateScope(std::string scope)
+    : previous_(t_state_scope) {
+    t_state_scope = std::move(scope);
+}
+
+/**
+ * @brief gh#177 RAII exit — see header.
+ * @return n/a (destructor).
+ * @req REQ-LOOP-009
+ * @version 2.14.8
+ */
+RunStateScope::~RunStateScope() {
+    t_state_scope = std::move(previous_);
+}
+
+namespace {
 
 /// @brief gh#208: this thread's streaming-run sink (nullptr = none).
 thread_local RunStreamFn t_run_stream_fn = nullptr;

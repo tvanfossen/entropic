@@ -28,6 +28,7 @@
 #include <entropic/core/context_manager.h>
 #include <entropic/core/directives.h>
 #include <entropic/core/conversation_state.h>
+#include <entropic/core/delegation.h>  // TodoCallbacks (gh#177)
 #include <entropic/core/engine_types.h>
 #include <entropic/core/response_generator.h>
 #include <entropic/core/sandbox.h>  // gh#33 (v2.1.6): engine-owned session sandbox
@@ -197,6 +198,20 @@ public:
      * @version 2.13.0
      */
     void set_dir_swap(ScopedSandbox::SwapDirFn swap_fn, void* user_data);
+
+    /**
+     * @brief Install the todo callbacks handed to every DelegationManager
+     *        (gh#177, v2.14.8).
+     *
+     * `DelegationManager::set_todo_callbacks` had no production caller. The
+     * facade now wires `release_scope`, so a finished child's own todo list
+     * is released. Configure-time only, like set_dir_swap.
+     *
+     * @param callbacks Todo callbacks (default-constructed clears them).
+     * @req REQ-DELEG-002
+     * @version 2.14.8
+     */
+    void set_todo_callbacks(const TodoCallbacks& callbacks);
 
     /**
      * @brief Resolve the root a session's tools operate in (gh#160).
@@ -2113,6 +2128,16 @@ private:
      * @version 2.13.0
      */
     std::pair<ScopedSandbox::SwapDirFn, void*> dir_swap_snapshot() const;
+    /**
+     * @brief Hand a DelegationManager this engine's per-delegation wiring
+     *        (dir swap, storage, delegation and todo callbacks; gh#177).
+     * @param mgr Manager to configure.
+     * @req REQ-DELEG-002
+     * @version 2.14.8
+     */
+    void configure_delegation_manager(DelegationManager& mgr) const;
+    /// @brief gh#177: handed to every DelegationManager this engine builds.
+    TodoCallbacks todo_callbacks_;
 
     /**
      * @brief Resolve a resume_delegation pending request against storage.

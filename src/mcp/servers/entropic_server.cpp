@@ -93,13 +93,13 @@ public:
         const std::string& args_json) const override;
 
     /**
-     * @brief Forget a session's list (gh#158).
-     * @param key Session key.
-     * @return true when the session had a list.
+     * @brief Forget a session's list (gh#158), and its children's (gh#177).
+     * @param key Session key, or a finished child's state scope.
+     * @return true when anything was released.
      * @utility
-     * @version 2.13.0
+     * @version 2.14.8
      */
-    bool release(const std::string& key) { return lists_.release(key); }
+    bool release(const std::string& key) { return lists_.release_under(key) > 0; }
 
     /**
      * @brief Sessions holding a list (gh#158).
@@ -229,13 +229,15 @@ std::string apply_todo_action(std::vector<TodoItem>& items,
  *         declared `out_of_range` error with NO directives (v2.14.0).
  * @req REQ-MCP-024
  * @req REQ-LOOP-009
- * @version 2.14.7
+ * @version 2.14.8
  */
 ServerResponse TodoTool::execute(const std::string& args_json) {
     auto args = nlohmann::json::parse(args_json);
     std::string action = args.at("action").get<std::string>();
 
-    const auto session = current_run_session();
+    // gh#177 (v2.14.8): the STATE scope, so a delegated child's list is its
+    // own; at the root it is the session key, as before.
+    const auto session = current_state_scope();
     std::string err;
     std::string rendered = lists_.with(session, [&](auto& items) {
         err = apply_todo_action(items, action, args);

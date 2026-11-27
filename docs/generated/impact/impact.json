@@ -2,65 +2,144 @@
   "schema_version": 1,
   "entries": [
     {
-      "req_id": "REQ-DELEG-006",
-      "req_name": "Explicit delegation context, required-context tiers, resume by target",
+      "req_id": "REQ-INFER-002",
+      "req_name": "Teardown releases every model, context and adapter handle",
       "functions": [
         {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
+          "name": "do_load_active",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "do_unload",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.8"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-005",
+      "req_name": "Every decode path honours cooperative cancellation within one token",
+      "functions": [
+        {
+          "name": "generate_mtp",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.8"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-006",
+      "req_name": "Sampler chain construction has a fixed order and default-preserving gating",
+      "functions": [
+        {
+          "name": "to_common_sampling",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.8"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-008",
+      "req_name": "Every declared grammar source reaches the sampler and exactly one wins",
+      "functions": [
+        {
+          "name": "patch_gemma4_required_root",
+          "file": "src/inference/gemma4_required_grammar.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "tool_grammar_for",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "tool_trigger_count",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "staged_tool_grammar",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "apply_grammar_source",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "to_common_sampling",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.8"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-009",
+      "req_name": "Tool staging drives a native render whose parse context is captured",
+      "functions": [
+        {
+          "name": "render_with_tools",
+          "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-LOOP-009",
-      "req_name": "Per-session-key run concurrency, on by default, with one lock on the generation path",
+      "req_id": "REQ-INFER-015",
+      "req_name": "MTP speculative decode fails loud and never silently falls back",
       "functions": [
         {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
+          "name": "setup_mtp_draft",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "mtp_head_mparams",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "mtp_prefill_and_seed",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "mtp_run_loop",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "generate_mtp",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.8"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-019",
+      "req_name": "Model pool dedup and VRAM residency policy govern which tier is resident",
+      "functions": [
+        {
+          "name": "apply_cpu_side_params",
+          "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.7"
         }
       ]
     },
     {
-      "req_id": "REQ-MCP-015",
-      "req_name": "Duplicates, errors, and denials return corrective guidance, not bare failure",
+      "req_id": "REQ-INFER-027",
+      "req_name": "Expert-tensor offload places routed experts on the host while attention and KV stay resident (EXPERIMENTAL)",
       "functions": [
         {
-          "name": "skip_duplicate_check",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.7"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-MCP-024",
-      "req_name": "Engine-level entropic.* tools validate their arguments and emit typed directives",
-      "functions": [
-        {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.7"
+          "name": "build_load_mparams",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.7 [reviewed 2]"
         },
         {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
+          "name": "do_load_active",
+          "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.7"
         }
       ]

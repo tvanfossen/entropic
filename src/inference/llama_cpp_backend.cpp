@@ -1764,17 +1764,21 @@ void LlamaCppBackend::set_active_tools(const std::string& tools_json) {
  *
  * @param rendered Render output (format + grammar).
  * @param require_tool_call Tier's tool_choice=REQUIRED flag.
+ * @param enable_thinking The generation's thinking flag; off drops the
+ *        thought alternative from the REQUIRED root (v2.14.7).
  * @return The grammar to store as tool_grammar_.
  * @req REQ-INFER-008
- * @version 2.14.6
+ * @version 2.14.7
  */
 static std::string tool_grammar_for(const common_chat_params& rendered,
-                                    bool require_tool_call) {
+                                    bool require_tool_call,
+                                    bool enable_thinking) {
     std::string grammar = rendered.grammar;
     const bool gemma4_required = require_tool_call && !grammar.empty()
         && rendered.format == COMMON_CHAT_FORMAT_PEG_GEMMA4;
     if (gemma4_required) {
-        std::string patched = entropic::patch_gemma4_required_root(grammar);
+        std::string patched = entropic::patch_gemma4_required_root(
+            grammar, enable_thinking);  // v2.14.7: no thought when off
         if (patched != grammar) {
             logger->info("Gemma 4 REQUIRED tool grammar: root rewritten to "
                          "'{}' (mirrors llama.cpp f072b10371)",
@@ -1867,7 +1871,9 @@ ToolCallGrammar LlamaCppBackend::staged_tool_grammar() const {
  * @return Formatted prompt string; the low-level template render when
  *         common_chat could not be applied (no capture is written then).
  * @req REQ-INFER-009
- * @version 2.14.8
+ *
+ * v2.14.7: the REQUIRED root follows the generation's thinking flag.
+ * @version 2.14.7
  */
 std::string LlamaCppBackend::render_with_tools(
     const std::vector<Message>& messages,
@@ -1893,7 +1899,8 @@ std::string LlamaCppBackend::render_with_tools(
         // gh#134 (v2.10.4): keep the tool-call grammar the render derived from
         // the staged schemas. Discarding it is why tools-staged tiers decode
         // unconstrained today.
-        tool_grammar_ = tool_grammar_for(*rendered, require_tool_call_);
+        tool_grammar_ = tool_grammar_for(*rendered, require_tool_call_,
+                                         params.enable_thinking);
         tool_grammar_lazy_ = rendered->grammar_lazy;
         // gh#241 (v2.14.8): keep what arms a lazy grammar, or it never binds.
         auto triggers = lazy_trigger_lists(rendered->grammar_triggers);

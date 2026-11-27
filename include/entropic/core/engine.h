@@ -2461,6 +2461,22 @@ private:
     void apply_identity_overrides(LoopContext& ctx);
 
     /**
+     * @brief Bring the identity loop limits in line with the locked tier
+     *        (v2.14.8, gh#185).
+     *
+     * A routed lead locks its tier inside the first generation, after the
+     * preamble, and a tier_change switches it mid-run. Whenever locked_tier
+     * differs from the tier whose overrides are in force, the limits reset
+     * to the run's baseline and the new tier's overrides apply. So a tier
+     * that sets none reverts to the operator's values.
+     *
+     * @param ctx Loop context.
+     * @req REQ-IDEN-001
+     * @version 2.14.8
+     */
+    void sync_identity_overrides(LoopContext& ctx);
+
+    /**
      * @brief The setup both loop entry points share (gh#183).
      *
      * Applies per-identity overrides, reinjects context anchors, starts

@@ -416,6 +416,14 @@ struct LoopContext {
     std::optional<PendingPipeline> pending_pipeline;      ///< Stored by dir_pipeline (v1.8.6)
     int effective_max_iterations = -1;           ///< Per-identity override (-1 = LoopConfig, P3-18)
     int effective_max_tool_calls_per_turn = -1;  ///< Per-identity override (-1 = LoopConfig, P3-18)
+    /// @brief gh#185 (v2.14.8): the tier whose identity overrides are in
+    ///        force; re-applied when locked_tier differs.
+    std::string overrides_tier;
+    /// @brief gh#185: effective_max_iterations before any tier override;
+    ///        a tier that sets none reverts to it.
+    int baseline_max_iterations = -1;
+    /// @brief gh#185: effective_max_tool_calls_per_turn's baseline.
+    int baseline_max_tool_calls_per_turn = -1;
     /// @brief gh#182 (v2.13.0): the `max_turns` the MODEL asked for when it
     /// issued this child's `entropic.delegate` call. -1 (or any value < 1)
     /// means the argument was omitted, which leaves the bound exactly where

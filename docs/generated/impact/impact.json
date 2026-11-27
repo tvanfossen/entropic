@@ -13,6 +13,16 @@
             "init_engine_and_interfaces",
             "configure_common"
           ]
+        },
+        {
+          "name": "register_directive_handlers",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4",
+          "via": [
+            "AgentEngine",
+            "init_engine_and_interfaces",
+            "configure_common"
+          ]
         }
       ],
       "reviewers": [
@@ -57,6 +67,24 @@
             "build_directive_hooks",
             "wire_tool_executor"
           ]
+        },
+        {
+          "name": "register_directive_handlers",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4",
+          "via": [
+            "AgentEngine",
+            "build_directive_hooks",
+            "wire_tool_executor"
+          ]
+        },
+        {
+          "name": "build_directive_hooks",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.2",
+          "via": [
+            "wire_tool_executor"
+          ]
         }
       ],
       "reviewers": [
@@ -86,18 +114,91 @@
       ]
     },
     {
+      "req_id": "REQ-COMPACT-001",
+      "req_name": "Threshold compaction preserving task-bearing messages, snapshot first",
+      "functions": [
+        {
+          "name": "context_usage",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "TokenCounter heuristic ~4 chars/token",
+          "file": "tests/unit/core/compaction_test.cpp"
+        },
+        {
+          "name": "Compaction below threshold returns unchanged",
+          "file": "tests/unit/core/compaction_test.cpp"
+        },
+        {
+          "name": "Compaction above threshold compacts",
+          "file": "tests/unit/core/compaction_test.cpp"
+        },
+        {
+          "name": "Force compaction bypasses threshold",
+          "file": "tests/unit/core/compaction_test.cpp"
+        },
+        {
+          "name": "System message preserved in compaction",
+          "file": "tests/unit/core/compaction_test.cpp"
+        },
+        {
+          "name": "User messages preserved in compaction",
+          "file": "tests/unit/core/compaction_test.cpp"
+        },
+        {
+          "name": "Compaction disabled warns",
+          "file": "tests/unit/core/compaction_test.cpp"
+        },
+        {
+          "name": "Default compactor runs when no custom registered",
+          "file": "tests/unit/core/compactor_registry_test.cpp"
+        },
+        {
+          "name": "Per-identity compactor overrides default",
+          "file": "tests/unit/core/compactor_registry_test.cpp"
+        },
+        {
+          "name": "Per-identity takes precedence over global",
+          "file": "tests/unit/core/compactor_registry_test.cpp"
+        },
+        {
+          "name": "Deregistration falls back to global",
+          "file": "tests/unit/core/compactor_registry_test.cpp"
+        },
+        {
+          "name": "Custom compactor failure falls back to default",
+          "file": "tests/unit/core/compactor_registry_test.cpp"
+        },
+        {
+          "name": "NULL compactor rejected",
+          "file": "tests/unit/core/compactor_registry_test.cpp"
+        }
+      ]
+    },
+    {
       "req_id": "REQ-COMPACT-002",
       "req_name": "Fill-gated tool-result pruning and persistent context anchors",
       "functions": [
+        {
+          "name": "begin_loop_preamble",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
         {
           "name": "run",
           "file": "src/core/engine.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "reinject_context_anchors",
+          "name": "dir_prune",
           "file": "src/core/engine.cpp",
-          "version": "2.14.7"
+          "version": "1.8.4"
         },
         {
           "name": "dir_anchor",
@@ -171,6 +272,16 @@
           "version": "2.14.7"
         },
         {
+          "name": "is_delegation_cycle",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.6-rc16"
+        },
+        {
+          "name": "is_delegation_repeat_blocked",
+          "file": "src/core/engine.cpp",
+          "version": "2.3.0"
+        },
+        {
           "name": "delegation_pair_key",
           "file": "src/core/engine.cpp",
           "version": "2.14.7",
@@ -192,11 +303,6 @@
           "name": "push_delegation_repeat_blocked",
           "file": "src/core/engine.cpp",
           "version": "2.3.0"
-        },
-        {
-          "name": "push_delegation_pair_blocked",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
         },
         {
           "name": "push_delegation_isolation_unsafe",
@@ -253,6 +359,11 @@
           "name": "persist_run_conversation",
           "file": "src/core/engine.cpp",
           "version": "2.14.7"
+        },
+        {
+          "name": "push_delegation_result",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.2"
         },
         {
           "name": "execute_pending_delegation",
@@ -346,6 +457,11 @@
           "name": "dir_complete",
           "file": "src/core/engine.cpp",
           "version": "2.1.4"
+        },
+        {
+          "name": "set_relay_single_delegate",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.11"
         }
       ],
       "reviewers": [
@@ -419,6 +535,11 @@
       "req_name": "Engine fires hooks at every lifecycle boundary, including a vetoable completion",
       "functions": [
         {
+          "name": "execute_iteration",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
           "name": "dir_complete",
           "file": "src/core/engine.cpp",
           "version": "2.1.4"
@@ -473,12 +594,19 @@
           "version": "2.14.7"
         },
         {
-          "name": "workspace_prompt_for",
+          "name": "sync_identity_overrides",
           "file": "include/entropic/core/engine.h",
-          "version": "2.14.0",
-          "via": [
-            "seed_system_prompt_for_tier"
-          ]
+          "version": "2.14.8"
+        },
+        {
+          "name": "sync_identity_overrides",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "begin_loop_preamble",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
         },
         {
           "name": "run",
@@ -486,9 +614,12 @@
           "version": "2.14.7"
         },
         {
-          "name": "seed_system_prompt_for_tier",
+          "name": "workspace_prompt_for",
           "file": "src/core/engine.cpp",
-          "version": "2.14.7"
+          "version": "2.14.0",
+          "via": [
+            "seed_system_prompt_for_tier"
+          ]
         },
         {
           "name": "set_tier_info",
@@ -511,17 +642,12 @@
           "version": "2.14.7"
         },
         {
+          "name": "set_handoff_rules",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.2"
+        },
+        {
           "name": "tri_resolve_tier",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "tri_tier_exists",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "tri_get_tier_param",
           "file": "src/core/engine.cpp",
           "version": "2.14.7"
         }
@@ -530,6 +656,10 @@
         "@tvanfossen"
       ],
       "tests": [
+        {
+          "name": "v2.14.8: a routed lead's identity caps its iterations in every turn",
+          "file": "tests/model/test_v2148_routed_overrides.cpp"
+        },
         {
           "name": "tier_requires_explicit_completion honours tier resolver",
           "file": "tests/unit/core/engine_test.cpp"
@@ -552,6 +682,14 @@
         },
         {
           "name": "gh#183: a tier's identity overrides reach a top-level run",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "v2.14.8: a routed lead honours its identity's max_iterations",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "v2.14.8: a tier change re-scopes the identity's loop limits",
           "file": "tests/unit/core/engine_test.cpp"
         },
         {
@@ -662,6 +800,55 @@
       ]
     },
     {
+      "req_id": "REQ-IDEN-003",
+      "req_name": "Handoff rules and auto-chain continuation",
+      "functions": [
+        {
+          "name": "dir_tier_change",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "workspace_prompt_for",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.0",
+          "via": [
+            "tri_get_handoff_targets"
+          ]
+        },
+        {
+          "name": "set_handoff_rules",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.2"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "should_auto_chain false when no locked tier",
+          "file": "tests/unit/core/auto_chain_test.cpp"
+        },
+        {
+          "name": "auto_chain child sets COMPLETE at depth > 0",
+          "file": "tests/unit/core/auto_chain_test.cpp"
+        },
+        {
+          "name": "auto_chain root fires tier change at depth 0",
+          "file": "tests/unit/core/auto_chain_test.cpp"
+        },
+        {
+          "name": "auto_chain does not fire without config",
+          "file": "tests/unit/core/auto_chain_test.cpp"
+        },
+        {
+          "name": "set_handoff_rules wires internal tier resolver trampolines",
+          "file": "tests/unit/core/engine_test.cpp"
+        }
+      ]
+    },
+    {
       "req_id": "REQ-IDEN-004",
       "req_name": "An identity's active phase sets the sampler fields it declares",
       "functions": [
@@ -760,9 +947,23 @@
       "req_name": "Agent state machine with observable, dual-channel transitions",
       "functions": [
         {
+          "name": "begin_loop_preamble",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
           "name": "run",
           "file": "src/core/engine.cpp",
           "version": "2.14.7"
+        },
+        {
+          "name": "workspace_prompt_for",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.0",
+          "via": [
+            "run_drain_loop",
+            "run_turn"
+          ]
         }
       ],
       "reviewers": [
@@ -828,37 +1029,14 @@
       "req_name": "Fixed per-iteration pipeline with pre-generate cancellation",
       "functions": [
         {
-          "name": "is_rejected_completion",
+          "name": "execute_iteration",
           "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "shape_tool_result",
-            "process_tool_results"
-          ]
+          "version": "2.14.8"
         },
         {
-          "name": "is_progress_result",
+          "name": "parse_tool_calls",
           "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "process_tool_results"
-          ]
-        },
-        {
-          "name": "shape_tool_result",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "process_tool_results"
-          ]
-        },
-        {
-          "name": "insert_at",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "process_tool_results"
-          ]
+          "version": "2.9.8"
         },
         {
           "name": "process_tool_results",
@@ -894,11 +1072,16 @@
       "req_name": "Empty-turn allowance and tool-call correction nudge",
       "functions": [
         {
-          "name": "split_csv",
+          "name": "evaluate_no_tool_decision",
           "file": "src/core/engine.cpp",
-          "version": "2.14.8",
+          "version": "2.14.6"
+        },
+        {
+          "name": "empty_turn_ceiling",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.6",
           "via": [
-            "empty_turn_nudge"
+            "record_explicit_completion_failure"
           ]
         },
         {
@@ -1012,39 +1195,6 @@
           "version": "2.7.1"
         },
         {
-          "name": "is_rejected_completion",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "shape_tool_result",
-            "process_tool_results"
-          ]
-        },
-        {
-          "name": "is_progress_result",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "process_tool_results"
-          ]
-        },
-        {
-          "name": "shape_tool_result",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "process_tool_results"
-          ]
-        },
-        {
-          "name": "insert_at",
-          "file": "src/core/engine.cpp",
-          "version": "2.14.7",
-          "via": [
-            "process_tool_results"
-          ]
-        },
-        {
           "name": "process_tool_results",
           "file": "src/core/engine.cpp",
           "version": "2.14.7"
@@ -1088,6 +1238,24 @@
             "build_directive_hooks",
             "wire_tool_executor"
           ]
+        },
+        {
+          "name": "register_directive_handlers",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4",
+          "via": [
+            "AgentEngine",
+            "build_directive_hooks",
+            "wire_tool_executor"
+          ]
+        },
+        {
+          "name": "build_directive_hooks",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.2",
+          "via": [
+            "wire_tool_executor"
+          ]
         }
       ],
       "reviewers": [
@@ -1105,7 +1273,7 @@
       "req_name": "Engine-level entropic.* tools validate their arguments and emit typed directives",
       "functions": [
         {
-          "name": "dir_clear_todos",
+          "name": "dir_inject",
           "file": "src/core/engine.cpp",
           "version": "1.8.4"
         }
@@ -1218,11 +1386,17 @@
       "functions": [
         {
           "name": "workspace_prompt_for",
-          "file": "include/entropic/core/engine.h",
+          "file": "src/core/engine.cpp",
           "version": "2.14.0",
           "via": [
-            "session_system_prompt"
+            "run_drain_loop",
+            "clear_workspace_prompts"
           ]
+        },
+        {
+          "name": "session_system_prompt",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.0"
         }
       ],
       "reviewers": [
@@ -1250,11 +1424,6 @@
         {
           "name": "resolve_bash_commands",
           "file": "include/entropic/core/engine.h",
-          "version": "2.14.8"
-        },
-        {
-          "name": "resolve_bash_commands",
-          "file": "src/core/engine.cpp",
           "version": "2.14.8"
         }
       ],
@@ -1297,6 +1466,39 @@
       ]
     }
   ],
-  "unmapped": [],
-  "unmapped_files": []
+  "unmapped": [
+    {
+      "name": "clear_pause_for_fresh_turn",
+      "file": "src/core/engine.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "is_rejected_completion",
+      "file": "src/core/engine.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "is_progress_result",
+      "file": "src/core/engine.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "shape_tool_result",
+      "file": "src/core/engine.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "insert_at",
+      "file": "src/core/engine.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "join_csv",
+      "file": "src/core/engine.cpp",
+      "reason": "no @req caller within 3 calls"
+    }
+  ],
+  "unmapped_files": [
+    "include/entropic/core/engine_types.h"
+  ]
 }

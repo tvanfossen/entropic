@@ -2361,11 +2361,15 @@
 
     top-level turn resets unconditionally while a child inherits
 
-    (REQ-LOOP-006). A lead whose tier is chosen by ROUTING rather than
+    (REQ-LOOP-006). A lead whose tier is chosen by ROUTING is locked
 
-    named by the caller is locked after the preamble has run, so its
+    inside the first generation, after the preamble; the overrides are
 
-    overrides do not apply — a known boundary, recorded in decision #80.
+    re-synced whenever the locked tier changes (routing or tier_change),
+
+    from the baseline captured at run start, so a tier that sets none
+
+    reverts to the operator''s values (gh#185, decision #109).
 
     Absent a resolver, tier_requires_explicit_completion
 
@@ -2388,7 +2392,11 @@
 
     loop runs, Then the identity value caps it — through run_loop as a
 
-    delegated child AND through run as a tier-locked top-level turn.
+    delegated child AND through run as a tier-locked top-level turn
+
+    AND as a routed lead. Given a tier_change to a tier with no
+
+    override, Then the limit reverts to the run''s baseline.
 
     Given set_tier_info for a name, Then has_tier reflects it and
 
@@ -2400,6 +2408,10 @@
     "max_iterations override caps loop before global limit";
 
     "gh#183: a tier''s identity overrides reach a top-level run";
+
+    "v2.14.8: a routed lead honours its identity''s max_iterations";
+
+    "v2.14.8: a tier change re-scopes the identity''s loop limits";
 
     "set_handoff_rules wires internal tier resolver trampolines";
 

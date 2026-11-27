@@ -294,6 +294,26 @@ const TierResolutionInterface& AgentEngine::tier_resolution() const {
 }
 
 /**
+ * @brief Bring the identity loop limits in line with the locked tier (gh#185).
+ * @param ctx Loop context.
+ * @req REQ-IDEN-001
+ * @version 2.14.8
+ */
+void AgentEngine::sync_identity_overrides(LoopContext& ctx) {
+    if (ctx.locked_tier.empty() || ctx.locked_tier == ctx.overrides_tier) {
+        return;
+    }
+    ctx.effective_max_iterations = ctx.baseline_max_iterations;
+    ctx.effective_max_tool_calls_per_turn = ctx.baseline_max_tool_calls_per_turn;
+    apply_identity_overrides(ctx);
+    logger->info("[override] tier '{}' -> '{}': max_iterations={} "
+                 "max_tool_calls_per_turn={}", ctx.overrides_tier,
+                 ctx.locked_tier, ctx.effective_max_iterations,
+                 ctx.effective_max_tool_calls_per_turn);
+    ctx.overrides_tier = ctx.locked_tier;
+}
+
+/**
  * @brief Apply per-identity max_iterations / max_tool_calls_per_turn overrides.
  *
  * Reads override values from TierResolutionInterface.get_tier_param for
@@ -394,10 +414,13 @@ int AgentEngine::resolve_max_tool_calls(const LoopContext& ctx) const {
  * @req REQ-IDEN-001
  * @req REQ-LOOP-001
  * @req REQ-COMPACT-002
- * @version 2.13.0
+ * @version 2.14.8
  */
 void AgentEngine::begin_loop_preamble(LoopContext& ctx) {
-    apply_identity_overrides(ctx);
+    // gh#185 (v2.14.8): the baseline a tier without overrides reverts to.
+    ctx.baseline_max_iterations = ctx.effective_max_iterations;
+    ctx.baseline_max_tool_calls_per_turn = ctx.effective_max_tool_calls_per_turn;
+    sync_identity_overrides(ctx);
     reinject_context_anchors(ctx);
     if (ctx.metrics.start_time == 0.0) {
         ctx.metrics.start_time = now_seconds();
@@ -865,7 +888,7 @@ void AgentEngine::loop(LoopContext& ctx) {
  * @param ctx Loop context.
  * @req REQ-LOOP-003
  * @req REQ-HOOK-002
- * @version 2.3.7
+ * @version 2.14.8
  */
 void AgentEngine::execute_iteration(LoopContext& ctx) {
     logger->info("[LOOP] iter {}/{} state={} msgs={}",
@@ -891,6 +914,7 @@ void AgentEngine::execute_iteration(LoopContext& ctx) {
     }
 
     auto result = response_generator_.generate_response(ctx);
+    sync_identity_overrides(ctx);  // gh#185: the router may just have locked it
     dispatch_post_generate(ctx, result);
     process_generation_result(ctx, result);
 }
@@ -1775,8 +1799,11 @@ void AgentEngine::dir_stop(
 
 /**
  * @brief Handle tier_change directive.
+ *
+ * v2.14.8 (gh#185): re-applies the new tier's identity loop limits.
+ *
  * @req REQ-IDEN-003
- * @version 1.8.4
+ * @version 2.14.8
  */
 void AgentEngine::dir_tier_change(
     LoopContext& ctx, const Directive& d, DirectiveResult& r) {
@@ -1784,6 +1811,7 @@ void AgentEngine::dir_tier_change(
     ctx.locked_tier = tc.tier;
     r.tier_changed = true;
     logger->info("[DIRECTIVE] tier_change: {}", tc.tier);
+    sync_identity_overrides(ctx);  // gh#185: re-scope the loop limits
 }
 
 /**

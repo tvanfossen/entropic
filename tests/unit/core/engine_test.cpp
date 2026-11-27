@@ -4528,3 +4528,67 @@ SCENARIO("gh#183: a fresh top-level run still clears a stale interrupt",
         }
     }
 }
+
+// gh#185 (v2.14.8): identity max_iterations / max_tool_calls_per_turn were
+// applied in the loop preamble only when the tier was named up front. A
+// routed lead locks its tier inside the first generation, after the
+// preamble, so its identity's loop limits never applied. A mid-run
+// tier_change kept the previous tier's values.
+namespace {
+
+/**
+ * @brief Tier params: "lead" and "a" cap iterations at 2; "b" sets nothing.
+ * @utility
+ * @version 2.14.8
+ */
+std::string capped_tier_params(const std::string& tier, const std::string& param,
+                               void* /*ud*/) {
+    std::string v;
+    if ((tier == "lead" || tier == "a") && param == "max_iterations") { v = "2"; }
+    return v;
+}
+
+}  // namespace
+
+SCENARIO("v2.14.8: a routed lead honours its identity's max_iterations",
+         "[engine][gh185][2.14.8][REQ-IDEN-001]") {
+    MockInference mock;
+    mock.tier = "lead";  // the router picks lead; nothing names it
+    mock.response = "working";
+    mock.tool_calls_json =
+        R"([{"name":"filesystem.read_file","arguments":{"path":"x"}}])";
+    mock.is_complete = false;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 6;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    TierResolutionInterface tri{};
+    tri.get_tier_param = capped_tier_params;
+    engine.set_tier_resolution(tri);
+    engine.run(make_messages());
+    CHECK(mock.route_call_count >= 1);       // the tier was routed
+    CHECK(mock.generate_call_count == 2);    // lead's cap, not the global 6
+}
+
+SCENARIO("v2.14.8: a tier change re-scopes the identity's loop limits",
+         "[engine][gh185][2.14.8][REQ-IDEN-001]") {
+    MockInference mock;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    TierResolutionInterface tri{};
+    tri.get_tier_param = capped_tier_params;
+    engine.set_tier_resolution(tri);
+    LoopContext ctx;
+    auto change = [&](const std::string& t) {
+        TierChangeDirective d(t, "test");
+        std::vector<const Directive*> l{&d};
+        engine.directive_processor().process(ctx, l);
+    };
+    change("a");
+    CHECK(ctx.effective_max_iterations == 2);   // a's override applied
+    change("b");
+    CHECK(ctx.effective_max_iterations == -1);  // b sets none: back to baseline
+}

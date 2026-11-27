@@ -217,6 +217,9 @@ set_tests_properties(model/test-v2148-state-header PROPERTIES TIMEOUT 480)
 # v2.14.8 (gh#185): a routed lead honours its identity's loop limits.
 add_model_test(test-v2148-routed-overrides test_v2148_routed_overrides.cpp)
 set_tests_properties(model/test-v2148-routed-overrides PROPERTIES TIMEOUT 480)
+# v2.14.8 (gh#191): a lead's completion summary is a reply, not a report.
+add_model_test(test-v2148-complete-voice test_v2148_complete_voice.cpp)
+set_tests_properties(model/test-v2148-complete-voice PROPERTIES TIMEOUT 900)
 add_model_test(test-v2146-gemma4-required-grammar
                test_v2146_gemma4_required_grammar.cpp)
 target_link_libraries(test-v2146-gemma4-required-grammar PRIVATE llama)

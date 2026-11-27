@@ -105,6 +105,46 @@ std::vector<llama_token> prefill_tokens(const llama_vocab* vocab,
 }
 
 /**
+ * @brief Attach a lazy tool-call grammar that arms on its triggers (gh#241).
+ *
+ * As llama.cpp's common_sampler does: no prefill (the trigger text is what
+ * the grammar starts from), and the patterns are the render's triggers
+ * already converted by lazy_trigger_lists. A lazy grammar with no trigger
+ * can never arm, so it is not attached, and that is an ERROR: the template
+ * asked for lazy constraint and gave nothing to bind on.
+ *
+ * @param chain Chain (grammar appended at its head: call first).
+ * @param vocab Vocab.
+ * @param tool Lazy tool-call grammar.
+ * @return false when the grammar cannot be built.
+ * @req REQ-INFER-008
+ * @version 2.14.8
+ */
+bool add_lazy_tool_call_grammar(llama_sampler* chain, const llama_vocab* vocab,
+                                const ToolCallGrammar& tool) {
+    bool ok = true;
+    if (tool.trigger_patterns.empty() && tool.trigger_tokens.empty()) {
+        logger->error("Tool-call grammar ({} bytes) is lazy but the render "
+                      "gave no trigger; it cannot arm and is not applied",
+                      tool.gbnf.size());
+    } else {
+        std::vector<const char*> pats;
+        for (const auto& pat : tool.trigger_patterns) { pats.push_back(pat.c_str()); }
+        llama_sampler* g = llama_sampler_init_grammar_lazy_patterns(
+            vocab, tool.gbnf.c_str(), "root", pats.data(), pats.size(),
+            tool.trigger_tokens.data(), tool.trigger_tokens.size());
+        ok = g != nullptr;
+        if (ok) { llama_sampler_chain_add(chain, g); }
+        logger->log(ok ? spdlog::level::info : spdlog::level::err,
+                    "Tool-call grammar {}: {} bytes, lazy=true, {} pattern(s), "
+                    "{} token trigger(s) (plain decode)",
+                    ok ? "armed lazily" : "could not be built",
+                    tool.gbnf.size(), pats.size(), tool.trigger_tokens.size());
+    }
+    return ok;
+}
+
+/**
  * @brief Attach a non-lazy tool-call grammar, prefilled (v2.14.6).
  *
  * The model's output starts mid-template, so the grammar must first accept
@@ -116,17 +156,12 @@ std::vector<llama_token> prefill_tokens(const llama_vocab* vocab,
  * @param tool Tool-call grammar.
  * @return false when the grammar cannot be built or rejects its prefill.
  * @req REQ-INFER-008
- * @version 2.14.6
+ * @version 2.14.8
  */
 bool add_tool_call_grammar(llama_sampler* chain, const llama_vocab* vocab,
                            const ToolCallGrammar& tool) {
     if (tool.gbnf.empty()) { return true; }
-    if (tool.lazy) {
-        logger->info("Tool-call grammar ({} bytes) is lazy; its trigger "
-                     "patterns are not captured, so plain decode does not "
-                     "apply it", tool.gbnf.size());
-        return true;
-    }
+    if (tool.lazy) { return add_lazy_tool_call_grammar(chain, vocab, tool); }
     llama_sampler* g = llama_sampler_init_grammar(vocab, tool.gbnf.c_str(), "root");
     bool ok = g != nullptr;
     try {

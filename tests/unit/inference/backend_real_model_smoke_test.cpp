@@ -280,6 +280,16 @@ TEST_CASE("LlamaCppBackend lifecycle on a small real model (one load)",
         // captures (or low-level-template falls back).
         auto rendered = backend.render_with_tools(tmsgs, tparams);
         CHECK_FALSE(rendered.empty());
+        // gh#241 (v2.14.8): an AUTO render is lazy; its triggers must be
+        // captured with the grammar, or the grammar can never arm.
+        {
+            const auto staged = backend.staged_tool_grammar();
+            INFO("grammar " << staged.gbnf.size() << " bytes, lazy="
+                 << staged.lazy << ", triggers=" << backend.tool_trigger_count());
+            CHECK_FALSE(staged.gbnf.empty());
+            CHECK(staged.lazy);
+            CHECK(backend.tool_trigger_count() > 0);
+        }
 
         // Routing getters the orchestrator/interface query post-generation.
         (void)backend.has_common_chat_params();

@@ -199,6 +199,9 @@ set_tests_properties(model/test-v2147-todo-anchor PROPERTIES TIMEOUT 480)
 add_model_test(test-v2147-two-devices test_v2147_two_devices.cpp)
 set_tests_properties(model/test-v2147-two-devices PROPERTIES TIMEOUT 900)
 set_tests_properties(model/test-v2147-length-loop PROPERTIES TIMEOUT 480)
+# v2.14.7 (gh#241): an AUTO tools turn arms the lazy tool-call grammar.
+add_model_test(test-v2148-lazy-tool-grammar test_v2148_lazy_tool_grammar.cpp)
+set_tests_properties(model/test-v2148-lazy-tool-grammar PROPERTIES TIMEOUT 600)
 add_model_test(test-v2146-gemma4-required-grammar
                test_v2146_gemma4_required_grammar.cpp)
 target_link_libraries(test-v2146-gemma4-required-grammar PRIVATE llama)

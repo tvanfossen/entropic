@@ -28,6 +28,7 @@
 #include <entropic/inference/sampler.h>
 #include <entropic/inference/tokenizer.h>
 
+#include "llama_cpp_sampler.h"  // ToolCallGrammar (gh#241)
 #include "prompt_cache.h"
 // gh#144 (v2.12.0): per-session KV residency bookkeeping.
 #include "session_residency.h"
@@ -443,6 +444,15 @@ public:
     const std::string& active_tools_json() const { return active_tools_json_; }
 
     /**
+     * @brief Log what a tooled render captured, and warn when a REQUIRED
+     *        tier got no grammar (gh#138; extracted for knots, gh#241).
+     * @param n_tools Tools staged for the render.
+     * @utility
+     * @version 2.14.8
+     */
+    void log_tool_render(size_t n_tools) const;
+
+    /**
      * @brief Render messages through common_chat WITH the active tools.
      *
      * Like `apply_chat_template` but routes the staged tool defs into
@@ -634,6 +644,23 @@ protected:
         std::atomic<bool>& cancel) override;
 
 public:
+    /**
+     * @brief How many triggers the last tooled render captured (gh#241).
+     * @return Pattern plus token triggers; 0 when none.
+     * @req REQ-INFER-008
+     * @version 2.14.8
+     */
+    size_t tool_trigger_count() const;
+
+    /**
+     * @brief The staged tool-call grammar, as the samplers take it (gh#241).
+     * @return GBNF ("" when no tools are staged), lazy flag, render prefill
+     *         and triggers.
+     * @req REQ-INFER-008
+     * @version 2.14.8
+     */
+    ToolCallGrammar staged_tool_grammar() const;
+
     /**
      * @brief The tool-call GBNF captured by the last render (gh#154).
      *
@@ -901,13 +928,12 @@ protected:
 
     std::string tool_grammar_;                 ///< Render-derived tool-call GBNF
     bool tool_grammar_lazy_ = false;           ///< Arm on trigger vs bind eagerly
-    /* Triggers (rendered->grammar_triggers) are NOT stored here: the type
-     * common_grammar_trigger lives in llama.cpp's common.h, and this header
-     * deliberately keeps vendor types out — note parse_parser_ holds the PEG
-     * arena as a serialized std::string for the same reason. Triggers only
-     * matter when grammar_lazy is true; the gh#134 target (tool_choice
-     * REQUIRED) sets lazy=false, so eager binding needs none. Lazy support
-     * must carry them across this boundary in serialized form. */
+    /// @brief gh#241 (v2.14.8): the render's triggers, as regex patterns.
+    /// Stored converted (grammar_triggers.h), not as common_grammar_trigger,
+    /// because this header keeps llama.cpp's common types out, as
+    /// parse_parser_ does for the PEG arena. Same lifetime as tool_grammar_.
+    std::vector<std::string> tool_trigger_patterns_;
+    std::vector<int32_t> tool_trigger_tokens_;  ///< gh#241: token triggers
 
     /* ── Internal helpers ────────────────────────────────── */
 

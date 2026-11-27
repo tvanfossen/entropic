@@ -2,18 +2,13 @@
 
 | REQ | Name | Functions Changed |
 |-----|------|-------------------|
-| REQ-COMPACT-002 | Fill-gated tool-result pruning and persistent context anchors | run, reinject_context_anchors, dir_anchor |
-| REQ-DELEG-001 | Delegation admission guards reject before a child loop runs | delegation_pair_block_reason, record_delegation_outcome, push_delegation_repeat_blocked, push_delegation_pair_blocked, push_delegation_isolation_unsafe, reject_delegation_if_guarded, reject_repeated_delegation |
-| REQ-DELEG-002 | Delegation lifecycle from preconditions to result fold-back | persist_run_conversation, execute_pending_delegation |
-| REQ-DELEG-005 | Opt-in delegation sandbox isolation, wired end to end | push_delegation_isolation_unsafe |
-| REQ-IDEN-001 | Tier resolution contract and per-tier loop overrides | run, seed_system_prompt_for_tier, set_tier_info, has_tier, get_tier_allowed_tools, tier_system_prompt, tri_resolve_tier, tri_tier_exists, tri_get_tier_param |
-| REQ-IDEN-002 | Identity lifecycle separates immutable static from dynamic identities | remove_tier_info |
-| REQ-INFER-026 | A prompt that cannot fit the tier context is refused, never decoded | handle_terminal_finish_reasons |
-| REQ-LOOP-001 | Agent state machine with observable, dual-channel transitions | run |
-| REQ-LOOP-002 | Bounded loop termination with synthetic completion that carries the run's last real output | run |
-| REQ-LOOP-003 | Fixed per-iteration pipeline with pre-generate cancellation | process_tool_results, execute_pending_delegation |
-| REQ-LOOP-004 | Empty-turn allowance and tool-call correction nudge | get_tier_allowed_tools |
-| REQ-LOOP-006 | Interrupt and pause semantics across nested loops | handle_terminal_finish_reasons |
-| REQ-LOOP-007 | Engine-authored transcript shaping keeps the system prompt bit-stable | defang_meta_action_envelope, process_tool_results |
+| REQ-INFER-002 | Teardown releases every model, context and adapter handle | do_load_active, do_unload |
+| REQ-INFER-005 | Every decode path honours cooperative cancellation within one token | generate_mtp |
+| REQ-INFER-006 | Sampler chain construction has a fixed order and default-preserving gating | to_common_sampling |
+| REQ-INFER-008 | Every declared grammar source reaches the sampler and exactly one wins | lazy_trigger_lists, to_common_triggers, tool_trigger_count, staged_tool_grammar, apply_grammar_source, to_common_sampling, tool_trigger_count, staged_tool_grammar, add_lazy_tool_call_grammar, add_tool_call_grammar |
+| REQ-INFER-009 | Tool staging drives a native render whose parse context is captured | render_with_tools |
+| REQ-INFER-015 | MTP speculative decode fails loud and never silently falls back | setup_mtp_draft, mtp_head_mparams, generate_mtp |
+| REQ-INFER-019 | Model pool dedup and VRAM residency policy govern which tier is resident | apply_cpu_side_params |
+| REQ-INFER-027 | Expert-tensor offload places routed experts on the host while attention and KV stay resident (EXPERIMENTAL) | build_load_mparams, do_load_active |
 
-**Total: 13 requirement(s) affected, 32 function(s) changed**
+**Total: 8 requirement(s) affected, 21 function(s) changed**

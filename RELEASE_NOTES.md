@@ -2,6 +2,76 @@ _Last 10 releases. Older history: [OLD_NOTES.md](OLD_NOTES.md). Kept short
 because `gh release create --notes-file` hits GitHub's 125,000-char release
 body limit once this file accumulates full project history — see v2.9.3._
 
+# entropic v2.14.7
+
+Conversations are persisted, every directive a tool emits reaches the
+engine, and a reply cut at its output budget fails typed instead of looping.
+
+## Read this first
+
+- **A reply cut at `max_output_tokens` now fails the turn** with
+  `output_budget_exhausted` and a remedy (raise `max_output_tokens`, or ask
+  for less). The engine never saw a "length" finish before, so such turns
+  looped through nudges cut at the same limit (gh#245). This needed an
+  append-only interface addition, `InferenceInterface::generate_ex` and
+  `generate_stream_ex` (proposal gh#245). The existing pointers are
+  unchanged.
+- **CPU threads default to physical cores** (they counted hyperthreads),
+  and `n_threads_batch` now reaches llama.cpp; it follows `n_threads`
+  unless set (gh#228).
+- **Resource profiles are applied.** Bundled profiles load at initialize,
+  a tier's `profile:` fills its unset batch and thread settings, and an
+  unregistered profile name refuses the tier with `INVALID_CONFIG`. It used
+  to fall back to "balanced" silently (gh#228).
+- **A `gpu_layers: 0` tier is CPU-only and takes no VRAM.** An MTP tier is
+  loaded without CPU weight repacking. With repacking every draft was
+  rejected, so a CPU MTP tier decoded at about 2 tok/s and looked hung
+  (gh#235).
+
+## Engine bug fixes
+
+- gh#224: conversations are saved at the run and delegation boundaries, so
+  `resume_delegation` has history to load.
+- gh#253: seven directive types a tool can emit never reached their
+  handlers (the todo tool's context anchor among them); every directive now
+  arrives with its parameters. A context anchor stays in the session that
+  set it.
+- gh#252 / gh#225: a rejected completion reaches the model with its reason,
+  and its retry is dispatched again rather than served from the duplicate
+  cache. Dynamic identities are reachable and say which fields they ignore.
+- gh#222: a tool call missing a required argument reaches the model as an
+  error it can fix.
+- gh#187: a delegation that keeps failing is refused at the lead, naming
+  why.
+- gh#226: the inference layer receives the handle's hooks;
+  `ON_VRAM_PRESSURE` fires from the residency gate.
+- gh#244: a load that fails after its weights are resident frees them, so
+  the host exits cleanly.
+- gh#235: KV is priced from the model's attention shape (per-layer heads,
+  sliding-window layers), not a flat 16 KiB per token. That rate
+  under-counted gemma-4 26B-A4B by about 300 MiB and admitted placements
+  that then failed to fit.
+
+## Tool-call fixes
+
+- A fenced `{"tool": ..., "parameters": ...}` JSON call is recovered from
+  the parsed content.
+
+## Other fixes
+
+- gh#184: `entropic download` checks a model file is whole and resumes a
+  partial one.
+- MTP prefill and decode progress is logged, so a slow decode is visible as
+  such.
+
+## Tests
+
+- Multi-turn model coverage for the loop and tool changes, plus two
+  handles on two devices (CPU + GPU) in one process.
+- Gate: 2044/2044 unit, 105/105 model. Two tests passed only on retry and
+  were fixed (both were fixtures counting the model's reasoning-only turns
+  as engine failures), then passed 3 of 3 first try.
+
 # entropic v2.14.6
 
 Three ways one turn could take down a served host (gh#214, gh#216, gh#217).

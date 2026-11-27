@@ -25,6 +25,10 @@
 
 #include <entropic/inference/sampler.h>
 
+#include <cstdint>
+#include <string>
+#include <vector>
+
 // Forward-declare llama.cpp opaque types — keeps llama.h out of the
 // header. The .cpp pulls in llama.h for real calls.
 struct llama_context;
@@ -130,6 +134,11 @@ struct ToolCallGrammar {
     std::string gbnf;               ///< GBNF from common_chat ("" = none)
     bool lazy = false;              ///< Arms on a trigger (not applied here)
     std::string generation_prompt;  ///< Render prefill fed to the grammar
+    /// @brief gh#241 (v2.14.8): regexes that arm a lazy grammar, already
+    ///        converted from the render's triggers (lazy_trigger_lists).
+    std::vector<std::string> trigger_patterns;
+    /// @brief gh#241: token ids that arm a lazy grammar.
+    std::vector<int32_t> trigger_tokens;
 };
 
 class LlamaCppSamplerFactory : public SamplerFactory {

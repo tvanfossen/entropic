@@ -14,6 +14,7 @@
  */
 
 #include "llama_cpp_backend.h"
+#include "grammar_triggers.h"
 #include <entropic/mcp/utf8_sanitize.h>
 #include "cpu_only_offload.h"  // gh#235: gpu_layers 0 is CPU-only
 #include "mtp_repack.h"       // gh#235: MTP tiers load unrepacked
@@ -1249,7 +1250,9 @@ void LlamaCppBackend::inject_sampler_factory_for_test(
  * second engine handle in the same process fail its GPU model load.
  *
  * @req REQ-INFER-002
- * @version 2.12.0
+ *
+ * gh#241 (v2.14.8): clears the lazy-grammar triggers with the grammar.
+ * @version 2.14.8
  */
 void LlamaCppBackend::do_unload() {
     // gh#108 (v2.9.1): serialise vs in-flight generate_mtp (see do_deactivate).
@@ -1271,6 +1274,8 @@ void LlamaCppBackend::do_unload() {
     // previous model's tool-call grammar to a new model's decode.
     tool_grammar_.clear();
     tool_grammar_lazy_ = false;
+    tool_trigger_patterns_.clear();  // gh#241: same lifetime as the grammar
+    tool_trigger_tokens_.clear();
     if (prompt_cache_) {
         prompt_cache_->clear();
     }
@@ -1832,6 +1837,60 @@ static std::string tool_grammar_for(const common_chat_params& rendered,
 }
 
 /**
+ * @brief Log what a tooled render captured (see header).
+ * @param n_tools Tools staged for the render.
+ * @utility
+ * @version 2.14.8
+ */
+void LlamaCppBackend::log_tool_render(size_t n_tools) const {
+    logger->info("render_with_tools: format={}, {} tool(s), captured "
+                 "parser ({} bytes), grammar ({} bytes, lazy={}, {} "
+                 "trigger(s))", last_chat_format_, n_tools,
+                 last_parser_.size(), tool_grammar_.size(),
+                 tool_grammar_lazy_, tool_trigger_count());
+    // gh#138: the silent failure a consumer cannot see. A tier asking for
+    // tool_choice=REQUIRED whose render yields no grammar is unconstrained
+    // — the flag is set, tools are staged, and nothing enforces the call.
+    // Loud, because the alternative is what gh#138 actually experienced:
+    // prose-only turns with no diagnostic anywhere.
+    if (require_tool_call_ && tool_grammar_.empty()) {
+        logger->error(
+            "require_tool_call is set for this tier but the chat template "
+            "derived NO tool-call grammar from {} staged tool(s) "
+            "(format={}). The turn will decode unconstrained and may end "
+            "in prose with no tool call. This template may not support "
+            "tool_choice=REQUIRED.",
+            n_tools, last_chat_format_);
+    }
+}
+
+/**
+ * @brief How many triggers the last tooled render captured (gh#241).
+ * @return Pattern plus token triggers.
+ * @req REQ-INFER-008
+ * @version 2.14.8
+ */
+size_t LlamaCppBackend::tool_trigger_count() const {
+    return tool_trigger_patterns_.size() + tool_trigger_tokens_.size();
+}
+
+/**
+ * @brief The staged tool-call grammar as the samplers take it (gh#241).
+ * @return GBNF ("" when no tools staged), lazy, prefill and triggers.
+ * @req REQ-INFER-008
+ * @version 2.14.8
+ */
+ToolCallGrammar LlamaCppBackend::staged_tool_grammar() const {
+    ToolCallGrammar tool;
+    tool.gbnf = active_tool_grammar();
+    tool.lazy = tool_grammar_lazy_;
+    tool.generation_prompt = parse_generation_prompt_;
+    tool.trigger_patterns = tool_trigger_patterns_;
+    tool.trigger_tokens = tool_trigger_tokens_;
+    return tool;
+}
+
+/**
  * @brief Render messages through common_chat WITH active tools (gh#87).
  *
  * Captures the rendered params (format/generation_prompt/parser) so
@@ -1853,7 +1912,7 @@ static std::string tool_grammar_for(const common_chat_params& rendered,
  * @return Formatted prompt string; the low-level template render when
  *         common_chat could not be applied (no capture is written then).
  * @req REQ-INFER-009
- * @version 2.14.6
+ * @version 2.14.8
  */
 std::string LlamaCppBackend::render_with_tools(
     const std::vector<Message>& messages,
@@ -1881,25 +1940,12 @@ std::string LlamaCppBackend::render_with_tools(
         // unconstrained today.
         tool_grammar_ = tool_grammar_for(*rendered, require_tool_call_);
         tool_grammar_lazy_ = rendered->grammar_lazy;
+        // gh#241 (v2.14.8): keep what arms a lazy grammar, or it never binds.
+        auto triggers = lazy_trigger_lists(rendered->grammar_triggers);
+        tool_trigger_patterns_ = std::move(triggers.patterns);
+        tool_trigger_tokens_ = std::move(triggers.tokens);
         prompt = rendered->prompt;
-        logger->info("render_with_tools: format={}, {} tool(s), captured "
-                     "parser ({} bytes), grammar ({} bytes, lazy={})",
-                     last_chat_format_, tools.size(), last_parser_.size(),
-                     tool_grammar_.size(), tool_grammar_lazy_);
-        // gh#138: the silent failure a consumer cannot see. A tier asking for
-        // tool_choice=REQUIRED whose render yields no grammar is unconstrained
-        // — the flag is set, tools are staged, and nothing enforces the call.
-        // Loud, because the alternative is what gh#138 actually experienced:
-        // prose-only turns with no diagnostic anywhere.
-        if (require_tool_call_ && tool_grammar_.empty()) {
-            logger->error(
-                "require_tool_call is set for this tier but the chat template "
-                "derived NO tool-call grammar from {} staged tool(s) "
-                "(format={}). The turn will decode unconstrained and may end "
-                "in prose with no tool call. This template may not support "
-                "tool_choice=REQUIRED.",
-                tools.size(), last_chat_format_);
-        }
+        log_tool_render(tools.size());
     } else {
         // gh#137: this fallback CANNOT honor enable_thinking — the low-level
         // llama_chat_apply_template API has no slot for it. Saying so is the
@@ -2195,7 +2241,9 @@ std::string LlamaCppBackend::apply_chat_template_lowlevel(
  * @return Owned Sampler, or nullptr if no factory installed or the tool
  *         grammar cannot be applied.
  * @utility
- * @version 2.14.6
+ *
+ * gh#241 (v2.14.8): hands the factory the staged grammar with its triggers.
+ * @version 2.14.8
  */
 std::unique_ptr<Sampler> LlamaCppBackend::create_sampler(
     const GenerationParams& params) const
@@ -2212,9 +2260,7 @@ std::unique_ptr<Sampler> LlamaCppBackend::create_sampler(
     if (production == nullptr || tool_grammar.empty()) {
         return sampler_factory_->create(params);
     }
-    return production->create(
-        params, ToolCallGrammar{tool_grammar, tool_grammar_lazy_,
-                                parse_generation_prompt_});
+    return production->create(params, staged_tool_grammar());  // gh#241
 }
 
 // ── Decode loop ────────────────────────────────────────────
@@ -3948,19 +3994,18 @@ namespace {
  *
  * @param cps Sampling params (mutated).
  * @param params Incoming generation params (carries a request grammar).
- * @param tool_grammar GBNF the render derived from the staged tool schemas.
- * @param tool_grammar_lazy Whether that grammar arms on a trigger.
- * @param generation_prompt Render prefill, required by the TOOL_CALLS type.
+ * @param tool The staged tool-call grammar: GBNF, lazy flag, render
+ *        prefill (required by the TOOL_CALLS type) and, gh#241, the
+ *        triggers a lazy grammar arms on.
  * @req REQ-INFER-008
- * @version 2.13.0
+ * @version 2.14.8
  * @utility
  */
 static void apply_grammar_source(
     common_params_sampling& cps,
     const GenerationParams& params,
-    const std::string& tool_grammar,
-    bool tool_grammar_lazy,
-    const std::string& generation_prompt) {
+    const ToolCallGrammar& tool) {
+    const std::string& tool_grammar = tool.gbnf;
     // gh#108 (v2.10.0): propagate GBNF grammar to the MTP sampler chain so
     // grammar-constrained tiers are correctly enforced under speculative.mtp.
     //
@@ -3992,7 +4037,11 @@ static void apply_grammar_source(
         // type skips prefill and the grammar would reject from token one.
         cps.grammar = common_grammar(COMMON_GRAMMAR_TYPE_TOOL_CALLS,
                                      tool_grammar);
-        cps.grammar_lazy = tool_grammar_lazy;
+        cps.grammar_lazy = tool.lazy;
+        // gh#241 (v2.14.8): the triggers a lazy grammar arms on. Without them
+        // common_sampler built a lazy grammar that could never bind.
+        cps.grammar_triggers = to_common_triggers(tool.trigger_patterns,
+                                                  tool.trigger_tokens);
         // REQUIRED, not optional: common_sampler_init only prefills when
         // generation_prompt is non-empty (sampling.cpp:268, :285). Without it
         // the grammar sampler never accepts the tokens the chat template
@@ -4000,7 +4049,7 @@ static void apply_grammar_source(
         // very first sampled token — surfacing as GENERATE_FAILED with empty
         // content rather than as a grammar error. Measured exactly that on
         // gemma4 before this line existed.
-        cps.generation_prompt = generation_prompt;
+        cps.generation_prompt = tool.generation_prompt;
         // gh#138: the ONLY observable that the tool-call grammar is in force.
         // The orchestration line reports params.grammar, which is the REQUEST
         // grammar — it prints "unconstrained" even when this grammar is
@@ -4010,8 +4059,7 @@ static void apply_grammar_source(
         // answered gh#138 from the reporter's own logs.
         logger->info(
             "Tool-call grammar applied: {} bytes, lazy={}, prefill={} bytes",
-            tool_grammar.size(), tool_grammar_lazy,
-            generation_prompt.size());
+            tool_grammar.size(), tool.lazy, tool.generation_prompt.size());
     } else if (!tool_grammar.empty()) {
         // Tools were staged and a grammar derived, but the request grammar
         // won the precedence rule — say so rather than letting the tool
@@ -4040,25 +4088,23 @@ static void apply_grammar_source(
  * generation_prompt prefilled — never as _USER.
  *
  * @param params Entropic generation params.
- * @param tool_grammar Render-derived tool-call GBNF ("" when none).
- * @param tool_grammar_lazy Whether the tool grammar arms on trigger.
- * @param generation_prompt Render prefill, required by the TOOL_CALLS type.
+ * @param tool Staged tool-call grammar ("" gbnf when none), with its lazy
+ *        flag, render prefill and triggers (gh#241).
  * @return Populated common_params_sampling carrying the winning grammar (if
  *         any) plus every sampler knob, gated so defaults leave the chain
  *         shape unchanged.
  * @req REQ-INFER-006
  * @req REQ-INFER-008
- * @version 2.10.4
+ *
+ * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
+ * @version 2.14.8
  */
 common_params_sampling to_common_sampling(
     const GenerationParams& params,
-    const std::string& tool_grammar,
-    bool tool_grammar_lazy,
-    const std::string& generation_prompt) {
+    const ToolCallGrammar& tool) {
     common_params_sampling cps;
     cps.temp = params.temperature;
-    apply_grammar_source(cps, params, tool_grammar, tool_grammar_lazy,
-                         generation_prompt);
+    apply_grammar_source(cps, params, tool);
     cps.top_k = params.top_k;
     cps.top_p = params.top_p;
     cps.penalty_repeat = params.repeat_penalty;
@@ -4636,18 +4682,17 @@ static std::string spec_check_preconditions(
  * @param draft_path Draft model path (gates DRAFT_SIMPLE upstream).
  * @return Empty on success, diagnostic on failure.
  * @req REQ-INFER-016
- * @version 2.10.4
+ *
+ * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
+ * @version 2.14.8
  */
 static std::string spec_init_sampler_and_decoder(
     SpeculativeRunState& state, llama_model* model_tgt,
     const GenerationParams& params, int n_draft_max,
     const std::string& draft_path,
-    const std::string& tool_grammar,   // gh#134 (v2.10.4)
-    bool tool_grammar_lazy,
-    const std::string& generation_prompt) {
+    const ToolCallGrammar& tool) {   // gh#134; gh#241: one bundle
     auto common_sampling =
-        to_common_sampling(params, tool_grammar, tool_grammar_lazy,
-                           generation_prompt);
+        to_common_sampling(params, tool);
     state.smpl = common_sampler_init(model_tgt, common_sampling);
     if (!state.smpl) { return "common_sampler_init failed"; }
 
@@ -4684,15 +4729,16 @@ static std::string spec_init_sampler_and_decoder(
  * @brief Initialize speculative run state (prefill + sampler + decoder).
  * @return "" on success, otherwise the error message.
  * @req REQ-INFER-016
- * @version 2.10.4
+ *
+ * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
+ * @version 2.14.8
  */
 static std::string spec_init_run(
     SpeculativeRunState& state, llama_model* model_tgt,
     const std::vector<llama_token>& tokens,
     const GenerationParams& params, int n_draft_max,
     const std::string& draft_path,
-    const std::string& tool_grammar, bool tool_grammar_lazy,
-    const std::string& generation_prompt) {
+    const ToolCallGrammar& tool) {
     state.id_last = tokens.back();
     state.prompt_tgt.assign(tokens.begin(), tokens.end() - 1);
     state.n_past = static_cast<int>(tokens.size()) - 1;
@@ -4706,7 +4752,7 @@ static std::string spec_init_run(
     }
     return spec_init_sampler_and_decoder(
         state, model_tgt, params, n_draft_max, draft_path,
-        tool_grammar, tool_grammar_lazy, generation_prompt);
+        tool);
 }
 
 /**
@@ -4855,7 +4901,9 @@ static GenerationResult spec_finalize(
  * @param t0 Start timestamp for timing.
  * @return GenerationResult.
  * @req REQ-INFER-016
- * @version 2.10.4
+ *
+ * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
+ * @version 2.14.8
  */
 static GenerationResult spec_run_from_tokens(
     llama_context* ctx_tgt, llama_context* ctx_dft, llama_model* model_tgt,
@@ -4864,15 +4912,13 @@ static GenerationResult spec_run_from_tokens(
     std::atomic<bool>& cancel, int n_draft_max,
     const std::string& draft_path,
     std::chrono::steady_clock::time_point t0,
-    const std::string& tool_grammar, bool tool_grammar_lazy,
-    const std::string& generation_prompt) {
+    const ToolCallGrammar& tool) {
     SpeculativeRunState state;
     state.ctx_tgt = ctx_tgt;
     state.ctx_dft = ctx_dft;
     auto init_err = spec_init_run(state, model_tgt, tokens, params,
                                   n_draft_max, draft_path,
-                                  tool_grammar, tool_grammar_lazy,
-                                  generation_prompt);
+                                  tool);
     if (!init_err.empty()) {
         spec_cleanup(state);
         return spec_error(ENTROPIC_ERROR_GENERATE_FAILED,
@@ -4891,7 +4937,9 @@ static GenerationResult spec_run_from_tokens(
  *
  * @return The generation result.
  * @req REQ-INFER-016
- * @version 2.14.6
+ *
+ * gh#241 (v2.14.8): passes staged_tool_grammar(), triggers included.
+ * @version 2.14.8
  */
 GenerationResult LlamaCppBackend::generate_speculative_with_draft(
     const std::vector<Message>& messages,
@@ -4926,8 +4974,7 @@ GenerationResult LlamaCppBackend::generate_speculative_with_draft(
             result = spec_run_from_tokens(
                 ctx_, draft.ctx_, model_, tokens, params, on_token,
                 cancel, n_draft_max, draft_path, t0,
-                active_tool_grammar(), tool_grammar_lazy_,   // v2.14.6
-                parse_generation_prompt_);
+                staged_tool_grammar());   // v2.14.6; gh#241 triggers
         }
     }
     return result;
@@ -5104,17 +5151,16 @@ bool mtp_prefill_and_seed(SpeculativeRunState& state, int start = 0) {
  * here, so no mparams.path (unlike gh#36's DRAFT_SIMPLE gate).
  * @return Empty on success, diagnostic on failure.
  * @utility
- * @version 2.10.4
+ *
+ * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
+ * @version 2.14.8
  */
 std::string mtp_init_decoder(
     SpeculativeRunState& state, llama_model* model_tgt,
     const GenerationParams& params, int n_max,
-    const std::string& tool_grammar,   // gh#134 (v2.10.4)
-    bool tool_grammar_lazy,
-    const std::string& generation_prompt) {
+    const ToolCallGrammar& tool) {   // gh#134; gh#241: one bundle
     auto common_sampling =
-        to_common_sampling(params, tool_grammar, tool_grammar_lazy,
-                           generation_prompt);
+        to_common_sampling(params, tool);
     state.smpl = common_sampler_init(model_tgt, common_sampling);
     if (!state.smpl) { return "common_sampler_init failed"; }
     common_params_speculative sp;
@@ -5140,14 +5186,15 @@ std::string mtp_init_decoder(
  * verified in round 1). Clears only ctx_tgt's memory — ctx_dft shares it.
  * @return Empty on success, diagnostic on failure.
  * @utility
- * @version 2.10.4
+ *
+ * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
+ * @version 2.14.8
  */
 std::string mtp_init_run(
     SpeculativeRunState& state, llama_model* model_tgt,
     const std::vector<llama_token>& tokens,
     const GenerationParams& params, int n_max,
-    const std::string& tool_grammar, bool tool_grammar_lazy,
-    const std::string& generation_prompt, int reuse_cut) {
+    const ToolCallGrammar& tool, int reuse_cut) {
     state.id_last = tokens.back();
     state.prompt_tgt.assign(tokens.begin(), tokens.end() - 1);
     state.n_past = static_cast<int>(tokens.size()) - 1;
@@ -5172,9 +5219,7 @@ std::string mtp_init_run(
     } else {
         llama_memory_clear(mem, true);
     }
-    auto err = mtp_init_decoder(state, model_tgt, params, n_max,
-                                tool_grammar, tool_grammar_lazy,
-                                generation_prompt);
+    auto err = mtp_init_decoder(state, model_tgt, params, n_max, tool);
     if (!err.empty()) { return err; }
     if (!mtp_prefill_and_seed(state, reuse_cut)) {
         return "MTP prefill/process failed";
@@ -5242,7 +5287,9 @@ void mtp_run_loop(
 /**
  * @brief MTP kernel over already-tokenized input.
  * @utility
- * @version 2.10.4
+ *
+ * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
+ * @version 2.14.8
  */
 GenerationResult mtp_run_from_tokens(
     llama_context* ctx_tgt, llama_context* ctx_dft, llama_model* model_tgt,
@@ -5251,15 +5298,13 @@ GenerationResult mtp_run_from_tokens(
     std::atomic<bool>& cancel, int n_max,
     const std::vector<std::string>& stop,
     std::chrono::steady_clock::time_point t0,
-    const std::string& tool_grammar, bool tool_grammar_lazy,
-    const std::string& generation_prompt, int reuse_cut) {
+    const ToolCallGrammar& tool, int reuse_cut) {
     SpeculativeRunState state;
     state.ctx_tgt = ctx_tgt;
     state.ctx_dft = ctx_dft;
     state.stop = stop;  // gh#108: MTP honors stop sequences (effective_stop)
     auto init_err = mtp_init_run(state, model_tgt, tokens, params, n_max,
-                                 tool_grammar, tool_grammar_lazy,
-                                 generation_prompt, reuse_cut);
+                                 tool, reuse_cut);
     if (!init_err.empty()) {
         spec_cleanup(state);
         return spec_error(ENTROPIC_ERROR_GENERATE_FAILED,
@@ -5388,7 +5433,9 @@ int LlamaCppBackend::mtp_reuse_cut(
  *         this route owns the outcome and never degrades to plain decode.
  * @req REQ-INFER-015
  * @req REQ-INFER-005
- * @version 2.14.6
+ *
+ * gh#241 (v2.14.8): passes staged_tool_grammar(), triggers included.
+ * @version 2.14.8
  */
 GenerationResult LlamaCppBackend::generate_mtp(
     const std::vector<Message>& messages,
@@ -5421,8 +5468,7 @@ GenerationResult LlamaCppBackend::generate_mtp(
         ctx_, mtp_draft_ctx_, model_, tokens, params,
         on_token, cancel, mtp_n_max_,
         effective_stop(params), t0,  // gh#108: honor stops
-        active_tool_grammar(), tool_grammar_lazy_,   // gh#134; v2.14.6
-        parse_generation_prompt_, reuse_cut);
+        staged_tool_grammar(), reuse_cut);   // gh#134; gh#241
     // gh#144 (v2.12.0): publish it so last_prefill_tokens() is meaningful
     // under speculative.mtp, exactly as it is on the plain decode path.
     last_prefill_tokens_ = mtp_result.prefill_tokens;

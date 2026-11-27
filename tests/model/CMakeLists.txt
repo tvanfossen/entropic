@@ -220,6 +220,9 @@ set_tests_properties(model/test-v2148-routed-overrides PROPERTIES TIMEOUT 480)
 # v2.14.8 (gh#191): a lead's completion summary is a reply, not a report.
 add_model_test(test-v2148-complete-voice test_v2148_complete_voice.cpp)
 set_tests_properties(model/test-v2148-complete-voice PROPERTIES TIMEOUT 900)
+# v2.14.8 (gh#241): an AUTO tools turn arms the lazy tool-call grammar.
+add_model_test(test-v2148-lazy-tool-grammar test_v2148_lazy_tool_grammar.cpp)
+set_tests_properties(model/test-v2148-lazy-tool-grammar PROPERTIES TIMEOUT 600)
 add_model_test(test-v2146-gemma4-required-grammar
                test_v2146_gemma4_required_grammar.cpp)
 target_link_libraries(test-v2146-gemma4-required-grammar PRIVATE llama)

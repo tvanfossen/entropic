@@ -178,3 +178,31 @@ SCENARIO("v2.14.7: entropic.prune_context prunes old tool results",
               std::string::npos);
     }
 }
+
+// v2.14.7: context_anchors_ was one map for the whole handle, re-injected at
+// every run's start. That was harmless while build_directive dropped
+// context_anchor; #253 delivers it, so one session's [TODO STATE] reached
+// every other session's turn on the same handle (gh#177 audit note).
+SCENARIO("v2.14.7: a session's context anchor does not reach another session",
+         "[mcp][directives][anchors][2.14.7][REQ-COMPACT-002]") {
+    test::EngineLoopRig rig;
+    rig.mock.tool_calls_queue = {
+        R"([{"name":"entropic.todo","arguments":{"action":"add",)"
+        R"("content":"session-a secret item","status":"pending"}}])",
+        "[]", "[]"};
+    rig.mock.response = "done";
+    rig.wire();
+    rig.engine().set_active_session("a");
+    rig.run("plan in session a");
+    REQUIRE(first_prompt_with(rig.mock.seen_messages, "session-a secret item")
+            >= 0);  // engagement: a's anchor was delivered in a
+    const size_t before_b = rig.mock.seen_messages.size();
+    rig.engine().set_active_session("b");
+    rig.run("hello from session b");
+    REQUIRE(rig.mock.seen_messages.size() > before_b);
+    for (size_t i = before_b; rig.mock.seen_messages.size() > i; ++i) {
+        INFO("prompt " << i);
+        CHECK(rig.mock.seen_messages[i].find("session-a secret item")
+              == std::string::npos);
+    }
+}

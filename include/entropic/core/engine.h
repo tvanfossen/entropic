@@ -2243,10 +2243,16 @@ private:
     mutable std::mutex delegation_cb_mutex_;
     char* (*validation_provider_)(void*) = nullptr;       ///< E3: ON_COMPLETE validation JSON
     void* validation_provider_data_ = nullptr;            ///< Forwarded to provider
-    std::unordered_map<std::string, std::string> context_anchors_; ///< Persistent anchors
+    /// @brief Persistent anchors, per session key, then per anchor key.
+    /// v2.14.7: one map for the whole handle leaked a session's anchors
+    /// (the todo list) into every other session's turn once #253 delivered
+    /// the context_anchor directive.
+    std::unordered_map<std::string,
+                       std::unordered_map<std::string, std::string>>
+        context_anchors_;
     /// @brief gh#158: guards `context_anchors_` as a container. Anchors are
-    /// handle-wide but written from INSIDE the loop by the `context_anchor`
-    /// directive, so two concurrent runs both anchoring raced on the map.
+    /// written from INSIDE the loop by the `context_anchor` directive, so
+    /// two concurrent runs both anchoring raced on the map.
     mutable std::mutex anchors_mutex_;
     ToolExecutionInterface tool_exec_;                     ///< Tool execution (v1.8.5)
     TierResolutionInterface tier_res_;                    ///< Tier resolution (v1.8.6)

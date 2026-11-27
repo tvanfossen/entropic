@@ -1711,15 +1711,19 @@ std::pair<int, int> AgentEngine::context_usage(
  * — which this calls per entry — takes the same mutex, so holding it across
  * the loop would self-deadlock on a non-recursive lock.
  *
+ * v2.14.7: only THIS session's anchors. The map was handle-wide, so one
+ * session's todo anchor reached every other session's turn.
+ *
  * @param ctx Loop context.
  * @req REQ-COMPACT-002
- * @version 2.13.0
+ * @version 2.14.7
  */
 void AgentEngine::reinject_context_anchors(LoopContext& ctx) {
     std::unordered_map<std::string, std::string> snapshot;
     {
         std::lock_guard<std::mutex> guard(anchors_mutex_);
-        snapshot = context_anchors_;
+        auto it = context_anchors_.find(ctx.session_key);
+        if (it != context_anchors_.end()) { snapshot = it->second; }
     }
     for (const auto& [key, content] : snapshot) {
         ContextAnchorDirective d(key, content);
@@ -1916,8 +1920,10 @@ void AgentEngine::dir_prune(
  * raced on the map. The lock is held for the map operation only — never
  * across `remove_anchor_messages`, which walks the run's own messages.
  *
+ * v2.14.7: stored under the run's session key (see reinject_context_anchors).
+ *
  * @req REQ-COMPACT-002
- * @version 2.13.0
+ * @version 2.14.7
  */
 void AgentEngine::dir_anchor(
     LoopContext& ctx, const Directive& d, DirectiveResult&) {
@@ -1925,7 +1931,7 @@ void AgentEngine::dir_anchor(
     if (ca.content.empty()) {
         {
             std::lock_guard<std::mutex> guard(anchors_mutex_);
-            context_anchors_.erase(ca.key);
+            context_anchors_[ctx.session_key].erase(ca.key);
         }
         remove_anchor_messages(ctx, ca.key);
         logger->info("Removed anchor: {}", ca.key);
@@ -1933,7 +1939,7 @@ void AgentEngine::dir_anchor(
     }
     {
         std::lock_guard<std::mutex> guard(anchors_mutex_);
-        context_anchors_[ca.key] = ca.content;
+        context_anchors_[ctx.session_key][ca.key] = ca.content;
     }
     remove_anchor_messages(ctx, ca.key);
     Message anchor;

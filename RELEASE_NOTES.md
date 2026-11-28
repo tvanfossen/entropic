@@ -29,6 +29,13 @@ engine, and a reply cut at its output budget fails typed instead of looping.
   decode path, and a started call could be malformed. Example:
   `{path:/etc/hostname}`, with no string delimiters, which the parser then
   dropped (gh#241). This changes decoding on every tools-staged turn.
+- **Behaviour change: `enable_thinking: false` is enforced in decoding.**
+  The flag used to reach the chat template only, and gemma-4 E4B still
+  opened a reasoning block about one turn in three, spending its output
+  budget there. With thinking off, the model's reasoning-open token is
+  now banned on every decode path (plain, speculative, MTP): gemma4
+  `<|channel>`, Qwen/Nemotron `<think>`. A forced (REQUIRED) gemma4 tool
+  call no longer admits a thought block when thinking is off.
 - **A `gpu_layers: 0` tier is CPU-only and takes no VRAM.** An MTP tier is
   loaded without CPU weight repacking. With repacking every draft was
   rejected, so a CPU MTP tier decoded at about 2 tok/s and looked hung

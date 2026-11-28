@@ -10,7 +10,7 @@
  * InferenceInterface, and decision (c) fails a cut turn as
  * `output_budget_exhausted`.
  *
- * The lead's output budget is 64 tokens, under the production lead
+ * The lead's output budget is 128 tokens, under the production lead
  * contract (`explicit_completion`, offered `entropic.complete`). Turn 1
  * asks for far more than fits and must fail typed after ONE generation.
  * Turn 2, in the same conversation, asks for one word and must conclude
@@ -32,7 +32,12 @@
 namespace {
 
 /// Output budget small enough that the request below cannot fit one turn.
-constexpr int kOutputBudget = 64;
+// v2.14.7 gate (user decision 2026-11-27): 128, not 64. At 64, E4B
+// sometimes ignored "in one word" on turn 2 and wrote ~80 tokens of prose,
+// so the recovery turn overran too (the engine failed it correctly). Turn 1's
+// six-paragraph request still overruns 128, so the typed failure is still
+// exercised, and turn 2's short answer fits.
+constexpr int kOutputBudget = 128;
 
 /**
  * @brief The shared model with a small output budget on the lead tier.
@@ -53,7 +58,7 @@ protected:
         auto& tier = ctx.config.models.tiers[ctx.config.models.default_tier];
         tier.max_output_tokens = kOutputBudget;
         // Turn 2 asks for one word and must fit. With thinking on, the model
-        // spends all 64 tokens in an unclosed <|channel>thought block even
+        // spends all its tokens in an unclosed <|channel>thought block even
         // for that (first v2.14.7 run: both turns cut), so no reply could
         // ever fit and the premise of turn 2 would be false. Turn 1 still
         // overflows on its answer alone.
@@ -72,7 +77,7 @@ SCENARIO("v2.14.7: a loop turn cut at max_tokens fails typed, and the next "
          "[model][engine][length][explicit_completion][2.14.7]")
 {
     namespace fs = std::filesystem;
-    GIVEN("a lead with explicit_completion, entropic.complete, and a 64-token "
+    GIVEN("a lead with explicit_completion, entropic.complete, and a 128-token "
           "output budget") {
         REQUIRE(g_ctx.initialized);
         const std::string log_name = "v2147_length_loop";
@@ -136,7 +141,7 @@ SCENARIO("v2.14.7: a loop turn cut at max_tokens fails typed, and the next "
         tei.user_data = &executor;
         engine.set_tool_executor(tei);
 
-        WHEN("it is asked for far more than 64 tokens, then asked a follow-up") {
+        WHEN("it is asked for far more than 128 tokens, then asked a follow-up") {
             auto messages = make_messages(
                 "You are a helpful engineer. Finish every answer by calling "
                 "entropic.complete with your answer as the summary.",
@@ -168,7 +173,7 @@ SCENARIO("v2.14.7: a loop turn cut at max_tokens fails typed, and the next "
                      << " last message=[" << after_turn2.back().content << "]");
                 // Engagement: the budget binds, and the engine SEES length.
                 REQUIRE(test_log_contains(log_name,
-                                          "max_output_tokens applied: 64"));
+                                          "max_output_tokens applied: 128"));
                 REQUIRE(test_log_contains(log_name, "finish=length"));
                 CHECK(test_log_contains(log_name,
                                         "hit max_output_tokens before it "

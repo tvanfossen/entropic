@@ -662,6 +662,31 @@ public:
     ToolCallGrammar staged_tool_grammar() const;
 
     /**
+     * @brief Params with thinking-off enforced (v2.14.7, user decision).
+     *
+     * With enable_thinking false, the vocab's reasoning-open control token
+     * (gemma4 <|channel>, Qwen/Nemotron <think>) is biased to -infinity, so
+     * a tier that turned thinking off cannot open a reasoning block. Every
+     * decode path reads logit_bias, so this one place covers plain,
+     * speculative and MTP decode.
+     *
+     * @param params Generation params.
+     * @return A copy, with the ban added when thinking is off.
+     * @req REQ-INFER-006
+     * @version 2.14.7
+     */
+    GenerationParams with_thinking_guard(const GenerationParams& params) const;
+
+    /**
+     * @brief Tokenize with special tokens parsed (v2.14.7).
+     * @param text Text, which may hold special-token markup.
+     * @return Token ids; empty when no model is loaded.
+     * @utility
+     * @version 2.14.7
+     */
+    std::vector<int32_t> tokenize_special(const std::string& text) const;
+
+    /**
      * @brief The tool-call GBNF captured by the last render (gh#154).
      *
      * v2.14.6: honours its contract. It returned `tool_grammar_` whether or

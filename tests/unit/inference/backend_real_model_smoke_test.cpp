@@ -248,6 +248,22 @@ TEST_CASE("LlamaCppBackend lifecycle on a small real model (one load)",
         params.enable_thinking = false;
         auto think_off = backend.generate(msgs, params);
         CHECK(think_off.error_message.empty());
+
+        // v2.14.7 (user decision): thinking off is enforced in decoding.
+        // Qwen3.5's <think> is a control token, so it must be banned.
+        {
+            entropic::GenerationParams off;
+            off.enable_thinking = false;
+            const auto guarded = backend.with_thinking_guard(off);
+            const auto think_ids = backend.tokenize_special("<think>");
+            REQUIRE(think_ids.size() == 1);
+            const auto it = guarded.logit_bias.find(think_ids[0]);
+            REQUIRE(it != guarded.logit_bias.end());
+            CHECK(it->second < -1e30f);
+            entropic::GenerationParams on;
+            on.enable_thinking = true;
+            CHECK(backend.with_thinking_guard(on).logit_bias.empty());
+        }
     }
 
     // gh#87 (v2.7.0): common_chat tool-call render + parse paths.

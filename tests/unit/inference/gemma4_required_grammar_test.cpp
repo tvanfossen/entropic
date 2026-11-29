@@ -80,25 +80,3 @@ SCENARIO("An unknown Gemma 4 root shape is left unchanged",
         }
     }
 }
-
-// v2.14.7 gate: the patched root allowed an optional thought block even with
-// enable_thinking false. A forced retry (REQUIRED) on test-v2147-length-loop
-// then spent its whole 64-token budget inside <|channel>thought and the turn
-// failed as output_budget_exhausted. With thinking off there is no thought
-// alternative: the call starts right after the prefill.
-SCENARIO("v2.14.7: with thinking off the Gemma 4 REQUIRED root admits no thought block",
-         "[2.14.7][grammar][gemma4][inference][cpu][REQ-INFER-008]")
-{
-    const auto in = pinned_gbnf(
-        "root ::= start message* scan-to-toolcall tool-call");
-    THEN("thinking off: start, then the tool call") {
-        CHECK(entropic::gbnf_root_line(
-                  entropic::patch_gemma4_required_root(in, /*allow_thought=*/false))
-              == "root ::= start tool-call");
-    }
-    THEN("thinking on: the optional thought stays") {
-        CHECK(entropic::gbnf_root_line(
-                  entropic::patch_gemma4_required_root(in, /*allow_thought=*/true))
-              == "root ::= start (thought | ) tool-call");
-    }
-}

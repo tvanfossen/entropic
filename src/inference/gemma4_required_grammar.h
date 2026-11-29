@@ -54,21 +54,6 @@ inline const char* gemma4_required_root_fixed_shape() {
 }
 
 /**
- * @brief The root rule for a REQUIRED call with thinking off (v2.14.7).
- *
- * With enable_thinking false the optional thought alternative is dropped: a
- * forced call could otherwise spend its whole budget inside a reasoning
- * block the tier turned off (measured on test-v2147-length-loop).
- *
- * @return The replacement root line.
- * @utility
- * @version 2.14.7
- */
-inline const char* gemma4_required_root_no_thought_shape() {
-    return "root ::= start tool-call";
-}
-
-/**
  * @brief Offset of the `root ::=` line in a GBNF, or npos.
  * @param gbnf Grammar text.
  * @return Offset of the line start; std::string::npos when absent.
@@ -108,20 +93,22 @@ inline std::string gbnf_root_line(const std::string& gbnf) {
  * unchanged: the caller compares input and output to tell which happened.
  *
  * @param gbnf GBNF from common_chat_params_init_gemma4 under REQUIRED.
- * @param allow_thought False when the tier has thinking off (v2.14.7):
- *        the root then admits no thought block before the call.
  * @return The grammar with its root rewritten, or @p gbnf unchanged.
  * @req REQ-INFER-008
- * @version 2.14.7
+ *
+ * v2.14.7: the thought-free root (a20f51f) was reverted. With thinking off,
+ * gemma4's generation prompt already holds a closed, empty thought channel,
+ * which the (thought | ) alternative accepts; the thought-free root
+ * rejected its own prefill (test-gh87-backend-common-chat). Thinking-off is
+ * enforced by with_thinking_guard instead.
+ * @version 2.14.7 [reviewed 2]
  */
-inline std::string patch_gemma4_required_root(const std::string& gbnf,
-                                              bool allow_thought = true) {
+inline std::string patch_gemma4_required_root(const std::string& gbnf) {
     std::string out = gbnf;
     const std::string old_line = gemma4_required_root_prefix_shape();
     if (gbnf_root_line(gbnf) == old_line) {
         out.replace(gbnf_root_line_offset(gbnf), old_line.size(),
-                    allow_thought ? gemma4_required_root_fixed_shape()
-                                  : gemma4_required_root_no_thought_shape());
+                    gemma4_required_root_fixed_shape());
     }
     return out;
 }

@@ -13,7 +13,10 @@
  * Requires: GPU, gemma-4-E4B QAT GGUF on disk.
  * Run: inv test --model --model-only --filter v2144
  *
- * @version 2.14.4
+ * v2.14.7: the commit turn runs on a git.commit-only tier with the forced
+ * tool-call grammar, so a model refusal cannot skip the path under test.
+ *
+ * @version 2.14.7
  */
 
 #include "facade_model_helpers.h"
@@ -58,7 +61,17 @@ SCENARIO("v2.14.4: a model's commit message with shell syntax is text, not a com
         lead.context_length = 4096;
         lead.allowed_tools = {"git.add", "git.commit", "git.log"};
         lead.explicit_completion = false;
-        auto* h = project.setup({lead});
+        // v2.14.7 gate (user decision 2026-11-29): E4B once refused to write a
+        // message with shell syntax, so git.commit was never called and the
+        // path under test never ran. The commit turn runs on a tier that can
+        // only call git.commit, under the forced tool-call grammar.
+        entropic::test::facade::TierSpec committer = lead;
+        committer.name = "committer";
+        committer.allowed_tools = {"git.commit"};
+        committer.require_tool_call = true;
+        const std::string log_name = "v2144_git_no_shell";
+        start_test_log(log_name);
+        auto* h = project.setup({lead, committer});
         INFO("setup: " << project.setup_failure());
         REQUIRE(h != nullptr);
 
@@ -68,8 +81,14 @@ SCENARIO("v2.14.4: a model's commit message with shell syntax is text, not a com
         // One tool step per turn: E2B does not reliably chain add -> commit
         // inside a single turn, and chaining is not the property under test.
         run_session_transcript(h, "s", "Stage notes.txt with git.add.");
-        run_session_transcript(h, "s",
-            ("Now commit with git.commit using exactly this message: " + message).c_str());
+        {
+            char* out = nullptr;
+            const std::string ask =
+                "Now commit with git.commit using exactly this message: " + message;
+            CHECK(entropic_run_session_as(h, "s", "committer", ask.c_str(), &out)
+                  == ENTROPIC_OK);
+            if (out != nullptr) { entropic_free(out); }
+        }
         run_session_transcript(h, "s", "Name one colour, nothing else.");
         const auto transcript = run_session_transcript(h, "s",
             "Show the git log with git.log, count 1.");
@@ -77,6 +96,8 @@ SCENARIO("v2.14.4: a model's commit message with shell syntax is text, not a com
         // ONE THEN on purpose: Catch2 re-runs the whole GIVEN per THEN, and a
         // second model conversation doubles the chance it skips the commit.
         THEN("the commit landed with its shell syntax as text, and nothing ran") {
+            // Engagement: the hostile message really reached the git server.
+            REQUIRE(count_log_lines(log_name, "[git.commit] exit=") >= 1);
             CHECK_FALSE(fs::exists(marker));
             const std::string out_file = (repo.parent_path() / "v2144_log.txt").string();
             std::system(("git -C " + q + " log -1 --format=%s > '" + out_file + "' 2>&1").c_str());
@@ -87,6 +108,7 @@ SCENARIO("v2.14.4: a model's commit message with shell syntax is text, not a com
             CHECK(subject.find("`date`") != std::string::npos);
             fs::remove(out_file);
         }
+        end_test_log();
         fs::remove_all(repo);
         fs::remove(marker);
     }

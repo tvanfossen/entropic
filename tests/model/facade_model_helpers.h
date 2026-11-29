@@ -65,6 +65,10 @@ struct TierSpec {
     int context_length = 8192;
     int gpu_layers = 99;
     int n_parallel = 1;
+    /// @brief Tier-config `require_tool_call` (forced tool-call grammar).
+    /// v2.14.7: a tier key, not identity frontmatter (which does not read
+    /// it, gh#259).
+    bool require_tool_call = false;
     bool enable_thinking = false;     ///< Identity enable_thinking frontmatter
 
     /// @brief Identity `temperature` frontmatter. Production default (0.7).
@@ -411,6 +415,7 @@ private:
              + "    context_length: " + std::to_string(t.context_length) + "\n"
              + "    gpu_layers: " + std::to_string(t.gpu_layers) + "\n"
              + "    n_parallel: " + std::to_string(t.n_parallel) + "\n"
+             + (t.require_tool_call ? "    require_tool_call: true\n" : "")
              + "    identity: " + (dir_ / ("identity_" + t.name + ".md")).string()
              + "\n";
     }

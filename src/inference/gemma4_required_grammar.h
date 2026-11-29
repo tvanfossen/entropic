@@ -95,7 +95,13 @@ inline std::string gbnf_root_line(const std::string& gbnf) {
  * @param gbnf GBNF from common_chat_params_init_gemma4 under REQUIRED.
  * @return The grammar with its root rewritten, or @p gbnf unchanged.
  * @req REQ-INFER-008
- * @version 2.14.6
+ *
+ * v2.14.7: the thought-free root (a20f51f) was reverted. With thinking off,
+ * gemma4's generation prompt already holds a closed, empty thought channel,
+ * which the (thought | ) alternative accepts; the thought-free root
+ * rejected its own prefill (test-gh87-backend-common-chat). Thinking-off is
+ * enforced by with_thinking_guard instead.
+ * @version 2.14.7 [reviewed 2]
  */
 inline std::string patch_gemma4_required_root(const std::string& gbnf) {
     std::string out = gbnf;

@@ -51,12 +51,12 @@
         {
           "name": "patch_gemma4_required_root",
           "file": "src/inference/gemma4_required_grammar.h",
-          "version": "2.14.6"
+          "version": "2.14.7 [reviewed 2]"
         },
         {
           "name": "tool_grammar_for",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.6"
+          "version": "2.14.7 [reviewed 2]"
         },
         {
           "name": "tool_trigger_count",
@@ -87,7 +87,7 @@
         {
           "name": "render_with_tools",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.8"
+          "version": "2.14.7 [reviewed 2]"
         }
       ]
     },

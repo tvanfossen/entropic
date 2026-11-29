@@ -1769,7 +1769,13 @@ void LlamaCppBackend::set_active_tools(const std::string& tools_json) {
  * @param require_tool_call Tier's tool_choice=REQUIRED flag.
  * @return The grammar to store as tool_grammar_.
  * @req REQ-INFER-008
- * @version 2.14.6
+ *
+ * v2.14.7: the thought-free root (a20f51f) was reverted. With thinking off,
+ * gemma4's generation prompt already holds a closed, empty thought channel,
+ * which the (thought | ) alternative accepts; the thought-free root
+ * rejected its own prefill (test-gh87-backend-common-chat). Thinking-off is
+ * enforced by with_thinking_guard instead.
+ * @version 2.14.7 [reviewed 2]
  */
 static std::string tool_grammar_for(const common_chat_params& rendered,
                                     bool require_tool_call) {
@@ -1870,7 +1876,13 @@ ToolCallGrammar LlamaCppBackend::staged_tool_grammar() const {
  * @return Formatted prompt string; the low-level template render when
  *         common_chat could not be applied (no capture is written then).
  * @req REQ-INFER-009
- * @version 2.14.8
+ *
+ * v2.14.7: the thought-free root (a20f51f) was reverted. With thinking off,
+ * gemma4's generation prompt already holds a closed, empty thought channel,
+ * which the (thought | ) alternative accepts; the thought-free root
+ * rejected its own prefill (test-gh87-backend-common-chat). Thinking-off is
+ * enforced by with_thinking_guard instead.
+ * @version 2.14.7 [reviewed 2]
  */
 std::string LlamaCppBackend::render_with_tools(
     const std::vector<Message>& messages,

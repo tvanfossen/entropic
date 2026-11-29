@@ -104,7 +104,11 @@ Outcome run_variant(entropic::LlamaCppBackend& backend, const std::string& label
     msgs.push_back(u);
 
     entropic::GenerationParams params;
-    params.max_tokens = 400;       // room for the closing <tool_call|>
+    // v2.14.7 gate (user decision 2026-11-28): 600, not 400. Normal runs use
+    // ~100 tokens, but on the GPU greedy decode sometimes takes an indecisive
+    // route (thinking on) and reaches its call near token 395; the 400 budget
+    // then cut it off. 600 matches test-gh106-qat-thinking.
+    params.max_tokens = 600;
     params.temperature = 0.0f;
     params.enable_thinking = thinking;
 

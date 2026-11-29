@@ -386,7 +386,25 @@ SCENARIO("gh#160: an isolated delegation never writes the project, and "
             }
             THEN("the lead's second turn still sees the original text") {
                 REQUIRE(after_turn2.size() > 3);
-                CHECK(after_turn2.back().role == "assistant");
+                // v2.14.7 gate (user decision 2026-11-29): the turn concluded,
+                // not "the last message is the assistant's". When the lead
+                // writes prose AND calls entropic.complete, the completion's
+                // tool result (role user) is legitimately last: it is folded
+                // into the assistant message only when that message is empty.
+                CHECK(engine.last_turn_failure().empty());
+                size_t ask = 0;  // turn 2's own prompt
+                for (size_t i = 0; after_turn2.size() > i; ++i) {
+                    if (after_turn2[i].role == "user"
+                        && after_turn2[i].content.rfind("Now read notes.md", 0) == 0) {
+                        ask = i;
+                    }
+                }
+                REQUIRE(ask > 0);
+                bool answered = false;
+                for (size_t i = ask + 1; after_turn2.size() > i; ++i) {
+                    if (after_turn2[i].role == "assistant") { answered = true; }
+                }
+                CHECK(answered);  // the lead replied in turn 2
                 // Asserted on the TOOL RESULT, not on the final prose.
                 //
                 // The prose form (`after_turn2.back().content` must not

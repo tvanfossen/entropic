@@ -186,8 +186,26 @@ SCENARIO("v2.14.7: a rejected completion is revised with the host's feedback "
                 CHECK(review.rejected == 2);
                 CHECK(review.calls >= 4);  // >=2 per turn: reject + accept
                 CHECK(test_log_contains(log_name, "[CITATION VALIDATION]"));
-                CHECK_FALSE(test_log_contains(log_name,
-                                              "complete directive accepted"));
+                // v2.14.7 gate (user decision 2026-11-29): gh#252's contract
+                // is that a REJECTED completion is never relabelled accepted.
+                // An ACCEPTED one legitimately reads "complete directive
+                // accepted", and the log-wide check failed whenever turn 1's
+                // accepted result was printed in turn 2's prompt. So count
+                // the transcript's results: every rejection says rejected,
+                // and "accepted" never outnumbers the hook's accepts.
+                int said_rejected = 0;
+                int said_accepted = 0;
+                for (const auto& m : after_turn2) {
+                    if (m.content.find("was rejected by the host's review")
+                        != std::string::npos) { ++said_rejected; }
+                    if (m.content == "(engine: complete directive accepted)") {
+                        ++said_accepted;
+                    }
+                }
+                INFO("results: rejected=" << said_rejected << " accepted="
+                     << said_accepted);
+                CHECK(said_rejected == review.rejected);
+                CHECK(said_accepted <= review.calls - review.rejected);
                 CHECK_FALSE(test_log_contains(log_name,
                                               "kind=rejected_duplicate"));
                 CHECK(why1.empty());

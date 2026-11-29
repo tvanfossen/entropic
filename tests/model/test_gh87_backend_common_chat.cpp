@@ -167,8 +167,20 @@ TEST_CASE("gh#87 Increment-2: backend render_with_tools → parse_response "
         // lost: parsed, or its text kept in content (parse_response logs ERROR).
         // That a thinking-on turn ends in a REAL call is asserted at the
         // engine level, test-v2146-thinking-tool-call.
+        // v2.14.7 gate (user decision 2026-11-29): the guarantee is about a
+        // call the model EMITTED. Twice in that gate E4B, thinking on, never
+        // emitted a native call: once it wrote read_file(path=...) as plain
+        // text, once it deliberated past the budget. There is no call to lose
+        // then, so the miss is reported (WARN, with the raw output) rather
+        // than failed. A native <|tool_call> that does not parse must still
+        // be kept in content.
         if (o.label == "thinking on, free-form" && o.calls.empty()) {
-            CHECK(o.content.find("<|tool_call>") != std::string::npos);
+            if (o.raw.find("<|tool_call>") != std::string::npos) {
+                CHECK(o.content.find("<|tool_call>") != std::string::npos);
+            } else {
+                WARN("thinking on, free-form: the model emitted no native call "
+                     "this run (model choice, not a lost call). Raw: " << o.raw);
+            }
             continue;
         }
         // CHECK, not REQUIRE: every variant reports, not just the first miss.

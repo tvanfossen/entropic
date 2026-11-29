@@ -174,8 +174,18 @@ SCENARIO("gh#88: a gemma multi-turn session never accumulates a parrotable "
                 int iters = static_cast<int>(engine.last_loop_metrics().iterations);
                 INFO("iterations=" << iters
                      << " dispatches=" << state.tool_exec_count);
+                // v2.14.7 gate (user decision 2026-11-27): a turn the model
+                // ends inside an unterminated reasoning block delivers no
+                // content AND no call. That is the model's choice, not
+                // gh#88's parse stall (a stalled call leaves its call text IN
+                // the content), so such turns are excluded. The first attempt
+                // failed on exactly that: 5 iterations = 1 empty reasoning
+                // turn + 3 calls + a prose answer.
+                const int empty_turns = count_log_lines(
+                    "gh88_envelope_priming", "delivered no content");
+                INFO("empty reasoning-only turns=" << empty_turns);
                 CHECK(iters > 0);
-                CHECK(state.tool_exec_count >= iters - 1);
+                CHECK(state.tool_exec_count >= iters - 1 - empty_turns);
             }
             end_test_log();
         }

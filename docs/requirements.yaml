@@ -2369,7 +2369,7 @@
 
     from the baseline captured at run start, so a tier that sets none
 
-    reverts to the operator''s values (gh#185, decision #109).
+    reverts to the operator''s values (gh#185, decision #110).
 
     Absent a resolver, tier_requires_explicit_completion
 

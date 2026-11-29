@@ -2,6 +2,95 @@ _Last 10 releases. Older history: [OLD_NOTES.md](OLD_NOTES.md). Kept short
 because `gh release create --notes-file` hits GitHub's 125,000-char release
 body limit once this file accumulates full project history — see v2.9.3._
 
+# entropic v2.14.7
+
+Conversations are persisted, every directive a tool emits reaches the
+engine, and a reply cut at its output budget fails typed instead of looping.
+
+## Read this first
+
+- **A reply cut at `max_output_tokens` now fails the turn** with
+  `output_budget_exhausted` and a remedy (raise `max_output_tokens`, or ask
+  for less). The engine never saw a "length" finish before, so such turns
+  looped through nudges cut at the same limit (gh#245). This needed an
+  append-only interface addition, `InferenceInterface::generate_ex` and
+  `generate_stream_ex` (proposal gh#245). The existing pointers are
+  unchanged.
+- **CPU threads default to physical cores** (they counted hyperthreads),
+  and `n_threads_batch` now reaches llama.cpp; it follows `n_threads`
+  unless set (gh#228).
+- **Resource profiles are applied.** Bundled profiles load at initialize,
+  a tier's `profile:` fills its unset batch and thread settings, and an
+  unregistered profile name refuses the tier with `INVALID_CONFIG`. It used
+  to fall back to "balanced" silently (gh#228).
+- **Behaviour change: a tool call the model starts on an AUTO turn is now
+  grammar-constrained.** tool_choice AUTO renders a lazy grammar that binds
+  once a call starts. Its triggers were dropped, so it never armed on any
+  decode path, and a started call could be malformed. Example:
+  `{path:/etc/hostname}`, with no string delimiters, which the parser then
+  dropped (gh#241). This changes decoding on every tools-staged turn.
+- **Behaviour change: `enable_thinking: false` is enforced in decoding.**
+  The flag used to reach the chat template only, and gemma-4 E4B still
+  opened a reasoning block about one turn in three, spending its output
+  budget there. With thinking off, the model's reasoning-open token is
+  now banned on every decode path (plain, speculative, MTP): gemma4
+  `<|channel>`, Qwen/Nemotron `<think>`. A forced (REQUIRED) gemma4 tool
+  call no longer admits a thought block when thinking is off.
+- **A `gpu_layers: 0` tier is CPU-only and takes no VRAM.** An MTP tier is
+  loaded without CPU weight repacking. With repacking every draft was
+  rejected, so a CPU MTP tier decoded at about 2 tok/s and looked hung
+  (gh#235).
+
+## Engine bug fixes
+
+- gh#224: conversations are saved at the run and delegation boundaries, so
+  `resume_delegation` has history to load.
+- gh#253: seven directive types a tool can emit never reached their
+  handlers (the todo tool's context anchor among them); every directive now
+  arrives with its parameters. A context anchor stays in the session that
+  set it.
+- gh#252 / gh#225: a rejected completion reaches the model with its reason,
+  and its retry is dispatched again rather than served from the duplicate
+  cache. Dynamic identities are reachable and say which fields they ignore.
+- gh#222: a tool call missing a required argument reaches the model as an
+  error it can fix.
+- gh#187: a delegation that keeps failing is refused at the lead, naming
+  why.
+- gh#226: the inference layer receives the handle's hooks;
+  `ON_VRAM_PRESSURE` fires from the residency gate.
+- gh#244: a load that fails after its weights are resident frees them, so
+  the host exits cleanly.
+- gh#235: KV is priced from the model's attention shape (per-layer heads,
+  sliding-window layers), not a flat 16 KiB per token. That rate
+  under-counted gemma-4 26B-A4B by about 300 MiB and admitted placements
+  that then failed to fit.
+
+## Tool-call fixes
+
+- A fenced `{"tool": ..., "parameters": ...}` JSON call is recovered from
+  the parsed content.
+- The delegate and resume_delegation results described `max_turns` as
+  "-1 = the tier's own limit". A model read that as a value to send, was
+  refused (the minimum is 1), retried with 1, and its child got a single
+  iteration. The description now says -1 is only the echo of an omitted
+  `max_turns`, and the `[delegate]` / `[resume_delegation]` log lines print
+  `max_turns=omitted` instead of -1.
+
+## Other fixes
+
+- gh#184: `entropic download` checks a model file is whole and resumes a
+  partial one.
+- MTP prefill and decode progress is logged, so a slow decode is visible as
+  such.
+
+## Tests
+
+- Multi-turn model coverage for the loop and tool changes, plus two
+  handles on two devices (CPU + GPU) in one process.
+- The gh#93 autoparser probe asserts the file the call wrote, not words in
+  the prompt (gh#176).
+- Gate: see the release's model-results-v2.14.7.json.
+
 # entropic v2.14.6
 
 Three ways one turn could take down a served host (gh#214, gh#216, gh#217).

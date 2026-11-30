@@ -41,6 +41,8 @@
 #include <functional>
 #include <memory>
 #include <deque>
+
+#include "special_text.h"
 #include <unordered_map>
 #include <mutex>
 #include <optional>
@@ -879,7 +881,7 @@ protected:
     /// gh#263: texts of the vocab's CONTROL and USER_DEFINED tokens, keyed by
     /// first byte. llama_tokenize matches USER_DEFINED tokens even with
     /// parse_special=false, so message text is split around them.
-    std::unordered_map<char, std::vector<std::string>> special_texts_;
+    SpecialTexts special_texts_;
     /// gh#263: recent rendered prompts' parts, keyed by the rendered string.
     mutable std::deque<std::pair<std::string, PromptParts>> prompt_parts_;
     mutable std::mutex prompt_parts_mutex_;  ///< Guards prompt_parts_
@@ -1392,6 +1394,15 @@ protected:
      * @version 2.15.0
      */
     double ttft_elapsed() const;
+
+    /**
+     * @brief The render mtmd tokenizes, typed special tokens defanged (gh#263).
+     * @param prompt Rendered prompt.
+     * @return The text for mtmd.
+     * @utility
+     * @version 2.15.0
+     */
+    std::string defang_for_mtmd(const std::string& prompt) const;
 
     /**
      * @brief How many resident tokens a prompt may reuse, SWA-gated (v2.15.0).

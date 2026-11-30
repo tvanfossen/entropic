@@ -104,6 +104,7 @@ add_executable(entropic-inference-tests
     inference/generation_params_test.cpp
     inference/prompt_cache_test.cpp
     inference/warm_keep_util_test.cpp
+    inference/special_text_test.cpp
     # gh#144 (v2.12.0): pure session-pool geometry derivation.
     inference/session_pool_util_test.cpp
     # gh#158 (v2.13.0): a batch must not wipe another session's KV.
@@ -171,7 +172,6 @@ add_executable(entropic-inference-tests
     # SKIP on CI. Links `llama` (already linked) + uses ENTROPIC_SOURCE_DIR.
     inference/grammar_engagement_test.cpp
     # v2.14.6: Gemma 4 REQUIRED root-rule patch (pure string function).
-    inference/gemma4_required_grammar_test.cpp
     # v2.14.6: an unreadable Gemma 4 call span is never silently dropped.
     inference/gemma4_dropped_tool_text_test.cpp
     # v2.14.7 (gh#222): a call missing a required argument is kept.

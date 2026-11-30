@@ -69,6 +69,9 @@ struct TierSpec {
     /// v2.14.7: a tier key, not identity frontmatter (which does not read
     /// it, gh#259).
     bool require_tool_call = false;
+    /// @brief Identity-frontmatter `require_tool_call` (gh#259, v2.15.0):
+    ///        the frontmatter form the tier key above used to stand in for.
+    bool identity_require_tool_call = false;
     bool enable_thinking = false;     ///< Identity enable_thinking frontmatter
 
     /// @brief Identity `temperature` frontmatter. Production default (0.7).
@@ -384,6 +387,7 @@ private:
                        + (t.enable_thinking ? "true" : "false") + "\n"
                        + "temperature: " + std::to_string(t.temperature) + "\n";
         if (!t.grammar_name.empty()) { fm += "grammar: " + t.grammar_name + "\n"; }
+        if (t.identity_require_tool_call) { fm += "require_tool_call: true\n"; }  // gh#259
         if (t.explicit_completion.has_value()) {
             fm += std::string("explicit_completion: ")
                 + (*t.explicit_completion ? "true" : "false") + "\n";

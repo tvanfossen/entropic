@@ -25,7 +25,6 @@
 #include "cpu_threads.h"  // gh#228: physical-core thread defaults
 #include "generation_summary.h"  // gh#151: one summary line, both paths
 #include "grammar_source.h"
-#include "gemma4_required_grammar.h"  // v2.14.6: f072b10371 root mirror
 #include "gemma4_dropped_tool_text.h"  // v2.14.6: unread call spans stay visible
 #include "llama_cpp_sampler.h"
 #include "llama_cpp_tokenizer.h"
@@ -33,6 +32,7 @@
 #include "batch_kv_util.h"   // gh#158: batch sequence plan
 #include "context_fit.h"     // v2.13.0: prompt-vs-context admission gate
 #include "expert_offload_buft.h"  // gh#153 #42(iii): expert-tensor offload
+#include "special_text.h"  // gh#263
 #include "warm_keep_util.h"  // gh#96: common_prefix_len / warm_keep_cut
 #include "tool_call_markers.h"  // gh#103: family-aware tool-call close marker
 #include "batch_util.h"  // gh#98: batch_shared_prefix_len / batch_is_viable
@@ -485,11 +485,12 @@ bool LlamaCppBackend::do_load(const ModelConfig& config) {
  * @param vocab Vocab.
  * @return First byte -> texts, longest first.
  * @utility
- * @version 2.15.0
+ * v2.15.0 (gh#263): returns the shared SpecialTexts type.
+ * @version 2.15.0 [reviewed 2]
  */
-static std::unordered_map<char, std::vector<std::string>> collect_special_texts(
+static SpecialTexts collect_special_texts(
     const llama_vocab* vocab) {
-    std::unordered_map<char, std::vector<std::string>> out;
+    SpecialTexts out;
     const int n = vocab != nullptr ? llama_vocab_n_tokens(vocab) : 0;
     const int wanted = LLAMA_TOKEN_ATTR_CONTROL | LLAMA_TOKEN_ATTR_USER_DEFINED;
     for (int t = 0; n > t; ++t) {
@@ -1414,43 +1415,6 @@ static bool pieces_spell(const llama_vocab* vocab,
 }
 
 /**
- * @brief Where the next special-token text starts in text, from pos (gh#263).
- * @param text Text.
- * @param pos Start offset.
- * @param specials First byte -> special texts.
- * @return Offset of the first match, or npos.
- * @utility
- * @version 2.15.0
- */
-static size_t next_special(const std::string& text, size_t pos,
-                           const std::unordered_map<char, std::vector<std::string>>& specials) {
-    size_t hit = std::string::npos;
-    for (size_t i = pos; text.size() > i && hit == std::string::npos; ++i) {
-        auto it = specials.find(text[i]);
-        if (it == specials.end()) { continue; }
-        for (const auto& sp : it->second) {
-            if (text.compare(i, sp.size(), sp) == 0) { hit = i; break; }
-        }
-    }
-    return hit;
-}
-
-/**
- * @brief Byte length of the UTF-8 code point starting with c.
- * @param c Lead byte.
- * @return 1-4.
- * @utility
- * @version 2.15.0
- */
-static size_t utf8_len(unsigned char c) {
-    size_t n = 1;
-    if ((c & 0xE0) == 0xC0) { n = 2; }
-    else if ((c & 0xF0) == 0xE0) { n = 3; }
-    else if ((c & 0xF8) == 0xF0) { n = 4; }
-    return n;
-}
-
-/**
  * @brief Tokenize message text so no special token can match (gh#263).
  *
  * llama_tokenize matches USER_DEFINED tokens even with parse_special off,
@@ -1463,11 +1427,12 @@ static size_t utf8_len(unsigned char c) {
  * @param add_bos Add BOS (first part only).
  * @return Tokens.
  * @utility
- * @version 2.15.0
+ * v2.15.0 (gh#263): scans with the shared special_text.h helpers.
+ * @version 2.15.0 [reviewed 2]
  */
 static std::vector<llama_token> literal_tokenize(
     const llama_vocab* vocab, const std::string& text,
-    const std::unordered_map<char, std::vector<std::string>>& specials, bool add_bos) {
+    const SpecialTexts& specials, bool add_bos) {
     std::vector<llama_token> out;
     auto add = [&](const std::string& piece) {
         auto t = vocab_tokenize(vocab, piece, add_bos && out.empty(), false);
@@ -2064,48 +2029,24 @@ void LlamaCppBackend::set_active_tools(const std::string& tools_json) {
 }
 
 /**
- * @brief The render's tool-call grammar, with the Gemma 4 REQUIRED root fixed.
+ * @brief The render's tool-call grammar.
  *
- * v2.14.6: at the pinned llama.cpp the Gemma 4 REQUIRED root
- * (`start message* scan-to-toolcall tool-call`) accepts any text and only
- * masks EOG until a valid call appears, so a call in the wrong string syntax
- * runs to max_tokens. Upstream fixed it in f072b10371; this mirrors that fix
- * (see gemma4_required_grammar.h). A root of any other shape is left alone
- * and reported, since a newer pin may already carry the fix.
+ * v2.15.0: upstream's own. The v2.14.6 Gemma 4 REQUIRED root patch mirrored
+ * llama.cpp f072b10371, which the f6d944f6d pin carries; it never changed a
+ * grammar any more and warned on every REQUIRED render, so it was removed
+ * (maintainer decision 2026-11-30).
  *
- * @param rendered Render output (format + grammar).
- * @param require_tool_call Tier's tool_choice=REQUIRED flag.
+ * @param rendered Render output.
+ * @param require_tool_call Tier's tool_choice=REQUIRED flag (unused since
+ *        v2.15.0; upstream builds the REQUIRED grammar itself).
  * @return The grammar to store as tool_grammar_.
  * @req REQ-INFER-008
- *
- * v2.14.7: the thought-free root (a20f51f) was reverted. With thinking off,
- * gemma4's generation prompt already holds a closed, empty thought channel,
- * which the (thought | ) alternative accepts; the thought-free root
- * rejected its own prefill (test-gh87-backend-common-chat). Thinking-off is
- * enforced by with_thinking_guard instead.
- * @version 2.14.7 [reviewed 2]
+ * @version 2.15.0
  */
 static std::string tool_grammar_for(const common_chat_params& rendered,
                                     bool require_tool_call) {
-    std::string grammar = rendered.grammar;
-    const bool gemma4_required = require_tool_call && !grammar.empty()
-        && rendered.format == COMMON_CHAT_FORMAT_PEG_GEMMA4;
-    if (gemma4_required) {
-        std::string patched = entropic::patch_gemma4_required_root(grammar);
-        if (patched != grammar) {
-            logger->info("Gemma 4 REQUIRED tool grammar: root rewritten to "
-                         "'{}' (mirrors llama.cpp f072b10371)",
-                         entropic::gemma4_required_root_fixed_shape());
-            grammar = std::move(patched);
-        } else {
-            logger->warn("Gemma 4 REQUIRED tool grammar: root is not the "
-                         "expected pre-f072b10371 shape, so it is left "
-                         "unpatched (a newer llama.cpp pin may already carry "
-                         "f072b10371). Root line found: '{}'",
-                         entropic::gbnf_root_line(grammar));
-        }
-    }
-    return grammar;
+    (void)require_tool_call;  // kept for the call sites' contract
+    return rendered.grammar;
 }
 
 /**
@@ -2115,14 +2056,18 @@ static std::string tool_grammar_for(const common_chat_params& rendered,
  *
  * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
  * the PEG arena kept as an object, common_batch + llama_process).
- * @version 2.15.0
+ * v2.15.0 (gh#259): names the tool choice.
+ * @version 2.15.0 [reviewed 2]
  */
 void LlamaCppBackend::log_tool_render(size_t n_tools) const {
+    // v2.15.0 (gh#259): the tool choice is named, so a forced-call tier is
+    // observable from the log (appended, so existing parsers keep working).
     logger->info("render_with_tools: format={}, {} tool(s), captured "
                  "parser ({}), grammar ({} bytes, lazy={}, {} "
-                 "trigger(s))", last_chat_format_, n_tools,
+                 "trigger(s)), tool_choice={}", last_chat_format_, n_tools,
                  last_parser_ ? "yes" : "no", tool_grammar_.size(),
-                 tool_grammar_lazy_, tool_trigger_count());
+                 tool_grammar_lazy_, tool_trigger_count(),
+                 require_tool_call_ ? "required" : "auto");
     // gh#138: the silent failure a consumer cannot see. A tier asking for
     // tool_choice=REQUIRED whose render yields no grammar is unconstrained
     // — the flag is set, tools are staged, and nothing enforces the call.
@@ -3917,6 +3862,38 @@ void log_rendered_markers(const std::string& prompt, size_t images) {
 } // anonymous namespace
 
 /**
+ * @brief The render mtmd tokenizes, with typed special tokens defanged (gh#263).
+ *
+ * Maintainer decision 2026-11-30: mtmd cannot take our token ids, so message
+ * parts get a zero-width space inside each special-token text; template parts
+ * (and the media marker, which is not a vocab token) are untouched.
+ *
+ * @param prompt Rendered prompt.
+ * @return The text for mtmd; the prompt itself when its parts are unknown.
+ * @utility
+ * @version 2.15.0
+ */
+std::string LlamaCppBackend::defang_for_mtmd(const std::string& prompt) const {
+    PromptParts parts;
+    {
+        std::lock_guard<std::mutex> lock(prompt_parts_mutex_);
+        for (auto it = prompt_parts_.rbegin(); it != prompt_parts_.rend(); ++it) {
+            if (it->first == prompt) { parts = it->second; break; }
+        }
+    }
+    std::string out;
+    for (const auto& [text, is_input] : parts) {
+        out += is_input ? defang_specials(text, special_texts_) : text;
+    }
+    if (parts.empty()) {
+        logger->warn("gh#263: vision prompt not rendered here; special tokens "
+                     "typed in messages parse as control tokens");
+        out = prompt;
+    }
+    return out;
+}
+
+/**
  * @brief mtmd prefill helper (v2.1.8) — tokenize + eval chunks.
  *
  * Wraps mtmd_tokenize + mtmd_helper_eval_chunks. KV cache is cleared
@@ -3927,7 +3904,9 @@ void log_rendered_markers(const std::string& prompt, size_t images) {
  * positional form had silently become text_len=1 after a pin bump.
  *
  * @utility
- * @version 2.14.6
+ *
+ * v2.15.0 (gh#263): tokenizes defang_for_mtmd(prompt).
+ * @version 2.15.0
  */
 entropic_error_t LlamaCppBackend::mtmd_prefill(
     const std::string& prompt,
@@ -3941,8 +3920,11 @@ entropic_error_t LlamaCppBackend::mtmd_prefill(
     // parse_special=false: mtmd tokenized ONE character, found no media
     // marker, and every image generate failed (rc=2). Naming the fields
     // turns the next layout change into a compile error.
-    ::mtmd_input_text mt{.text = prompt.c_str(),
-                         .text_len = prompt.size(),
+    // gh#263 (v2.15.0): mtmd takes text, not token ids, so special-token text
+    // typed in messages is defanged in the render it tokenizes.
+    const std::string text = defang_for_mtmd(prompt);
+    ::mtmd_input_text mt{.text = text.c_str(),
+                         .text_len = text.size(),
                          .add_special = true,
                          .parse_special = true};
     auto* chunks = mtmd_input_chunks_init();

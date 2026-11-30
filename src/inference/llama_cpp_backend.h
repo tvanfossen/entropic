@@ -40,7 +40,11 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <deque>
+#include <unordered_map>
 #include <mutex>
+#include <optional>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -54,7 +58,8 @@ struct mtmd_context;
 struct mtmd_bitmap;
 }
 
-struct common_chat_input;  // llama.cpp common/chat.h (v2.15.0)
+struct common_chat_input;   // llama.cpp common/chat.h (v2.15.0)
+struct common_chat_params;  // llama.cpp common/chat.h (v2.15.0)
 
 namespace entropic {
 
@@ -64,6 +69,9 @@ namespace entropic {
 /// keeps llama.cpp's common types out of this header.
 struct PegArenaHolder;
 
+
+/// gh#263 (v2.15.0): a rendered prompt's parts — (text, is_input) in order.
+using PromptParts = std::vector<std::pair<std::string, bool>>;
 
 /**
  * @brief LlamaCppBackend — common llama.cpp patterns (15% layer).
@@ -461,6 +469,16 @@ public:
     void log_tool_render(size_t n_tools) const;
 
     /**
+     * @brief Keep what a tooled render produced, and return its prompt (v2.15.0).
+     * @param r The tooled render.
+     * @param n_tools Tools staged (for the log line).
+     * @return The rendered prompt string.
+     * @utility
+     * @version 2.15.0
+     */
+    std::string capture_tooled_render(const common_chat_params& r, size_t n_tools);
+
+    /**
      * @brief Render messages through common_chat WITH the active tools.
      *
      * Like `apply_chat_template` but routes the staged tool defs into
@@ -854,6 +872,15 @@ protected:
     llama_model* model_ = nullptr;             ///< Loaded model (WARM+)
     llama_context* ctx_ = nullptr;             ///< Inference context (ACTIVE)
     const llama_vocab* vocab_ = nullptr;       ///< Vocabulary (from model_)
+    /// v2.15.0: SWA window for warm-keep reuse (0: none, recurrent or hybrid).
+    int n_swa_reuse_ = 0;
+    /// gh#263: texts of the vocab's CONTROL and USER_DEFINED tokens, keyed by
+    /// first byte. llama_tokenize matches USER_DEFINED tokens even with
+    /// parse_special=false, so message text is split around them.
+    std::unordered_map<char, std::vector<std::string>> special_texts_;
+    /// gh#263: recent rendered prompts' parts, keyed by the rendered string.
+    mutable std::deque<std::pair<std::string, PromptParts>> prompt_parts_;
+    mutable std::mutex prompt_parts_mutex_;  ///< Guards prompt_parts_
     int last_prefill_tokens_ = 0;              ///< gh#96: prompt tokens decoded by last generate()
     int last_gen_decode_calls_ = 0;            ///< gh#98: batched-decode step count of last batch
     int last_input_tokens_ = 0;                ///< gh#97: tokenized prompt size of last generate()
@@ -982,11 +1009,45 @@ protected:
     /* ── Internal helpers ────────────────────────────────── */
 
     /**
+     * @brief Record a rendered prompt's parts for tokenize (gh#263).
+     *
+     * Only prompts with at least one input part are kept, in a bounded
+     * most-recent cache keyed by the exact rendered string.
+     *
+     * @param rendered The rendered prompt string.
+     * @param parts Its parts.
+     * @utility
+     * @version 2.15.0
+     */
+    void remember_prompt_parts(const std::string& rendered,
+                               PromptParts parts) const;
+
+    /**
+     * @brief Tokenize a rendered prompt part by part (gh#263).
+     *
+     * Special tokens are parsed only in template parts; text from
+     * messages (user, tool, assistant content) is tokenized literally.
+     *
+     * @param text The rendered prompt.
+     * @param add_special Add BOS on the first part.
+     * @return The tokens, or nullopt when the text was not rendered here
+     *         or the per-part pieces do not reproduce it.
+     * @utility
+     * @version 2.15.0
+     */
+    std::optional<std::vector<llama_token>> tokenize_by_parts(
+        const std::string& text, bool add_special) const;
+
+    /**
      * @brief Tokenize text using model vocabulary.
+     *
+     * v2.15.0 (gh#263): a prompt this backend rendered tokenizes part by
+     * part, so special tokens typed in messages stay literal text.
+     *
      * @param text Input text.
      * @param add_special Add special tokens (BOS).
      * @return Token vector.
-     * @version 1.8.2
+     * @version 2.15.0
      */
     std::vector<llama_token> tokenize(
         const std::string& text, bool add_special) const;
@@ -1320,6 +1381,15 @@ protected:
      * @version 2.12.0
      */
     void bind_session_slot(const GenerationParams& params);
+
+    /**
+     * @brief How many resident tokens a prompt may reuse, SWA-gated (v2.15.0).
+     * @param tokens Incoming prompt.
+     * @return The cut; 0 = cold prefill.
+     * @utility
+     * @version 2.15.0
+     */
+    std::size_t reusable_cut(const std::vector<llama_token>& tokens) const;
 
     /**
      * @brief How much of an MTP prompt is already resident (gh#144).

@@ -5,6 +5,7 @@
  * @version 2.0.6-rc16
  */
 
+#include <map>
 #include <entropic/mcp/tool_executor.h>
 
 #include "bash_allowlist.h"
@@ -1151,6 +1152,71 @@ void ToolExecutor::log_tool_call(LoopContext& ctx, const ToolCall& call,
 }
 
 /**
+ * @brief The read identity of a read_file call: path plus range args (gh#254).
+ *
+ * Two reads supersede each other only when they read the same thing, so
+ * a different line range of one path is a different read.
+ *
+ * @param call Tool call.
+ * @param[out] path The path read.
+ * @return The key, or "" when the call is not a read_file with a path.
+ * @utility
+ * @version 2.15.0
+ */
+static std::string read_key_of(const ToolCall& call, std::string& path) {
+    const std::string suffix = "read_file";
+    const bool is_read = call.name.size() >= suffix.size()
+        && call.name.compare(call.name.size() - suffix.size(), suffix.size(), suffix) == 0;
+    auto p = call.arguments.find("path");
+    std::string key;
+    if (is_read && p != call.arguments.end() && !p->second.empty()) {
+        path = p->second;
+        std::map<std::string, std::string> sorted(call.arguments.begin(),
+                                                  call.arguments.end());
+        key = call.name;
+        for (const auto& [k, v] : sorted) { key += "\x1f" + k + "=" + v; }
+    }
+    return key;
+}
+
+/**
+ * @brief Stub earlier results of the same read (gh#254). See header.
+ *
+ * Maintainer design (2026-11-29): when read_file returns a path already in
+ * context, the earlier results for it become "[superseded: ...]" stubs; the
+ * originals stay in metadata["original_content"] for the validator. Only
+ * a successful read supersedes, so a failed re-read never hides the text.
+ *
+ * @param ctx Loop context (its messages are rewritten).
+ * @param call This call.
+ * @param[in,out] msg This call's result (tagged read_path / read_key).
+ * @param kind This result's kind.
+ * @utility
+ * @version 2.15.0
+ */
+void ToolExecutor::supersede_earlier_reads(LoopContext& ctx, const ToolCall& call,
+                                           Message& msg, ToolResultKind kind) const {
+    std::string path;
+    const std::string key = read_key_of(call, path);
+    if (key.empty() || kind != ToolResultKind::ok) { return; }
+    msg.metadata["read_path"] = path;
+    msg.metadata["read_key"] = key;
+    int superseded = 0;
+    for (auto& m : ctx.messages) {
+        auto k = m.metadata.find("read_key");
+        if (k == m.metadata.end() || k->second != key
+            || m.content.rfind("[superseded:", 0) == 0) { continue; }
+        m.metadata["original_content"] = m.content;
+        m.content = "[superseded: " + path + " was re-read later]";
+        ++superseded;
+    }
+    if (superseded > 0) {
+        logger->info("gh#254: re-read of {} superseded {} earlier result(s)",
+                     path, superseded);
+    }
+}
+
+/**
  * @brief Post-execution processing for a tool call.
  * @param ctx Loop context.
  * @param call The tool call.
@@ -1168,7 +1234,9 @@ void ToolExecutor::log_tool_call(LoopContext& ctx, const ToolCall& call,
  * @req REQ-MCP-019
  * @req REQ-MCP-017
  * @req REQ-MCP-015
- * @version 2.5.1
+ *
+ * v2.15.0 (gh#254): a re-read of a path supersedes its earlier results.
+ * @version 2.15.0
  */
 void ToolExecutor::finalize_tool_call(LoopContext& ctx, const ToolCall& call,
                                       Message& msg,
@@ -1190,6 +1258,7 @@ void ToolExecutor::finalize_tool_call(LoopContext& ctx, const ToolCall& call,
     // engine can tell genuine progress (ok / ok_empty) from rejections
     // and errors when deciding whether to reset the thinking budget.
     msg.metadata["result_kind"] = result_kind_to_string(kind);
+    supersede_earlier_reads(ctx, call, msg, kind);  // gh#254
     fire_post_tool_hook(ctx, call, raw_result, exec_ms, kind, msg);
 
     // Demo ask #5 (v2.1.0): anti-spiral primitive. Track consecutive

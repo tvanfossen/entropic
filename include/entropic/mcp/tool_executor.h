@@ -263,6 +263,25 @@ private:
                              long long ms, int iteration);
 
     /**
+     * @brief Stub earlier results of the same file read (gh#254).
+     *
+     * When read_file returns a path (and range) already in context, the
+     * earlier results for it become "[superseded: ...]" stubs; originals
+     * stay in metadata["original_content"]. Only a successful read
+     * supersedes. Tags this result read_path / read_key for pruning's
+     * digest.
+     *
+     * @param ctx Loop context.
+     * @param call This call.
+     * @param[in,out] msg This call's result.
+     * @param kind This result's kind.
+     * @utility
+     * @version 2.15.0
+     */
+    void supersede_earlier_reads(LoopContext& ctx, const ToolCall& call,
+                                 Message& msg, ToolResultKind kind) const;
+
+    /**
      * @brief Post-execution processing for a tool call.
      *
      * Extracted from process_single_call to keep it knots-clean. Caps

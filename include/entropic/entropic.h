@@ -2986,7 +2986,9 @@ ENTROPIC_EXPORT entropic_error_t entropic_destroy_identity(
  *
  * Maintainer design:
  * - A reload applies to NEW sessions only. Sessions in progress keep the
- *   system prompt they started with.
+ *   system prompt they started with. One edge: a delegation child or
+ *   pipeline stage created AFTER the reload starts a new conversation, so
+ *   it gets the reloaded tier prompt, even inside an older session.
  * - The files are validated first. If one fails to load, nothing changes,
  *   and the call returns ENTROPIC_ERROR_INVALID_CONFIG with last_error
  *   naming the file.

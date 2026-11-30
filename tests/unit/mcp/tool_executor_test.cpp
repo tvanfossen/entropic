@@ -2166,3 +2166,92 @@ SCENARIO("A call that fails identically is refused rather than retried "
         }
     }
 }
+
+/**
+ * @brief gh#254: a read_file tool returning a fixed text per path.
+ * @version 2.15.0
+ */
+class FixtureReadTool : public ToolBase {
+public:
+    /**
+     * @brief Construct with a path schema.
+     * @version 2.15.0
+     */
+    FixtureReadTool() : ToolBase(ToolDefinition{
+        "read_file", "Read a file",
+        R"({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})"
+    }) {}
+
+    /**
+     * @brief Return the "file" text for args.path.
+     * @param args_json Arguments.
+     * @return ServerResponse.
+     * @version 2.15.0
+     */
+    ServerResponse execute(const std::string& args_json) override {
+        const auto path = nlohmann::json::parse(args_json).value("path", "");
+        return ServerResponse{"line one of " + path + "\nline two\nline three\n", {}};
+    }
+};
+
+/**
+ * @brief gh#254: server "fs" exposing read_file.
+ * @version 2.15.0
+ */
+class FixtureReadServer : public MCPServerBase {
+public:
+    /**
+     * @brief Construct and register tool.
+     * @version 2.15.0
+     */
+    FixtureReadServer() : MCPServerBase("fs") { register_tool(&tool_); }
+private:
+    FixtureReadTool tool_; ///< The tool
+};
+
+/**
+ * @brief A read_file call for one path.
+ * @param path Path argument.
+ * @return ToolCall.
+ * @internal
+ * @version 2.15.0
+ */
+static ToolCall read_call(const std::string& path) {
+    ToolCall call;
+    call.id = "read-" + path;
+    call.name = "fs.read_file";
+    call.arguments["path"] = path;
+    return call;
+}
+
+// gh#254 (v2.15.0, maintainer design 2026-11-29): when read_file returns a
+// path already in context, the earlier results for it are stubbed. The
+// original stays in metadata (the validator's evidence, as for pruning).
+SCENARIO("v2.15.0: re-reading a path supersedes its earlier result in context",
+         "[tool_executor][gh254][2.15.0][REQ-MCP-015]") {
+    PermissionsConfig perms;
+    ServerManager mgr(perms, "/tmp/test");
+    mgr.register_server(std::make_unique<FixtureReadServer>());
+    mgr.initialize();
+    LoopConfig lc;
+    lc.auto_approve_tools = true;
+    EngineCallbacks cb;
+    ToolExecutor executor(mgr, lc, cb);
+    LoopContext ctx;
+    auto turn = [&](const std::string& path) {
+        ctx.recent_tool_calls.clear();  // a new turn: the duplicate cache resets
+        for (auto& m : executor.process_tool_calls(ctx, {read_call(path)})) {
+            ctx.messages.push_back(m);
+        }
+    };
+    turn("a.txt");
+    turn("b.txt");
+    turn("a.txt");  // the re-read
+    REQUIRE(ctx.messages.size() == 3);
+    const auto& first_a = ctx.messages[0];
+    CHECK(first_a.content == "[superseded: a.txt was re-read later]");
+    CHECK(first_a.metadata.at("original_content").find("line one of a.txt")
+          != std::string::npos);
+    CHECK(ctx.messages[1].content.find("line one of b.txt") != std::string::npos);
+    CHECK(ctx.messages[2].content.find("line one of a.txt") != std::string::npos);
+}

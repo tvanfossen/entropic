@@ -228,6 +228,7 @@ add_model_test(test-v2148-child-todo-scope test_v2148_child_todo_scope.cpp)
 set_tests_properties(model/test-v2148-child-todo-scope PROPERTIES TIMEOUT 900)
 # v2.15.0 (gh#242): a loaded backend reports its device memory.
 add_model_test(test-v2150-vram-bytes test_v2150_vram_bytes.cpp)
+add_model_test(test-v2150-reread-bounded test_v2150_reread_bounded.cpp)
 set_tests_properties(model/test-v2150-vram-bytes PROPERTIES TIMEOUT 300)
 add_model_test(test-v2146-gemma4-required-grammar
                test_v2146_gemma4_required_grammar.cpp)

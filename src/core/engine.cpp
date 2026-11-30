@@ -660,6 +660,45 @@ std::vector<Message> AgentEngine::last_failed_turn() const {
 }
 
 /**
+ * @brief Keep a turn's supersede stubs in the stored history (gh#254).
+ *
+ * settle_turn commits only the messages a run appended, so a re-read's
+ * "[superseded: ...]" stub of an EARLIER message was dropped at the end of
+ * every turn and the stored copy came back next turn. A stub is carried
+ * back only where both sides hold the same read (read_key), so a run whose
+ * history changed shape (compaction) cannot misplace one.
+ *
+ * @param convo Stored conversation.
+ * @param result The run's messages.
+ * @param sent_len How many messages the run was given.
+ * @utility
+ * @version 2.15.0
+ */
+static void carry_back_superseded(ConversationState& convo,
+                                  const std::vector<Message>& result,
+                                  size_t sent_len) {
+    const size_t n = std::min({sent_len, result.size(), convo.messages.size()});
+    int carried = 0;
+    for (size_t i = 0; n > i; ++i) {
+        const auto& r = result[i];
+        auto& c = convo.messages[i];
+        auto rk = r.metadata.find("read_key");
+        auto ck = c.metadata.find("read_key");
+        const bool same_read = rk != r.metadata.end() && ck != c.metadata.end()
+            && rk->second == ck->second;
+        if (same_read && r.content.rfind("[superseded:", 0) == 0
+            && c.content != r.content) {
+            c = r;
+            ++carried;
+        }
+    }
+    if (carried > 0) {
+        logger->info("gh#254: {} superseded read(s) kept in the stored history",
+                     carried);
+    }
+}
+
+/**
  * @brief Keep a finished turn, or roll a failed one back — see header.
  * @param convo Session conversation.
  * @param result Run's full message list.
@@ -667,7 +706,9 @@ std::vector<Message> AgentEngine::last_failed_turn() const {
  * @param sent_len Session size after them.
  * @return true when kept.
  * @utility
- * @version 2.14.5
+ *
+ * v2.15.0 (gh#254): carries supersede stubs back into the stored history.
+ * @version 2.15.0
  */
 bool AgentEngine::settle_turn(ConversationState& convo,
                               const std::vector<Message>& result,
@@ -684,6 +725,7 @@ bool AgentEngine::settle_turn(ConversationState& convo,
         std::lock_guard<std::mutex> guard(metrics_mutex_);
         failed_turns_[active_session_key()] = std::move(turn);
     } else {
+        carry_back_superseded(convo, result, sent_len);  // gh#254
         for (size_t i = sent_len; i < result.size(); ++i) {
             convo.messages.push_back(result[i]);
         }

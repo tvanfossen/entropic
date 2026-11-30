@@ -17,6 +17,7 @@
 #include "grammar_triggers.h"
 #include "thinking_guard.h"
 
+#include <algorithm>
 #include <limits>
 #include <entropic/mcp/utf8_sanitize.h>
 #include "cpu_only_offload.h"  // gh#235: gpu_layers 0 is CPU-only
@@ -477,6 +478,32 @@ bool LlamaCppBackend::do_load(const ModelConfig& config) {
 }
 
 /**
+ * @brief The vocab's CONTROL and USER_DEFINED token texts by first byte (gh#263).
+ * @param vocab Vocab.
+ * @return First byte -> texts, longest first.
+ * @utility
+ * @version 2.15.0
+ */
+static std::unordered_map<char, std::vector<std::string>> collect_special_texts(
+    const llama_vocab* vocab) {
+    std::unordered_map<char, std::vector<std::string>> out;
+    const int n = vocab != nullptr ? llama_vocab_n_tokens(vocab) : 0;
+    const int wanted = LLAMA_TOKEN_ATTR_CONTROL | LLAMA_TOKEN_ATTR_USER_DEFINED;
+    for (int t = 0; n > t; ++t) {
+        const char* txt = llama_vocab_get_text(vocab, t);
+        if ((llama_vocab_get_attr(vocab, t) & wanted) == 0 || txt == nullptr
+            || txt[0] == '\0' || txt[1] == '\0') { continue; }
+        out[txt[0]].emplace_back(txt);
+    }
+    for (auto& [c, v] : out) {
+        std::sort(v.begin(), v.end(), [](const std::string& a, const std::string& b) {
+            return a.size() > b.size();
+        });
+    }
+    return out;
+}
+
+/**
  * @brief Bind vocab, tokenizer and arch flags to the loaded `model_`.
  *
  * Every successful tier-model load ends here (gh#148), so no path can
@@ -488,13 +515,20 @@ bool LlamaCppBackend::do_load(const ModelConfig& config) {
  * freeing the model so the borrow never dangles.
  *
  * @utility
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#263): also collects the vocab's special-token texts, and
+ * the SWA window warm-keep reuse is gated on.
+ * @version 2.15.0
  */
 void LlamaCppBackend::bind_model_handles() {
     vocab_ = llama_model_get_vocab(model_);
     is_recurrent_ = llama_model_is_recurrent(model_);
     is_hybrid_ = llama_model_is_hybrid(model_);  // gh#97: attn + recurrent/SSM
     tokenizer_ = std::make_unique<LlamaCppTokenizer>(vocab_);
+    special_texts_ = collect_special_texts(vocab_);  // gh#263
+    // v2.15.0: the window reuse is checked against, as llama.cpp's server
+    // computes it (swa_full is always false here, see make_ctx_params).
+    n_swa_reuse_ = (is_recurrent_ || is_hybrid_) ? 0 : llama_model_n_swa(model_);
 }
 
 /**
@@ -1334,12 +1368,193 @@ void LlamaCppBackend::do_unload() {
 // ── Tokenization ───────────────────────────────────────────
 
 /**
+ * @brief Tokenize one piece of text against a vocab (gh#263).
+ * @param vocab Vocab.
+ * @param text Text.
+ * @param add_bos Add BOS/model special tokens.
+ * @param parse_special Parse special-token text into control tokens.
+ * @return Tokens; empty on failure.
+ * @utility
+ * @version 2.15.0
+ */
+static std::vector<llama_token> vocab_tokenize(const llama_vocab* vocab,
+                                               const std::string& text,
+                                               bool add_bos, bool parse_special) {
+    const auto len = static_cast<int32_t>(text.size());
+    int n = -llama_tokenize(vocab, text.c_str(), len, nullptr, 0, add_bos, parse_special);
+    std::vector<llama_token> out(static_cast<size_t>(n > 0 ? n : 0));
+    const int got = llama_tokenize(vocab, text.c_str(), len, out.data(),
+                                   static_cast<int32_t>(out.size()), add_bos, parse_special);
+    out.resize(got > 0 ? static_cast<size_t>(got) : 0);
+    return out;
+}
+
+/**
+ * @brief Whether tokens' pieces spell back exactly the text (gh#263).
+ * @param vocab Vocab.
+ * @param tokens Tokens.
+ * @param text Expected text.
+ * @return true when the concatenated pieces equal text (BOS/EOS excluded).
+ * @utility
+ * @version 2.15.0
+ */
+static bool pieces_spell(const llama_vocab* vocab,
+                         const std::vector<llama_token>& tokens,
+                         const std::string& text) {
+    std::string spelled;
+    spelled.reserve(text.size());
+    for (auto t : tokens) {
+        if (t == llama_vocab_bos(vocab) && spelled.empty()) { continue; }
+        spelled += common_token_to_piece(vocab, t, true);
+    }
+    return spelled == text;
+}
+
+/**
+ * @brief Where the next special-token text starts in text, from pos (gh#263).
+ * @param text Text.
+ * @param pos Start offset.
+ * @param specials First byte -> special texts.
+ * @return Offset of the first match, or npos.
+ * @utility
+ * @version 2.15.0
+ */
+static size_t next_special(const std::string& text, size_t pos,
+                           const std::unordered_map<char, std::vector<std::string>>& specials) {
+    size_t hit = std::string::npos;
+    for (size_t i = pos; text.size() > i && hit == std::string::npos; ++i) {
+        auto it = specials.find(text[i]);
+        if (it == specials.end()) { continue; }
+        for (const auto& sp : it->second) {
+            if (text.compare(i, sp.size(), sp) == 0) { hit = i; break; }
+        }
+    }
+    return hit;
+}
+
+/**
+ * @brief Byte length of the UTF-8 code point starting with c.
+ * @param c Lead byte.
+ * @return 1-4.
+ * @utility
+ * @version 2.15.0
+ */
+static size_t utf8_len(unsigned char c) {
+    size_t n = 1;
+    if ((c & 0xE0) == 0xC0) { n = 2; }
+    else if ((c & 0xF0) == 0xE0) { n = 3; }
+    else if ((c & 0xF8) == 0xF0) { n = 4; }
+    return n;
+}
+
+/**
+ * @brief Tokenize message text so no special token can match (gh#263).
+ *
+ * llama_tokenize matches USER_DEFINED tokens even with parse_special off,
+ * so each occurrence of a special token's text is split after its first
+ * code point: the model reads the literal characters, never the token.
+ *
+ * @param vocab Vocab.
+ * @param text Message text.
+ * @param specials First byte -> special texts.
+ * @param add_bos Add BOS (first part only).
+ * @return Tokens.
+ * @utility
+ * @version 2.15.0
+ */
+static std::vector<llama_token> literal_tokenize(
+    const llama_vocab* vocab, const std::string& text,
+    const std::unordered_map<char, std::vector<std::string>>& specials, bool add_bos) {
+    std::vector<llama_token> out;
+    auto add = [&](const std::string& piece) {
+        auto t = vocab_tokenize(vocab, piece, add_bos && out.empty(), false);
+        out.insert(out.end(), t.begin(), t.end());
+    };
+    size_t pos = 0;
+    while (text.size() > pos) {
+        const size_t hit = next_special(text, pos, specials);
+        const size_t end = hit == std::string::npos ? text.size() : hit;
+        if (end > pos) { add(text.substr(pos, end - pos)); }
+        if (hit == std::string::npos) { break; }
+        const size_t cp = utf8_len(static_cast<unsigned char>(text[hit]));
+        add(text.substr(hit, cp));  // the split: the rest no longer matches whole
+        pos = hit + cp;
+    }
+    return out;
+}
+
+/**
+ * @brief Record a rendered prompt's parts (gh#263). See header.
+ * @param rendered Rendered prompt.
+ * @param parts Its parts.
+ * @utility
+ * @version 2.15.0
+ */
+void LlamaCppBackend::remember_prompt_parts(const std::string& rendered,
+                                            PromptParts parts) const {
+    size_t inputs = 0;
+    for (const auto& p : parts) { inputs += p.second ? 1 : 0; }
+    logger->info("gh#263: rendered prompt has {} part(s), {} from messages",
+                 parts.size(), inputs);
+    if (inputs == 0) { return; }
+    constexpr size_t kMaxRemembered = 16;
+    std::lock_guard<std::mutex> lock(prompt_parts_mutex_);
+    for (auto it = prompt_parts_.begin(); it != prompt_parts_.end(); ++it) {
+        if (it->first == rendered) { prompt_parts_.erase(it); break; }
+    }
+    prompt_parts_.emplace_back(rendered, std::move(parts));
+    while (prompt_parts_.size() > kMaxRemembered) { prompt_parts_.pop_front(); }
+}
+
+/**
+ * @brief Tokenize a rendered prompt part by part (gh#263). See header.
+ * @param text Rendered prompt.
+ * @param add_special Add BOS on the first part.
+ * @return Tokens, or nullopt.
+ * @utility
+ * @version 2.15.0
+ */
+std::optional<std::vector<llama_token>> LlamaCppBackend::tokenize_by_parts(
+    const std::string& text, bool add_special) const {
+    PromptParts parts;
+    {
+        std::lock_guard<std::mutex> lock(prompt_parts_mutex_);
+        for (auto it = prompt_parts_.rbegin(); it != prompt_parts_.rend(); ++it) {
+            if (it->first == text) { parts = it->second; break; }
+        }
+    }
+    std::optional<std::vector<llama_token>> result;
+    if (vocab_ != nullptr && !parts.empty()) {
+        std::vector<llama_token> out;
+        for (size_t i = 0; i < parts.size(); ++i) {
+            const bool bos = add_special && i == 0;
+            auto piece = parts[i].second
+                ? literal_tokenize(vocab_, parts[i].first, special_texts_, bos)
+                : vocab_tokenize(vocab_, parts[i].first, bos, true);
+            out.insert(out.end(), piece.begin(), piece.end());
+        }
+        if (pieces_spell(vocab_, out, text)) {
+            result = std::move(out);
+        } else {
+            logger->warn("gh#263: per-part tokenization does not reproduce the "
+                         "prompt ({} parts, {} bytes); tokenizing it whole, so "
+                         "special tokens typed in messages parse as control tokens",
+                         parts.size(), text.size());
+        }
+    }
+    return result;
+}
+
+/**
  * @brief Tokenize text using model vocabulary.
  * @param text Input text.
  * @param add_special Add BOS/EOS special tokens.
  * @return Vector of token IDs.
  * @utility
- * @version 1.8.2
+ *
+ * v2.15.0 (gh#263): a prompt this backend rendered tokenizes part by part,
+ * so special tokens typed in messages stay literal text.
+ * @version 2.15.0
  */
 std::vector<llama_token> LlamaCppBackend::tokenize(
     const std::string& text, bool add_special) const
@@ -1349,6 +1564,8 @@ std::vector<llama_token> LlamaCppBackend::tokenize(
     // Returns empty when no tokenizer is wired — matches the prior
     // failure-path return shape.
     if (!tokenizer_) { return {}; }
+    // gh#263 (v2.15.0): a prompt rendered here keeps message text literal.
+    if (auto by_parts = tokenize_by_parts(text, add_special)) { return *by_parts; }
     auto ids = tokenizer_->tokenize(text, add_special);
     // llama_token is int32_t; vector conversion is a copy through
     // iterators since the value type matches.
@@ -1751,6 +1968,20 @@ static std::string concat_messages_fallback(
 }
 
 /**
+ * @brief A rendered prompt's parts as (text, is_input) pairs (gh#263).
+ * @param prompt Upstream rendered prompt.
+ * @return Its parts, in order.
+ * @utility
+ * @version 2.15.0
+ */
+static PromptParts prompt_parts_of(const common_chat_prompt& prompt) {
+    PromptParts parts;
+    parts.reserve(prompt.parts.size());
+    for (const auto& p : prompt.parts) { parts.emplace_back(p.text, p.is_input); }
+    return parts;
+}
+
+/**
  * @brief Render the GGUF chat template for messages (gh#86/gh#87).
  *
  * The legacy (tool-less) render path: delegates to the shared
@@ -1771,7 +2002,10 @@ static std::string concat_messages_fallback(
  *
  * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
  * the PEG arena kept as an object, common_batch + llama_process).
- * @version 2.15.0
+ *
+ * v2.15.0 (gh#263): records the render's prompt parts, so special tokens
+ * typed in messages tokenize as literal text.
+ * @version 2.15.0 [reviewed 2]
  */
 std::string LlamaCppBackend::apply_chat_template(
     const std::vector<Message>& messages,
@@ -1779,8 +2013,10 @@ std::string LlamaCppBackend::apply_chat_template(
 {
     // No tools staged, so tool_choice is moot — pass false.
     auto rendered = render_common_chat(model_, messages, params, {}, false);
-    return rendered ? rendered->prompt.str()
-                    : apply_chat_template_lowlevel(messages);
+    std::string out = rendered ? rendered->prompt.str()
+                               : apply_chat_template_lowlevel(messages);
+    if (rendered) { remember_prompt_parts(out, prompt_parts_of(rendered->prompt)); }  // gh#263
+    return out;
 }
 
 /**
@@ -1927,6 +2163,48 @@ ToolCallGrammar LlamaCppBackend::staged_tool_grammar() const {
 }
 
 /**
+ * @brief Keep what a tooled render produced, and return its prompt (v2.15.0).
+ *
+ * Extracted from render_with_tools (ABC gate): the format, generation prompt
+ * and parser for parse_response (gh#105 snapshot), the tool grammar and its
+ * triggers (gh#134, gh#241), and the prompt's parts for tokenize (gh#263).
+ *
+ * @param r The tooled render.
+ * @param n_tools Tools staged (for the log line).
+ * @return The rendered prompt string.
+ * @utility
+ * @version 2.15.0
+ */
+std::string LlamaCppBackend::capture_tooled_render(const common_chat_params& r,
+                                                   size_t n_tools) {
+    last_chat_format_ = static_cast<int>(r.format);
+    last_generation_prompt_ = r.generation_prompt;
+    last_parser_ = std::make_shared<const PegArenaHolder>(
+        PegArenaHolder{r.parser});
+    have_chat_params_ = true;
+    // gh#105: snapshot this TOOLED render for the engine's later re-parse.
+    // A toolless interleave (validator critique) clears have_chat_params_
+    // but NOT this snapshot, so parse_response still decodes the main call.
+    parse_chat_format_ = last_chat_format_;
+    parse_generation_prompt_ = last_generation_prompt_;
+    parse_parser_ = last_parser_;
+    parse_params_valid_ = true;
+    // gh#134 (v2.10.4): keep the tool-call grammar the render derived from
+    // the staged schemas. Discarding it is why tools-staged tiers decode
+    // unconstrained today.
+    tool_grammar_ = tool_grammar_for(r, require_tool_call_);
+    tool_grammar_lazy_ = r.grammar_lazy;
+    // gh#241 (v2.14.8): keep what arms a lazy grammar, or it never binds.
+    auto triggers = lazy_trigger_lists(r.grammar_triggers);
+    tool_trigger_patterns_ = std::move(triggers.patterns);
+    tool_trigger_tokens_ = std::move(triggers.tokens);
+    std::string prompt = r.prompt.str();  // v2.15.0: common_chat_prompt
+    remember_prompt_parts(prompt, prompt_parts_of(r.prompt));  // gh#263
+    log_tool_render(n_tools);
+    return prompt;
+}
+
+/**
  * @brief Render messages through common_chat WITH active tools (gh#87).
  *
  * Captures the rendered params (format/generation_prompt/parser) so
@@ -1957,7 +2235,10 @@ ToolCallGrammar LlamaCppBackend::staged_tool_grammar() const {
  *
  * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
  * the PEG arena kept as an object, common_batch + llama_process).
- * @version 2.15.0
+ *
+ * v2.15.0: the tooled-render capture moved to capture_tooled_render
+ * (ABC gate), which also records the prompt parts (gh#263).
+ * @version 2.15.0 [reviewed 2]
  */
 std::string LlamaCppBackend::render_with_tools(
     const std::vector<Message>& messages,
@@ -1969,29 +2250,7 @@ std::string LlamaCppBackend::render_with_tools(
                                        require_tool_call_);
     std::string prompt;
     if (rendered) {
-        last_chat_format_ = static_cast<int>(rendered->format);
-        last_generation_prompt_ = rendered->generation_prompt;
-        last_parser_ = std::make_shared<const PegArenaHolder>(
-            PegArenaHolder{rendered->parser});
-        have_chat_params_ = true;
-        // gh#105: snapshot this TOOLED render for the engine's later re-parse.
-        // A toolless interleave (validator critique) clears have_chat_params_
-        // but NOT this snapshot, so parse_response still decodes the main call.
-        parse_chat_format_ = last_chat_format_;
-        parse_generation_prompt_ = last_generation_prompt_;
-        parse_parser_ = last_parser_;
-        parse_params_valid_ = true;
-        // gh#134 (v2.10.4): keep the tool-call grammar the render derived from
-        // the staged schemas. Discarding it is why tools-staged tiers decode
-        // unconstrained today.
-        tool_grammar_ = tool_grammar_for(*rendered, require_tool_call_);
-        tool_grammar_lazy_ = rendered->grammar_lazy;
-        // gh#241 (v2.14.8): keep what arms a lazy grammar, or it never binds.
-        auto triggers = lazy_trigger_lists(rendered->grammar_triggers);
-        tool_trigger_patterns_ = std::move(triggers.patterns);
-        tool_trigger_tokens_ = std::move(triggers.tokens);
-        prompt = rendered->prompt.str();  // v2.15.0: common_chat_prompt
-        log_tool_render(tools.size());
+        prompt = capture_tooled_render(*rendered, tools.size());
     } else {
         // gh#137: this fallback CANNOT honor enable_thinking — the low-level
         // llama_chat_apply_template API has no slot for it. Saying so is the
@@ -3315,6 +3574,34 @@ bool LlamaCppBackend::run_prefill_cached(
 }
 
 /**
+ * @brief How many resident tokens this prompt may reuse, SWA-gated (v2.15.0).
+ *
+ * warm_keep_cut checks the matched prefix and occupancy; swa_reuse_ok then
+ * refuses a cut whose attended positions the cache no longer holds
+ * (llama.cpp's own server rule). Found through gh#254: a supersede stub
+ * rewrites early history, the cut lands far before the tail, and Gemma 4's
+ * windowed SWA layers had evicted those positions in the last prefill.
+ *
+ * @param tokens Incoming prompt.
+ * @return The cut; 0 = cold prefill.
+ * @utility
+ * @version 2.15.0
+ */
+std::size_t LlamaCppBackend::reusable_cut(const std::vector<llama_token>& tokens) const {
+    const auto seq = static_cast<llama_seq_id>(active_slot_);
+    auto* mem = llama_get_memory(ctx_);
+    const long pos_max = static_cast<long>(llama_memory_seq_pos_max(mem, seq));
+    std::size_t cut = warm_keep_cut(residency_.resident(active_slot_), tokens, pos_max);
+    const long pos_min = static_cast<long>(llama_memory_seq_pos_min(mem, seq));
+    if (cut > 0 && !swa_reuse_ok(cut, pos_min, n_swa_reuse_)) {
+        logger->info("Warm-keep: KV no longer holds what a reuse at {} attends to "
+                     "(pos_min={}, n_swa={}); cold prefill", cut, pos_min, n_swa_reuse_);
+        cut = 0;
+    }
+    return cut;
+}
+
+/**
  * @brief gh#96 (v2.7.5): incremental prefill against resident KV.
  *
  * See header. The seq_rm here operates on LIVE (never state-restored) KV
@@ -3344,7 +3631,10 @@ bool LlamaCppBackend::run_prefill_cached(
  * @param tokens Full incoming token sequence.
  * @return true if reuse handled the prefill; false to fall back (no KV change).
  * @utility
- * @version 2.12.0
+ *
+ * v2.15.0: the cut comes from reusable_cut, which also refuses a reuse whose
+ * positions a windowed SWA cache has already evicted.
+ * @version 2.15.0
  */
 bool LlamaCppBackend::try_warm_reuse(const std::vector<llama_token>& tokens) {
     if (!prompt_cache_config_.warm_keep || ctx_ == nullptr) {
@@ -3355,10 +3645,7 @@ bool LlamaCppBackend::try_warm_reuse(const std::vector<llama_token>& tokens) {
     // prompt scored a non-zero common prefix and reused destructively.
     const int slot = active_slot_;
     auto* mem = llama_get_memory(ctx_);
-    long pos_max = static_cast<long>(
-        llama_memory_seq_pos_max(mem, static_cast<llama_seq_id>(slot)));
-    std::size_t cut = warm_keep_cut(residency_.resident(slot), tokens,
-                                    pos_max);
+    const std::size_t cut = reusable_cut(tokens);  // v2.15.0: SWA-gated
     if (cut == 0) {
         return false;  // nothing reusable — cold prefill
     }
@@ -5545,18 +5832,16 @@ GenerationResult LlamaCppBackend::mtp_guard(
  * @param tokens Full incoming prompt.
  * @return Tokens reusable from the front; 0 when nothing is.
  * @utility
- * @version 2.12.0
+ *
+ * v2.15.0: through reusable_cut (SWA-gated).
+ * @version 2.15.0
  */
 int LlamaCppBackend::mtp_reuse_cut(
     const std::vector<llama_token>& tokens) const {
     if (!prompt_cache_config_.warm_keep || ctx_ == nullptr) {
         return 0;
     }
-    const auto seq = static_cast<llama_seq_id>(active_slot_);
-    const long pos_max = static_cast<long>(
-        llama_memory_seq_pos_max(llama_get_memory(ctx_), seq));
-    const std::size_t cut = warm_keep_cut(
-        residency_.resident(active_slot_), tokens, pos_max);
+    const std::size_t cut = reusable_cut(tokens);  // v2.15.0: SWA-gated
     return static_cast<int>(
         std::min(cut, tokens.empty() ? std::size_t{0} : tokens.size() - 1));
 }

@@ -4828,3 +4828,30 @@ SCENARIO("v2.15.0: an interrupt ends a paused session's run",
     CHECK(mock.generate_call_count == 0);
     engine.resume_session("s");
 }
+
+// gh#234 (v2.15.0, maintainer design): a reload applies to NEW sessions only.
+// entropic_reload_identities ends in set_system_prompt; a conversation that
+// already started keeps the prompt it was seeded with, and a fresh one gets
+// the reloaded prompt.
+SCENARIO("v2.15.0: a reloaded system prompt reaches new conversations only",
+         "[engine][gh234][2.15.0][REQ-IDEN-002]") {
+    MockInference mock;
+    mock.is_complete = true;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    engine.set_system_prompt("PROMPT-A");
+    engine.run_turn("first");
+    REQUIRE_FALSE(engine.get_messages().empty());
+    REQUIRE(engine.get_messages().front().role == "system");
+    CHECK(engine.get_messages().front().content == "PROMPT-A");
+
+    engine.set_system_prompt("PROMPT-B");  // the reload
+    engine.run_turn("second");
+    CHECK(engine.get_messages().front().content == "PROMPT-A");  // in progress
+
+    engine.clear_conversation();  // a new conversation
+    engine.run_turn("third");
+    CHECK(engine.get_messages().front().content == "PROMPT-B");
+}

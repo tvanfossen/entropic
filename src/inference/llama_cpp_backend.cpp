@@ -3871,7 +3871,7 @@ void log_rendered_markers(const std::string& prompt, size_t images) {
  * @param prompt Rendered prompt.
  * @return The text for mtmd; the prompt itself when its parts are unknown.
  * @utility
- * @version 2.15.0
+ * @version 2.15.0 [reviewed 2]
  */
 std::string LlamaCppBackend::defang_for_mtmd(const std::string& prompt) const {
     PromptParts parts;
@@ -3889,6 +3889,10 @@ std::string LlamaCppBackend::defang_for_mtmd(const std::string& prompt) const {
         logger->warn("gh#263: vision prompt not rendered here; special tokens "
                      "typed in messages parse as control tokens");
         out = prompt;
+    } else if (out.size() != prompt.size()) {
+        // Each defang adds one 3-byte U+200B.
+        logger->info("gh#263: {} special-token text(s) in messages defanged for mtmd",
+                     (out.size() - prompt.size()) / 3);
     }
     return out;
 }

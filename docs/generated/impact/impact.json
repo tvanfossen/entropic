@@ -76,14 +76,6 @@
           "name": "reload_model_cpu_only",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.13.0 [reviewed]"
-        },
-        {
-          "name": "finish_activation",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.13.0",
-          "via": [
-            "do_activate"
-          ]
         }
       ],
       "reviewers": [
@@ -201,14 +193,6 @@
           "name": "do_unload",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.15.0"
-        },
-        {
-          "name": "finish_activation",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.13.0",
-          "via": [
-            "do_load_active"
-          ]
         }
       ],
       "reviewers": [
@@ -305,15 +289,6 @@
           ]
         },
         {
-          "name": "detokenize",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "1.8.2",
-          "via": [
-            "step_token",
-            "do_generate_text_only"
-          ]
-        },
-        {
           "name": "create_sampler",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.8 [reviewed 2]",
@@ -322,37 +297,16 @@
           ]
         },
         {
-          "name": "run_prefill",
+          "name": "decode_loop",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0",
-          "via": [
-            "decode_loop"
-          ]
+          "version": "2.8.0"
         },
         {
-          "name": "step_token",
+          "name": "ttft_elapsed",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.12.0",
+          "version": "2.15.0",
           "via": [
             "do_generate_text_only"
-          ]
-        },
-        {
-          "name": "fill_batch_cell",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.0",
-          "via": [
-            "step_token",
-            "do_generate_text_only"
-          ]
-        },
-        {
-          "name": "decode_tokens_into_slot",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.12.0",
-          "via": [
-            "run_prefill",
-            "decode_loop"
           ]
         },
         {
@@ -379,39 +333,6 @@
           "name": "do_complete",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.15.0"
-        },
-        {
-          "name": "tokenize_by_parts",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "tokenize",
-            "do_complete"
-          ]
-        },
-        {
-          "name": "tokenize",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "do_complete"
-          ]
-        },
-        {
-          "name": "bind_session_slot",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.12.0",
-          "via": [
-            "do_generate"
-          ]
-        },
-        {
-          "name": "ttft_elapsed",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "do_generate_text_only"
-          ]
         }
       ],
       "reviewers": [
@@ -492,26 +413,9 @@
           ]
         },
         {
-          "name": "detokenize",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "1.8.2",
-          "via": [
-            "step_token",
-            "do_generate_streaming_text_only"
-          ]
-        },
-        {
           "name": "create_sampler",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.8 [reviewed 2]",
-          "via": [
-            "do_generate_streaming_text_only"
-          ]
-        },
-        {
-          "name": "step_token",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.12.0",
           "via": [
             "do_generate_streaming_text_only"
           ]
@@ -522,12 +426,20 @@
           "version": "2.15.0"
         },
         {
-          "name": "fill_batch_cell",
+          "name": "ttft_elapsed",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.0",
+          "version": "2.15.0",
           "via": [
-            "step_token",
             "do_generate_streaming_text_only"
+          ]
+        },
+        {
+          "name": "reusable_cut",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.15.0",
+          "via": [
+            "mtp_reuse_cut",
+            "generate_mtp"
           ]
         },
         {
@@ -546,10 +458,11 @@
           "version": "2.15.0"
         },
         {
-          "name": "spec_error",
+          "name": "spec_cleanup",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.11.0",
+          "version": "2.15.0",
           "via": [
+            "mtp_run_from_tokens",
             "generate_mtp"
           ]
         },
@@ -601,39 +514,6 @@
           "name": "generate_mtp",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.15.0"
-        },
-        {
-          "name": "tokenize_by_parts",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "tokenize",
-            "do_generate_streaming_text_only"
-          ]
-        },
-        {
-          "name": "tokenize",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "do_generate_streaming_text_only"
-          ]
-        },
-        {
-          "name": "bind_session_slot",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.12.0",
-          "via": [
-            "generate_mtp"
-          ]
-        },
-        {
-          "name": "ttft_elapsed",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "do_generate_streaming_text_only"
-          ]
         }
       ],
       "reviewers": [
@@ -663,22 +543,22 @@
       "req_name": "Sampler chain construction has a fixed order and default-preserving gating",
       "functions": [
         {
-          "name": "to_common_sampling",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.8"
-        },
-        {
           "name": "with_thinking_guard",
-          "file": "src/inference/llama_cpp_backend.h",
+          "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.7"
         },
         {
           "name": "tokenize_special",
-          "file": "src/inference/llama_cpp_backend.h",
+          "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.7",
           "via": [
             "with_thinking_guard"
           ]
+        },
+        {
+          "name": "to_common_sampling",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.8"
         }
       ],
       "reviewers": [
@@ -737,6 +617,11 @@
           "version": "2.15.0"
         },
         {
+          "name": "tool_trigger_count",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.14.8"
+        },
+        {
           "name": "staged_tool_grammar",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.8"
@@ -749,16 +634,6 @@
         {
           "name": "to_common_sampling",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.8"
-        },
-        {
-          "name": "tool_trigger_count",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.14.8"
-        },
-        {
-          "name": "staged_tool_grammar",
-          "file": "src/inference/llama_cpp_backend.h",
           "version": "2.14.8"
         }
       ],
@@ -838,12 +713,12 @@
           ]
         },
         {
-          "name": "to_llama_chat",
+          "name": "prompt_parts_of",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.6",
+          "version": "2.15.0",
           "via": [
-            "apply_chat_template_lowlevel",
-            "render_with_tools"
+            "apply_chat_template",
+            "render_prompt"
           ]
         },
         {
@@ -853,16 +728,6 @@
           "via": [
             "render_prompt"
           ]
-        },
-        {
-          "name": "render_prompt",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.7.0"
-        },
-        {
-          "name": "set_active_tools",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.7.0"
         },
         {
           "name": "log_tool_render",
@@ -887,56 +752,17 @@
           "version": "2.15.0 [reviewed 2]"
         },
         {
-          "name": "parse_response",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.15.0"
-        },
-        {
-          "name": "apply_chat_template_lowlevel",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.6.1",
-          "via": [
-            "render_with_tools"
-          ]
-        },
-        {
-          "name": "log_tool_render",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.14.8",
-          "via": [
-            "capture_tooled_render",
-            "render_with_tools"
-          ]
-        },
-        {
-          "name": "capture_tooled_render",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "render_with_tools"
-          ]
-        },
-        {
-          "name": "render_with_tools",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.7.0"
-        },
-        {
           "name": "chat_input",
-          "file": "src/inference/llama_cpp_backend.h",
+          "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.15.0",
           "via": [
             "parse_response"
           ]
         },
         {
-          "name": "remember_prompt_parts",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "apply_chat_template",
-            "render_prompt"
-          ]
+          "name": "parse_response",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.15.0"
         }
       ],
       "reviewers": [
@@ -954,85 +780,6 @@
         {
           "name": "v2.15.0: defang_specials breaks typed special tokens only",
           "file": "tests/unit/inference/special_text_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-010",
-      "req_name": "One template-first / adapter-second rule parses every raw emission",
-      "functions": [
-        {
-          "name": "common_chat_parse_reliable",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.3",
-          "via": [
-            "try_template_parse"
-          ]
-        },
-        {
-          "name": "active_tools_json",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.10.0",
-          "via": [
-            "apply_fenced_fallbacks"
-          ]
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "gh#87 diag: multi-parameter tool call \u2014 gemma4 (dedicated PEG)",
-          "file": "tests/model/test_gh87_multiparam_diag.cpp"
-        },
-        {
-          "name": "gh#93: autoparser family parses a multi-parameter tool call",
-          "file": "tests/model/test_gh93_behavioral.cpp"
-        },
-        {
-          "name": "Model output is correctly parsed into tool calls",
-          "file": "tests/model/test_tool_call_parsing.cpp"
-        },
-        {
-          "name": "gh#137 an empty turn is attributed to its real cause",
-          "file": "tests/unit/inference/empty_content_diagnosis_test.cpp"
-        },
-        {
-          "name": "gh#159 a turn whose whole output was a tool call is not a fault",
-          "file": "tests/unit/inference/empty_content_diagnosis_test.cpp"
-        },
-        {
-          "name": "v2.15.0: a pipeline call whose template parse dropped task keeps the adapter's complete call",
-          "file": "tests/unit/inference/response_parse_prefer_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-INFER-013",
-      "req_name": "Sequential tool-call mode hard-stops at the first closed call",
-      "functions": [
-        {
-          "name": "tool_call_close_marker",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.2"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "gh#103 contrast: batch mode may generate past the tool call",
-          "file": "tests/model/test_gh103_sequential_stop.cpp"
-        },
-        {
-          "name": "gh#103: tool-call close markers map per resolved common_chat format",
-          "file": "tests/unit/inference/tool_call_markers_test.cpp"
-        },
-        {
-          "name": "gh#103: append_sequential_stop engages only in sequential mode",
-          "file": "tests/unit/inference/tool_call_markers_test.cpp"
         }
       ]
     },
@@ -1129,10 +876,20 @@
           ]
         },
         {
-          "name": "spec_error",
+          "name": "reusable_cut",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.11.0",
+          "version": "2.15.0",
           "via": [
+            "mtp_reuse_cut",
+            "generate_mtp"
+          ]
+        },
+        {
+          "name": "spec_cleanup",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.15.0",
+          "via": [
+            "mtp_run_from_tokens",
             "generate_mtp"
           ]
         },
@@ -1146,17 +903,19 @@
           ]
         },
         {
+          "name": "mtp_run_draft",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.13.0"
+        },
+        {
           "name": "mtp_decode_and_process",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.15.0"
         },
         {
-          "name": "mtp_accept_round",
+          "name": "mtp_process_chunk",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.9.1",
-          "via": [
-            "mtp_run_loop"
-          ]
+          "version": "2.15.0"
         },
         {
           "name": "ms_since",
@@ -1228,36 +987,6 @@
           "name": "generate_mtp",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.15.0"
-        },
-        {
-          "name": "tokenize_by_parts",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "tokenize",
-            "generate_mtp"
-          ]
-        },
-        {
-          "name": "tokenize",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "generate_mtp"
-          ]
-        },
-        {
-          "name": "bind_session_slot",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.12.0",
-          "via": [
-            "generate_mtp"
-          ]
-        },
-        {
-          "name": "setup_mtp_draft",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.9.0"
         }
       ],
       "reviewers": [
@@ -1383,11 +1112,16 @@
           "version": "2.1.11 [reviewed]"
         },
         {
-          "name": "spec_error",
+          "name": "spec_prefill_minus_last",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.11.0",
+          "version": "2.1.11"
+        },
+        {
+          "name": "spec_cleanup",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.15.0",
           "via": [
-            "generate_speculative_with_draft"
+            "spec_run_from_tokens"
           ]
         },
         {
@@ -1401,24 +1135,9 @@
           "version": "2.15.0"
         },
         {
-          "name": "spec_run_draft",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0"
-        },
-        {
           "name": "spec_emit_token",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.15.0"
-        },
-        {
-          "name": "spec_ckpt_save_tgt",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11"
-        },
-        {
-          "name": "spec_ckpt_restore_dft",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11"
         },
         {
           "name": "spec_rollback_partial",
@@ -1426,12 +1145,17 @@
           "version": "2.1.11"
         },
         {
+          "name": "spec_trim_rejected_drafts",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.1.11 [reviewed]"
+        },
+        {
           "name": "spec_commit_accepted",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.1.11"
         },
         {
-          "name": "spec_accept_round",
+          "name": "spec_prepare_draft",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.3.7"
         },
@@ -1451,11 +1175,6 @@
           "version": "2.14.8"
         },
         {
-          "name": "spec_run_loop",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11"
-        },
-        {
           "name": "spec_finalize",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.15.0",
@@ -1472,23 +1191,6 @@
           "name": "generate_speculative_with_draft",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.15.0"
-        },
-        {
-          "name": "tokenize_by_parts",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "tokenize",
-            "generate_speculative_with_draft"
-          ]
-        },
-        {
-          "name": "tokenize",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "generate_speculative_with_draft"
-          ]
         }
       ],
       "reviewers": [
@@ -1585,14 +1287,6 @@
           ]
         },
         {
-          "name": "detokenize",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "1.8.2",
-          "via": [
-            "build_batch_results"
-          ]
-        },
-        {
           "name": "create_sampler",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.8 [reviewed 2]",
@@ -1601,15 +1295,17 @@
           ]
         },
         {
-          "name": "fill_batch_cell",
+          "name": "batch_error_result",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.0",
-          "via": [
-            "prefill_batch_suffixes"
-          ]
+          "version": "2.8.0"
         },
         {
           "name": "prepare_batch_seqs",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "prefill_shared_and_fanout",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.13.0"
         },
@@ -1622,6 +1318,11 @@
           "name": "sample_batch_active",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.15.0"
+        },
+        {
+          "name": "run_batch_gen_loop",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.8.0"
         },
         {
           "name": "build_batch_results",
@@ -1644,33 +1345,8 @@
           "version": "2.8.0"
         },
         {
-          "name": "decode_tokens_into_slot",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.12.0",
-          "via": [
-            "prefill_shared_and_fanout"
-          ]
-        },
-        {
-          "name": "tokenize_by_parts",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "tokenize",
-            "do_generate_batch"
-          ]
-        },
-        {
-          "name": "tokenize",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "do_generate_batch"
-          ]
-        },
-        {
           "name": "ttft_elapsed",
-          "file": "src/inference/llama_cpp_backend.h",
+          "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.15.0",
           "via": [
             "sample_batch_active"
@@ -1895,17 +1571,24 @@
           "version": "1.10.2"
         },
         {
+          "name": "allocate_temp_seq_id",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.8.0"
+        },
+        {
+          "name": "release_temp_seq_id",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "1.10.2"
+        },
+        {
           "name": "extract_token_logprob",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "1.9.10"
         },
         {
-          "name": "is_recurrent",
+          "name": "do_backend_name",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "1.9.13",
-          "via": [
-            "do_info"
-          ]
+          "version": "1.9.13"
         },
         {
           "name": "device_memory_bytes",
@@ -2043,17 +1726,19 @@
       "req_name": "Multimodal input is bounded, tier-gated and degrades gracefully",
       "functions": [
         {
-          "name": "substitute_image_markers",
+          "name": "any_image_in",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0",
-          "via": [
-            "generate_multimodal"
-          ]
+          "version": "2.1.8"
+        },
+        {
+          "name": "strip_image_parts",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.1.8"
         },
         {
           "name": "defang_for_mtmd",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.15.0",
+          "version": "2.15.0 [reviewed 2]",
           "via": [
             "mtmd_prefill"
           ]
@@ -2067,48 +1752,6 @@
           "name": "generate_multimodal",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.15.0"
-        },
-        {
-          "name": "defang_for_mtmd",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "mtmd_prefill"
-          ]
-        },
-        {
-          "name": "generate_multimodal",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.1.8"
-        },
-        {
-          "name": "next_special",
-          "file": "src/inference/special_text.h",
-          "version": "2.15.0",
-          "via": [
-            "defang_specials",
-            "defang_for_mtmd",
-            "mtmd_prefill"
-          ]
-        },
-        {
-          "name": "utf8_len",
-          "file": "src/inference/special_text.h",
-          "version": "2.15.0",
-          "via": [
-            "defang_specials",
-            "defang_for_mtmd",
-            "mtmd_prefill"
-          ]
-        },
-        {
-          "name": "defang_specials",
-          "file": "src/inference/special_text.h",
-          "version": "2.15.0",
-          "via": [
-            "defang_for_mtmd",
-            "mtmd_prefill"
-          ]
         }
       ],
       "reviewers": [
@@ -2227,29 +1870,11 @@
           ]
         },
         {
-          "name": "run_prefill",
+          "name": "reusable_cut",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0",
+          "version": "2.15.0",
           "via": [
-            "run_prefill_cached"
-          ]
-        },
-        {
-          "name": "fill_batch_cell",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.0",
-          "via": [
-            "decode_tokens_into_slot",
-            "run_prefill",
-            "run_prefill_cached"
-          ]
-        },
-        {
-          "name": "decode_tokens_into_slot",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.12.0",
-          "via": [
-            "run_prefill",
+            "try_warm_reuse",
             "run_prefill_cached"
           ]
         },
@@ -2259,23 +1884,6 @@
           "version": "2.15.0",
           "via": [
             "run_prefill_cached"
-          ]
-        },
-        {
-          "name": "tokenize_by_parts",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "tokenize",
-            "refuse_over_context"
-          ]
-        },
-        {
-          "name": "tokenize",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.15.0",
-          "via": [
-            "refuse_over_context"
           ]
         }
       ],
@@ -2370,14 +1978,6 @@
             "finish_activation",
             "do_load_active"
           ]
-        },
-        {
-          "name": "finish_activation",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.13.0",
-          "via": [
-            "do_load_active"
-          ]
         }
       ],
       "reviewers": [
@@ -2413,106 +2013,8 @@
           "file": "tests/unit/inference/expert_offload_test.cpp"
         }
       ]
-    },
-    {
-      "req_id": "REQ-LOOP-010",
-      "req_name": "Session conversations are readable, writable, and losslessly round-trippable",
-      "functions": [
-        {
-          "name": "forget_session_kv",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "gh#165 entropic_session_context_set round-trips through the C ABI",
-          "file": "tests/unit/api/entropic_capi_test.cpp"
-        },
-        {
-          "name": "gh#165 entropic_session_context_set guards its preconditions",
-          "file": "tests/unit/api/entropic_capi_test.cpp"
-        },
-        {
-          "name": "gh#165 entropic_session_context_set refuses the running session",
-          "file": "tests/unit/api/entropic_capi_test.cpp"
-        },
-        {
-          "name": "gh#165: get -> set -> get is byte-identical, metadata included",
-          "file": "tests/unit/api/json_serializers_test.cpp"
-        },
-        {
-          "name": "gh#165: the addition is additive \u2014 plain messages are unchanged",
-          "file": "tests/unit/api/json_serializers_test.cpp"
-        },
-        {
-          "name": "gh#165: a conversation can be replaced wholesale",
-          "file": "tests/unit/core/session_conversation_test.cpp"
-        },
-        {
-          "name": "gh#165: the RUNNING session refuses replacement, others do not",
-          "file": "tests/unit/core/session_conversation_test.cpp"
-        }
-      ]
-    },
-    {
-      "req_id": "REQ-TYPE-004",
-      "req_name": "Sentinel count members bound enum validity and force exhaustive wiring",
-      "functions": [
-        {
-          "name": "is_recurrent",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "1.9.13",
-          "via": [
-            "do_supports"
-          ]
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "Invalid hook point rejected via C API",
-          "file": "tests/unit/api/hook_stub_test.cpp"
-        },
-        {
-          "name": "Hook count sentinel value",
-          "file": "tests/unit/api/hook_stub_test.cpp"
-        },
-        {
-          "name": "_COUNT equals number of real capabilities",
-          "file": "tests/unit/inference/backend_capabilities_test.cpp"
-        },
-        {
-          "name": "AUDIO capability advertised when projector supports audio",
-          "file": "tests/unit/inference/backend_capabilities_test.cpp"
-        },
-        {
-          "name": "gh#134 every declared grammar source is wired to the sampler",
-          "file": "tests/unit/inference/grammar_source_invariant_test.cpp"
-        },
-        {
-          "name": "gh#134 exactly one grammar source constrains a decode",
-          "file": "tests/unit/inference/grammar_source_invariant_test.cpp"
-        }
-      ]
     }
   ],
-  "unmapped": [
-    {
-      "name": "do_count_tokens",
-      "file": "src/inference/llama_cpp_backend.cpp",
-      "reason": "no @req caller within 3 calls"
-    },
-    {
-      "name": "tokenize_text",
-      "file": "src/inference/llama_cpp_backend.cpp",
-      "reason": "no @req caller within 3 calls"
-    }
-  ],
+  "unmapped": [],
   "unmapped_files": []
 }

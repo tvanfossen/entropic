@@ -27,6 +27,34 @@ static auto logger = entropic::log::get("core.response_generator");
 namespace entropic {
 
 /**
+ * @brief A grammar-bound run's params: its grammar, no tools (gh#231, v2.15.0).
+ *
+ * Single-shot by design: the generation is the answer, so nothing it could
+ * call is offered and no forced call is asked for.
+ *
+ * @param params_json Params built for the tier.
+ * @param ctx Loop context (metadata "run_grammar" when grammar-bound).
+ * @return Params JSON, unchanged for an ordinary run.
+ * @utility
+ * @version 2.15.0
+ */
+static std::string with_run_grammar(const std::string& params_json, const LoopContext& ctx) {
+    auto g = ctx.metadata.find("run_grammar");
+    std::string out = params_json;
+    if (g != ctx.metadata.end()) {
+        auto j = nlohmann::json::parse(params_json, nullptr, false);
+        if (j.is_object()) {
+            j.erase("tools");
+            j.erase("force_tool_call");
+            j["grammar"] = g->second;
+            out = j.dump();
+        }
+    }
+    return out;
+}
+
+
+/**
  * @brief Whether the generation in progress must stop (gh#158).
  *
  * Two independent reasons, exactly as `StdioTransport::request_cancelled`
@@ -426,7 +454,9 @@ static std::string resolve_stream_finish_reason(int rc,
  * @param mode Label for the log line ("stream"/"batch").
  * @return {messages_json, params_json}.
  * @req REQ-LOOP-007
- * @version 2.14.8
+ *
+ * v2.15.0 (gh#231): params go through with_run_grammar.
+ * @version 2.15.0
  */
 std::pair<std::string, std::string> ResponseGenerator::prepare_prompts(
     LoopContext& ctx, const char* mode) {
@@ -444,11 +474,12 @@ std::pair<std::string, std::string> ResponseGenerator::prepare_prompts(
     const std::string mode_value =
         force != ctx.metadata.end() ? force->second : "";
     return {serialize_messages(messages),
-            build_params_json(ctx.locked_tier, ctx.session_key,
-                              !mode_value.empty(),
-                              mode_value == "complete" ? "entropic.complete"
-                                                       : "",
-                              ctx.active_phase)};
+            with_run_grammar(build_params_json(ctx.locked_tier, ctx.session_key,
+                                               !mode_value.empty(),
+                                               mode_value == "complete"
+                                                   ? "entropic.complete" : "",
+                                               ctx.active_phase),
+                             ctx)};
 }
 
 /**
@@ -999,6 +1030,7 @@ static std::string append_phase_params(nlohmann::json& j,
     if (pc.repeat_penalty) { put("repeat_penalty", *pc.repeat_penalty); }
     return applied;
 }
+
 
 /**
  * @brief Build generation params JSON, including per-tier tool defs.

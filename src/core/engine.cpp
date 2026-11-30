@@ -30,6 +30,11 @@ static auto logger = entropic::log::get("core.engine");
 
 namespace entropic {
 
+namespace {
+/// @brief gh#231 (v2.15.0): the grammar THIS thread's next run is bound to.
+thread_local std::string t_run_grammar;
+}  // namespace
+
 // ── Hook dispatch helpers ────────────────────────────────
 
 /**
@@ -514,7 +519,8 @@ void AgentEngine::clear_pause_for_fresh_turn() {
  *
  * v2.15.0 (gh#224): the run's close-out (metrics, then persistence only
  * for a turn that did not fail) is finish_run.
- * @version 2.15.0
+ * v2.15.0 (gh#231): a grammar-bound run carries its grammar in ctx.metadata.
+ * @version 2.15.0 [reviewed 2]
  */
 std::vector<Message> AgentEngine::run(std::vector<Message> messages,
                                       const std::string& tier_override) {
@@ -538,6 +544,7 @@ std::vector<Message> AgentEngine::run(std::vector<Message> messages,
     ctx.metrics.start_time = now_seconds();
 
     init_session_conversation(ctx);
+    if (!t_run_grammar.empty()) { ctx.metadata["run_grammar"] = t_run_grammar; }  // gh#231
 
     // A fresh top-level turn always starts un-interrupted and un-paused;
     // only a child loop inherits (gh#81). That asymmetry is why these two
@@ -1067,16 +1074,58 @@ static std::string tool_calls_to_json(const std::vector<ToolCall>& calls) {
 }
 
 /**
+ * @brief End a grammar-bound run at its generation (gh#231, v2.15.0).
+ *
+ * The constrained output IS the answer: kept verbatim, never parsed for
+ * tool calls, and no explicit completion is owed.
+ *
+ * @param ctx Loop context.
+ * @param result The generation.
+ * @return true when this run was grammar-bound (and is now COMPLETE).
+ * @utility
+ * @version 2.15.0
+ */
+bool AgentEngine::finish_single_shot(LoopContext& ctx, GenerateResult& result) {
+    const bool bound = ctx.metadata.count("run_grammar") > 0;
+    if (bound) {
+        logger->info("[ITER] grammar-bound run: {} chars, finish={}; output is the answer",
+                     result.content.size(), result.finish_reason);
+        ctx.messages.push_back(Message{"assistant", result.content});
+        set_state(ctx, AgentState::COMPLETE);
+    }
+    return bound;
+}
+
+/**
+ * @brief Run one turn whose single generation is bound to a grammar (gh#231).
+ * @param input User input.
+ * @param gbnf GBNF grammar.
+ * @return The conversation after the turn.
+ * @req REQ-INFER-008
+ * @version 2.15.0
+ */
+std::vector<Message> AgentEngine::run_turn_with_grammar(const std::string& input,
+                                                        const std::string& gbnf) {
+    struct Bind {
+        explicit Bind(const std::string& g) { t_run_grammar = g; }
+        ~Bind() { t_run_grammar.clear(); }
+    } bind(gbnf);
+    return run_turn(input);
+}
+
+/**
  * @brief Turn a generation result into the next loop state.
  * @param ctx Loop context.
  * @param result Generation result.
  * @req REQ-LOOP-003
  *
  * v2.15.0 (gh#232): a child is saved before its tool calls run.
- * @version 2.15.0
+ * v2.15.0 (gh#231): a grammar-bound run ends at its first generation.
+ * @version 2.15.0 [reviewed 2]
  */
 void AgentEngine::process_generation_result(LoopContext& ctx,
                                             GenerateResult& result) {
+    if (finish_single_shot(ctx, result)) { return; }  // gh#231
     auto [cleaned, tool_calls] = parse_tool_calls(result.content);
     logger->info("[ITER] finish={}, {} tool call(s), {} chars",
                  result.finish_reason, tool_calls.size(),

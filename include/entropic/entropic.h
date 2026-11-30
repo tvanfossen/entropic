@@ -1237,6 +1237,41 @@ ENTROPIC_EXPORT entropic_error_t entropic_run_session(
     char** result_json);
 
 /**
+ * @brief Run a turn on a session under options (gh#231, v2.15.0).
+ *
+ * options_json holds exactly one of:
+ * - {"grammar": "<GBNF>"}: the generation must match this grammar;
+ * - {"json_schema": {...}}: converted with entropic_json_schema_to_gbnf.
+ *
+ * A grammar-bound run is SINGLE-SHOT (maintainer design): one generation,
+ * sent the grammar and no tools, and its output is the answer, with no
+ * tool parsing and no explicit completion owed. Hooks, session history and
+ * persistence apply as for entropic_run_session. The next ordinary turn is
+ * unconstrained again.
+ *
+ * @param handle Engine handle.
+ * @param session_key Session to run under; NULL or "" = default session.
+ * @param input User input.
+ * @param options_json Options, as above.
+ * @param result_json Out: JSON result, as entropic_run_session (free with
+ *        entropic_free).
+ * @return ENTROPIC_OK on success, the entropic_run_session errors, or
+ *         - ENTROPIC_ERROR_INVALID_ARGUMENT: missing or contradictory
+ *           options, or a grammar / schema that is not valid. Nothing runs,
+ *           and last_error says why.
+ *
+ * @threadsafety As entropic_run_session.
+ * @req REQ-INFER-008
+ * @version 2.15.0
+ */
+ENTROPIC_EXPORT entropic_error_t entropic_run_session_opts(
+    entropic_handle_t handle,
+    const char* session_key,
+    const char* input,
+    const char* options_json,
+    char** result_json);
+
+/**
  * @brief Run a turn on a named session under a named tier (gh#144).
  * @param handle Engine handle.
  * @param session_key Session to run under; NULL or "" = default session.
@@ -1731,6 +1766,15 @@ ENTROPIC_EXPORT entropic_error_t entropic_state_load(
  * (iterations, tool_calls, tokens_used, errors, duration_ms) and a
  * per_tier object keyed by tier name. Caller must entropic_free(*out).
  *
+ * `generations` holds one record per generation (gh#154); since v2.15.0
+ * each also carries ttft_ms, tier and session (gh#261).
+ *
+ * v2.15.0 (gh#261): `ttft` holds time-to-first-token aggregates, each as
+ * {count, first_ms, mean_ms, max_ms}:
+ * - `ttft.runs[session]`: that session's current or last run (a run starts
+ *   when its turn is claimed);
+ * - `ttft.per_tier[tier]`: since the handle started.
+ *
  * @param handle Engine handle.
  * @param[out] out Output: malloc'd JSON string. Caller frees via entropic_free().
  * @return ENTROPIC_OK on success.
@@ -1740,7 +1784,7 @@ ENTROPIC_EXPORT entropic_error_t entropic_state_load(
  * @threadsafety Thread-safe (read-only).
  * @req REQ-API-008
  * @req REQ-API-005
- * @version 2.0.6-rc16.2
+ * @version 2.15.0
  */
 ENTROPIC_EXPORT entropic_error_t entropic_metrics_json(
     entropic_handle_t handle,

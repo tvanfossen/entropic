@@ -4232,3 +4232,32 @@ TEST_CASE("v2.15.0: entropic_resume_delegation refuses bad input with typed erro
     CHECK(j.at("error_kind") == "not_found");
     CHECK(j.at("delegation_id") == "no-such-delegation");
 }
+
+// gh#231 (v2.15.0): entropic_run_session_opts validates its options before
+// anything runs: exactly one of {grammar} / {json_schema}, and the grammar
+// (given, or converted from the schema) must be valid GBNF.
+TEST_CASE("v2.15.0: entropic_run_session_opts rejects bad options up front",
+          "[entropic_capi][gh231][2.15.0][REQ-INFER-008]") {
+    char* out = nullptr;
+    CHECK(entropic_run_session_opts(nullptr, "", "hi", R"({"grammar":"root ::= \"a\""})", &out)
+          == ENTROPIC_ERROR_INVALID_HANDLE);
+    ConfiguredCapiHandle h;
+    REQUIRE(h.configured());  // a setup failure fails, never passes silently
+    const char* bad[] = {
+        nullptr,                                              // no options
+        "not json",
+        "{}",                                                 // neither key
+        R"({"grammar":"root ::= \"a\"","json_schema":{}})",   // both keys
+        R"({"grammar":"root ::= ("})",                        // invalid GBNF
+        R"({"grammar":42})",
+        R"({"json_schema":"not a schema"})",
+    };
+    for (const char* opts : bad) {
+        INFO("options=" << (opts ? opts : "(null)"));
+        CHECK(entropic_run_session_opts(h, "", "hi", opts, &out)
+              == ENTROPIC_ERROR_INVALID_ARGUMENT);
+        CHECK(out == nullptr);
+    }
+    CHECK(entropic_run_session_opts(h, "", nullptr, R"({"grammar":"root ::= \"a\""})", &out)
+          == ENTROPIC_ERROR_INVALID_ARGUMENT);
+}

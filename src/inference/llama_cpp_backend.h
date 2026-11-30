@@ -874,6 +874,8 @@ protected:
     const llama_vocab* vocab_ = nullptr;       ///< Vocabulary (from model_)
     /// v2.15.0: SWA window for warm-keep reuse (0: none, recurrent or hybrid).
     int n_swa_reuse_ = 0;
+    /// gh#261 (v2.15.0): when the current generation started (each path's t0).
+    std::chrono::steady_clock::time_point ttft_t0_{};
     /// gh#263: texts of the vocab's CONTROL and USER_DEFINED tokens, keyed by
     /// first byte. llama_tokenize matches USER_DEFINED tokens even with
     /// parse_special=false, so message text is split around them.
@@ -1160,6 +1162,7 @@ protected:
         bool active = true;                 ///< Still generating?
         std::vector<llama_token> out;       ///< Generated tokens
         std::string finish = "stop";       ///< Finish reason
+        double ttft_ms = 0.0;               ///< gh#261: time to first token
     };
 
     /**
@@ -1381,6 +1384,14 @@ protected:
      * @version 2.12.0
      */
     void bind_session_slot(const GenerationParams& params);
+
+    /**
+     * @brief Milliseconds since this generation started (gh#261, v2.15.0).
+     * @return Elapsed ms.
+     * @utility
+     * @version 2.15.0
+     */
+    double ttft_elapsed() const;
 
     /**
      * @brief How many resident tokens a prompt may reuse, SWA-gated (v2.15.0).

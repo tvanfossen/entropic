@@ -309,6 +309,7 @@ entropic_release_model = _bind("entropic_release_model", ctypes.c_int, entropic_
 entropic_context_clear = _bind("entropic_context_clear", ctypes.c_int, entropic_handle_t)
 entropic_context_get = _bind("entropic_context_get", ctypes.c_int, entropic_handle_t, ctypes.POINTER(ctypes.c_char_p))
 entropic_run_session = _bind("entropic_run_session", ctypes.c_int, entropic_handle_t, ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_char_p))
+entropic_run_session_opts = _bind("entropic_run_session_opts", ctypes.c_int, entropic_handle_t, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_char_p))
 entropic_run_session_as = _bind("entropic_run_session_as", ctypes.c_int, entropic_handle_t, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_char_p))
 entropic_run_session_streaming = _bind("entropic_run_session_streaming", ctypes.c_int, entropic_handle_t, ctypes.c_char_p, ctypes.c_char_p, ENTROPIC_RUN_SESSION_STREAMING_ARG3_CB, ctypes.c_void_p, ctypes.POINTER(ctypes.c_int))
 entropic_run_session_streaming_as = _bind("entropic_run_session_streaming_as", ctypes.c_int, entropic_handle_t, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ENTROPIC_RUN_SESSION_STREAMING_AS_ARG4_CB, ctypes.c_void_p, ctypes.POINTER(ctypes.c_int))

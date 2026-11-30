@@ -549,6 +549,23 @@ public:
     std::vector<Message> run_turn(const std::string& input);
 
     /**
+     * @brief Run one turn whose single generation is bound to a grammar (gh#231, v2.15.0).
+     *
+     * Single-shot (maintainer design): the generation is sent the grammar and
+     * no tools, and its output is the answer. No tool parsing, no explicit
+     * completion owed. Hooks, session history and persistence apply as for
+     * run_turn.
+     *
+     * @param input User input.
+     * @param gbnf GBNF grammar the generation must match.
+     * @return The conversation after the turn.
+     * @req REQ-INFER-008
+     * @version 2.15.0
+     */
+    std::vector<Message> run_turn_with_grammar(const std::string& input,
+                                               const std::string& gbnf);
+
+    /**
      * @brief Run a single turn under a named tier's grammar/identity (gh#99).
      *
      * Per-call tier selection on the shared resident model: seeds the tier's
@@ -2240,6 +2257,16 @@ private:
      * @version 2.15.0
      */
     void finish_run(LoopContext& ctx);
+
+    /**
+     * @brief End a grammar-bound run at its generation (gh#231, v2.15.0).
+     * @param ctx Loop context.
+     * @param result The generation.
+     * @return true when the run was grammar-bound.
+     * @utility
+     * @version 2.15.0
+     */
+    bool finish_single_shot(LoopContext& ctx, GenerateResult& result);
 
     /**
      * @brief Refresh, prune and compact the context before a generation.

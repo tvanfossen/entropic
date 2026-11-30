@@ -5145,3 +5145,41 @@ SCENARIO("v2.15.0: a delegation still running elsewhere is not resumed",
     CHECK(out.at("error").get<std::string>().find("running") != std::string::npos);
     CHECK(mock.generate_call_count == 0);
 }
+
+// gh#231 (v2.15.0, maintainer design 2026-11-29): a grammar-bound run is
+// single-shot. Its one generation carries the grammar and no tools, and its
+// output IS the answer: no tool parsing, no explicit completion owed, even
+// on a tier that would otherwise require one.
+SCENARIO("v2.15.0: a grammar-bound turn is one generation whose output is the answer",
+         "[engine][gh231][2.15.0][REQ-INFER-008]") {
+    MockInference mock;
+    mock.response = R"({"answer":"teal","confidence":0.9})";
+    mock.is_complete = false;  // a normal turn would keep iterating
+    mock.tool_calls_json = R"([{"name":"x.y","arguments":{}}])";  // must be ignored
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 5;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    TierResolutionInterface tri{};
+    tri.get_tier_param = [](const std::string&, const std::string& param, void*) -> std::string {
+        return param == "explicit_completion" ? "true" : "";
+    };
+    engine.set_tier_resolution(tri);
+    const std::string gbnf = R"(root ::= "{" [^}]* "}")";
+    auto out = engine.run_turn_with_grammar("What colour?", gbnf);
+    CHECK(mock.generate_call_count == 1);
+    REQUIRE_FALSE(mock.seen_params.empty());
+    const auto p = nlohmann::json::parse(mock.seen_params.back());
+    CHECK(p.value("grammar", "") == gbnf);
+    CHECK_FALSE(p.contains("tools"));
+    REQUIRE_FALSE(out.empty());
+    CHECK(out.back().role == "assistant");
+    CHECK(out.back().content == mock.response);
+    CHECK(engine.last_turn_failure().empty());
+    // The next ordinary turn is unconstrained again.
+    mock.is_complete = true;
+    mock.tool_calls_json = "[]";
+    engine.run_turn("And now?");
+    CHECK_FALSE(nlohmann::json::parse(mock.seen_params.back()).contains("grammar"));
+}

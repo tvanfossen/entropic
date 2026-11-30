@@ -176,6 +176,12 @@ TEST_CASE("LlamaCppBackend lifecycle on a small real model (one load)",
             msgs, params, [](std::string_view) {}, cancel);
         CHECK(streamed.token_count == 3);
         CHECK(streamed.finish_reason == "length");
+        // gh#261 (v2.15.0): every path measures time to first token, and it
+        // fits inside the generation (prefill + first sample <= total).
+        for (const auto* r : {&plain, &cancellable, &streamed}) {
+            CHECK(r->ttft_ms > 0.0);
+            CHECK(r->ttft_ms <= r->generation_time_ms);
+        }
     }
 
     // min_p sampler branch (v2.3.10 gh#23) — exercises the new sampler chain entry.

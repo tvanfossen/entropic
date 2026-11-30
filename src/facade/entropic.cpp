@@ -18,6 +18,7 @@
 #include "dynamic_identity.h"
 #include "final_text.h"  // gh#209/#212 (v2.14.5)
 
+#include <functional>
 #include <entropic/config/loader.h>
 #include <entropic/config/validate.h>  // gh#154: configure-time grammar check
 #include <entropic/mcp/servers/entropic_server.h>
@@ -1564,6 +1565,35 @@ static char* sp_get_state(void* ud) {
 }
 
 /**
+ * @brief One TTFT aggregate as JSON (gh#261).
+ * @param t Aggregate.
+ * @return {count, first_ms, mean_ms, max_ms}.
+ * @utility
+ * @version 2.15.0
+ */
+static nlohmann::json ttft_stats_json(const entropic::TtftStats& t) {
+    return {{"count", t.count}, {"first_ms", t.first_ms},
+            {"mean_ms", t.mean_ms()}, {"max_ms", t.max_ms}};
+}
+
+/**
+ * @brief TTFT aggregates for entropic_metrics_json (gh#261, v2.15.0).
+ * @param h Engine handle.
+ * @return {runs: {session: stats}, per_tier: {tier: stats}}.
+ * @utility
+ * @version 2.15.0
+ */
+static nlohmann::json ttft_json(entropic_engine* h) {
+    nlohmann::json j = {{"runs", nlohmann::json::object()},
+                        {"per_tier", nlohmann::json::object()}};
+    if (h != nullptr && h->orchestrator) {
+        for (const auto& [k, t] : h->orchestrator->run_ttft()) { j["runs"][k] = ttft_stats_json(t); }
+        for (const auto& [k, t] : h->orchestrator->tier_ttft()) { j["per_tier"][k] = ttft_stats_json(t); }
+    }
+    return j;
+}
+
+/**
  * @brief Serialize the orchestrator's per-generation records (gh#154).
  *
  * One object per generation, oldest first. Until v2.13.0 NO
@@ -1576,13 +1606,18 @@ static char* sp_get_state(void* ud) {
  * @param h Engine handle (orchestrator may be null before configure).
  * @return JSON array; `[]` when nothing has generated yet.
  * @utility
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#261): each record carries ttft_ms, tier and session.
+ * @version 2.15.0
  */
 static nlohmann::json generations_json(entropic_engine* h) {
     nlohmann::json arr = nlohmann::json::array();
     if (h == nullptr || !h->orchestrator) { return arr; }
     for (const auto& rec : h->orchestrator->generation_records()) {
         arr.push_back({
+            {"ttft_ms",          rec.ttft_ms},       // gh#261
+            {"tier",             rec.tier},          // gh#261
+            {"session",          rec.session_key},   // gh#261
             {"finish_reason",    rec.finish_reason},
             {"token_count",      rec.token_count},
             {"prefill_tokens",   rec.prefill_tokens},
@@ -1615,7 +1650,9 @@ static nlohmann::json generations_json(entropic_engine* h) {
  * guess whether the key appears.
  *
  * @callback
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#261): `ttft` holds the per-run and per-tier aggregates.
+ * @version 2.15.0
  */
 static char* sp_get_metrics(void* ud) {
     auto* h = static_cast<entropic_engine*>(ud);
@@ -1623,6 +1660,7 @@ static char* sp_get_metrics(void* ud) {
     auto m = h->engine->last_loop_metrics();
     nlohmann::json j;
     j["generations"] = generations_json(h);
+    j["ttft"] = ttft_json(h);  // gh#261 (v2.15.0)
     j["iterations"]  = m.iterations;
     j["tool_calls"]  = m.tool_calls;
     j["tokens_used"] = m.tokens_used;
@@ -3576,6 +3614,10 @@ entropic_error_t entropic_context_get(
     return ENTROPIC_OK;
 }
 
+static entropic_error_t run_session_with(
+    entropic_handle_t handle, const char* session_key, const char* input,
+    char** result_json, const std::function<std::vector<entropic::Message>()>& run);
+
 /**
  * @brief Run a turn on a named session (gh#144, v2.12.0).
  *
@@ -3599,13 +3641,132 @@ entropic_error_t entropic_context_get(
  *         already in flight on this handle.
  * @req REQ-API-009
  * @req REQ-LOOP-001
- * @version 2.14.5
+ *
+ * v2.15.0 (gh#231): body shared with run_session_opts (run_session_with).
+ * @version 2.15.0
  */
 entropic_error_t entropic_run_session(
     entropic_handle_t handle,
     const char* session_key,
     const char* input,
     char** result_json) {
+    return run_session_with(handle, session_key, input, result_json,
+                            [&] { return handle->engine->run_turn(input); });
+}
+
+/**
+ * @brief What is wrong with run_session_opts options, or "" (gh#231).
+ * @param j Parsed options.
+ * @return The problem, or "" when the shape is valid.
+ * @utility
+ * @version 2.15.0
+ */
+static std::string options_shape_error(const nlohmann::json& j) {
+    const bool has_g = j.is_object() && j.contains("grammar");
+    const bool has_s = j.is_object() && j.contains("json_schema");
+    std::string err;
+    if (has_g == has_s) {
+        err = "options must hold exactly one of \"grammar\" or \"json_schema\"";
+    } else if (has_g && !j["grammar"].is_string()) {
+        err = "\"grammar\" must be a GBNF string";
+    } else if (has_s && !j["json_schema"].is_object()) {
+        err = "\"json_schema\" must be a JSON Schema object";
+    }
+    return err;
+}
+
+/**
+ * @brief The grammar valid options name: given, or from the schema (gh#231).
+ * @param j Options with a valid shape.
+ * @param[out] gbnf The grammar.
+ * @return "" on success, else the conversion error.
+ * @utility
+ * @version 2.15.0
+ */
+static std::string options_grammar(const nlohmann::json& j, std::string& gbnf) {
+    std::string err;
+    if (j.contains("grammar")) {
+        gbnf = j["grammar"].get<std::string>();
+    } else if (!entropic::json_schema_to_gbnf(j["json_schema"].dump(), gbnf, err)) {
+        err = "json_schema could not be converted: " + err;
+    }
+    return err;
+}
+
+/**
+ * @brief The grammar a run_session_opts call is bound to (gh#231, v2.15.0).
+ *
+ * Exactly one of {"grammar": GBNF string} or {"json_schema": object}; the
+ * schema is converted (json_schema_to_gbnf). The result must be valid GBNF.
+ *
+ * @param h Handle (last_error is set on a refusal).
+ * @param options_json Options JSON.
+ * @param[out] gbnf The grammar.
+ * @return ENTROPIC_OK, or ENTROPIC_ERROR_INVALID_ARGUMENT.
+ * @utility
+ * @version 2.15.0
+ */
+static entropic_error_t grammar_from_options(entropic_handle_t h, const char* options_json,
+                                             std::string& gbnf) {
+    const auto j = options_json != nullptr
+        ? nlohmann::json::parse(options_json, nullptr, false) : nlohmann::json{};
+    std::string err = options_shape_error(j);
+    if (err.empty()) { err = options_grammar(j, gbnf); }
+    if (err.empty()) { err = entropic::GrammarRegistry::validate(gbnf); }
+    if (!err.empty()) {
+        h->last_error = "run_session_opts: " + err;
+        s_log->error("{}", h->last_error);
+    }
+    return err.empty() ? ENTROPIC_OK : ENTROPIC_ERROR_INVALID_ARGUMENT;
+}
+
+/**
+ * @brief Run a turn under options; a grammar makes it single-shot (gh#231). See header.
+ * @param handle Engine handle.
+ * @param session_key Session key.
+ * @param input User input.
+ * @param options_json {grammar} or {json_schema}.
+ * @param result_json Out: JSON result.
+ * @return ENTROPIC_OK, or the documented error.
+ * @req REQ-INFER-008
+ * @version 2.15.0
+ */
+entropic_error_t entropic_run_session_opts(
+    entropic_handle_t handle,
+    const char* session_key,
+    const char* input,
+    const char* options_json,
+    char** result_json) {
+    std::string gbnf;
+    entropic_error_t rc = !handle ? ENTROPIC_ERROR_INVALID_HANDLE
+        : (!input || !result_json) ? ENTROPIC_ERROR_INVALID_ARGUMENT
+        : grammar_from_options(handle, options_json, gbnf);
+    if (rc == ENTROPIC_OK) {
+        rc = run_session_with(handle, session_key, input, result_json, [&] {
+            return handle->engine->run_turn_with_grammar(input, gbnf);
+        });
+    }
+    return rc;
+}
+
+/**
+ * @brief The shared body of the run_session entry points (v2.15.0).
+ *
+ * Extracted from entropic_run_session so run_session_opts (gh#231) runs
+ * under the same turn guard, error mapping and result serialization.
+ *
+ * @param handle Engine handle.
+ * @param session_key Session key.
+ * @param input User input (checked non-null).
+ * @param result_json Out: JSON result.
+ * @param run The engine call that runs the turn.
+ * @return ENTROPIC_OK, or the run_session errors.
+ * @utility
+ * @version 2.15.0
+ */
+static entropic_error_t run_session_with(
+    entropic_handle_t handle, const char* session_key, const char* input,
+    char** result_json, const std::function<std::vector<entropic::Message>()>& run) {
     entropic::HandleTurnGuard turn(handle, session_key);
     auto rc = check_orchestrator(handle);
     if (rc != ENTROPIC_OK || !input || !result_json || !handle->engine
@@ -3617,7 +3778,7 @@ entropic_error_t entropic_run_session(
     }
     handle->engine->set_active_session(session_key ? session_key : "");
     try {
-        auto result = handle->engine->run_turn(input);
+        auto result = run();
         *result_json = alloc_cstr(
             facade_json::serialize_messages(result));
         if (handle->stream_observer != nullptr) {

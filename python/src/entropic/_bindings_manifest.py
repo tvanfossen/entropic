@@ -118,6 +118,7 @@ EXPORTS = frozenset(
         "entropic_run_messages_streaming",
         "entropic_run_session",
         "entropic_run_session_as",
+        "entropic_run_session_opts",
         "entropic_run_session_streaming",
         "entropic_run_session_streaming_as",
         "entropic_run_streaming",

@@ -85,6 +85,8 @@ TEST_CASE("ModelOrchestrator real-model generate (one load, CPU)",
     params.max_tokens = 4;
     params.temperature = 0.0f;
     params.enable_thinking = false;
+    params.session_key = "s";
+    orch.begin_run("s");  // gh#261: the facade does this when a turn starts
 
     // No-tools generate — per-tier dispatch + apply_adapter_parse.
     auto r1 = orch.generate(msgs, params, "lead");
@@ -104,6 +106,28 @@ TEST_CASE("ModelOrchestrator real-model generate (one load, CPU)",
     auto r3 = orch.generate_streaming(
         msgs, params, [](std::string_view) {}, cancel, "lead");
     (void)r3;
+
+    // gh#261 (v2.15.0): TTFT aggregated per run (session) and per tier, over
+    // the non-streaming AND streaming paths. Each record carries its own.
+    {
+        const auto runs = orch.run_ttft();
+        REQUIRE(runs.count("s") == 1);
+        const auto& run = runs.at("s");
+        CHECK(run.count == 3);
+        CHECK(run.first_ms == r1.ttft_ms);
+        CHECK(run.max_ms >= run.first_ms);
+        CHECK(run.mean_ms() > 0.0);
+        const auto tiers = orch.tier_ttft();
+        REQUIRE(tiers.count("lead") == 1);
+        CHECK(tiers.at("lead").count >= 3);
+        const auto recs = orch.generation_records();
+        REQUIRE_FALSE(recs.empty());
+        CHECK(recs.back().ttft_ms > 0.0);
+        CHECK(recs.back().tier == "lead");
+        CHECK(recs.back().session_key == "s");
+        orch.begin_run("s");  // a new run starts its own aggregate
+        CHECK(orch.run_ttft().at("s").count == 0);
+    }
 
     // gh#154 (v2.13.0): one record per generation, on a REAL decode.
     //

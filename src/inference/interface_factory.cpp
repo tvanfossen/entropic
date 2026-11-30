@@ -152,7 +152,9 @@ static void mark_caller_set(const nlohmann::json& j, GenerationParams& p) {
  * @param json_str JSON params (may be null).
  * @return GenerationParams with parsed overrides.
  * @utility
- * @version 2.14.8
+ *
+ * v2.15.0 (gh#231): reads a run's raw GBNF "grammar".
+ * @version 2.15.0
  */
 static GenerationParams parse_params(const char* json_str) {
     GenerationParams p;
@@ -163,6 +165,7 @@ static GenerationParams parse_params(const char* json_str) {
     assign_if_present(j, "force_tool_call",  p.force_tool_call);  // v2.14.6
     assign_if_present(j, "temperature",      p.temperature);
     assign_if_present(j, "grammar_key",      p.grammar_key);
+    assign_if_present(j, "grammar",          p.grammar);  // gh#231 (v2.15.0)
     // gh#144 (v2.12.0): caller-scoped session; absent means the default.
     assign_if_present(j, "session",          p.session_key);
     assign_if_present(j, "enable_thinking",  p.enable_thinking);

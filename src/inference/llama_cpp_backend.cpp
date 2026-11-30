@@ -139,7 +139,9 @@ void log_sampler_config(const GenerationParams& params) {
  * @param result Generation result (mutated: timing fields populated).
  * @param start_time Generation start time.
  * @utility
- * @version 2.12.2
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 void finalize_result(GenerationResult& result,
     std::chrono::steady_clock::time_point start_time)
@@ -156,7 +158,8 @@ void finalize_result(GenerationResult& result,
     // speculative path's cannot drift apart — the drift IS the defect.
     logger->info("{}", entropic::format_generation_summary(
         {result.token_count, result.finish_reason,
-         result.generation_time_ms, result.throughput_tok_s, 0, 0}));
+         result.generation_time_ms, result.throughput_tok_s, 0, 0,
+         result.ttft_ms}));  // gh#261
     logger->info("Content:\n{}", result.content);
 }
 
@@ -2789,7 +2792,9 @@ GenerationResult LlamaCppBackend::decode_loop(
  *         finish_reason "cancelled" and ENTROPIC_ERROR_CANCELLED when the
  *         flag was observed set, "stop"/"length"/"error" otherwise.
  * @req REQ-INFER-005
- * @version 2.14.6
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::generate_after_prefill(
     Sampler& sampler,
@@ -2812,7 +2817,7 @@ GenerationResult LlamaCppBackend::generate_after_prefill(
 
         auto status = step_token(sampler, generated, on_token, stop);
         if (status == "continue") {
-            ++n_generated;
+            if (++n_generated == 1) { result.ttft_ms = ttft_elapsed(); }  // gh#261
         } else {
             result.finish_reason = (status == "error") ? "error" : "stop";
             if (status == "error") {
@@ -2977,7 +2982,9 @@ bool LlamaCppBackend::prefill_batch_suffixes(
 /**
  * @brief Sample + accept + classify each still-active sequence (gh#98).
  * @req REQ-INFER-018
- * @version 2.8.0
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 void LlamaCppBackend::sample_batch_active(std::vector<BatchSeq>& seqs) {
     for (auto& s : seqs) {
@@ -2992,7 +2999,7 @@ void LlamaCppBackend::sample_batch_active(std::vector<BatchSeq>& seqs) {
             continue;
         }
         s.out.push_back(tok);
-        ++s.n_gen;
+        if (++s.n_gen == 1) { s.ttft_ms = ttft_elapsed(); }  // gh#261
         if (s.n_gen >= s.max_tokens) { s.active = false; s.finish = "length"; }
     }
 }
@@ -3034,7 +3041,9 @@ void LlamaCppBackend::run_batch_gen_loop(
  * @brief Detokenize each sequence into a GenerationResult (gh#98).
  * @return One GenerationResult per request, in request order.
  * @req REQ-INFER-018
- * @version 2.8.0
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 std::vector<GenerationResult> LlamaCppBackend::build_batch_results(
     std::vector<BatchSeq>& seqs) {
@@ -3044,6 +3053,7 @@ std::vector<GenerationResult> LlamaCppBackend::build_batch_results(
         GenerationResult r;
         for (llama_token t : s.out) { r.content += detokenize(t); }
         r.token_count = s.n_gen;
+        r.ttft_ms = s.ttft_ms;  // gh#261
         r.finish_reason = s.finish;
         out.push_back(std::move(r));
     }
@@ -3574,6 +3584,20 @@ bool LlamaCppBackend::run_prefill_cached(
 }
 
 /**
+ * @brief Milliseconds since this generation started (gh#261, v2.15.0).
+ *
+ * The start is set where each generation path takes its t0, so a first
+ * token's value is prefill plus the first sample: time to first token.
+ *
+ * @return Elapsed ms.
+ * @utility
+ * @version 2.15.0
+ */
+double LlamaCppBackend::ttft_elapsed() const {
+    return entropic::log::elapsed_ms(ttft_t0_, entropic::log::now());
+}
+
+/**
  * @brief How many resident tokens this prompt may reuse, SWA-gated (v2.15.0).
  *
  * warm_keep_cut checks the matched prefix and occupancy; swa_reuse_ok then
@@ -3961,7 +3985,9 @@ entropic_error_t LlamaCppBackend::mtmd_prefill(
  * @return GenerationResult; finish_reason "cancelled" with
  *         ENTROPIC_ERROR_CANCELLED when the flag was observed set.
  * @req REQ-INFER-005
- * @version 2.13.2
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::run_sampling_loop(
     const GenerationParams& params,
@@ -3991,7 +4017,10 @@ GenerationResult LlamaCppBackend::run_sampling_loop(
         }
         auto status = step_token(
             *sampler, generated, on_token, stop);
-        if (status == "continue") { ++n_generated; continue; }
+        if (status == "continue") {
+            if (++n_generated == 1) { result.ttft_ms = ttft_elapsed(); }  // gh#261
+            continue;
+        }
         result.finish_reason = (status == "error") ? "error" : "stop";
         if (status == "error") {
             result.error_code = ENTROPIC_ERROR_GENERATE_FAILED;
@@ -4016,7 +4045,9 @@ GenerationResult LlamaCppBackend::run_sampling_loop(
  * @return GenerationResult; ENTROPIC_ERROR_IMAGE_LOAD_FAILED when a bitmap
  *         could not be built, or the prefill's own error code.
  * @req REQ-INFER-025
- * @version 2.14.6
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::generate_multimodal(
     const std::vector<Message>& messages,
@@ -4025,6 +4056,7 @@ GenerationResult LlamaCppBackend::generate_multimodal(
     std::atomic<bool>* cancel)
 {
     auto t0 = entropic::log::now();
+    ttft_t0_ = t0;  // gh#261
     invalidate_all_resident_kv();  // gh#96: mtmd_prefill mutates seq 0 out-of-band
     std::vector<::mtmd_bitmap*> bitmaps;
     auto marked = substitute_image_markers(
@@ -4131,13 +4163,16 @@ GenerationResult LlamaCppBackend::do_generate(
  * @brief Text-only generate body (v2.1.8, extracted for knots SLOC).
  * @return The generation result.
  * @req REQ-INFER-004
- * @version 2.13.2
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::do_generate_text_only(
     const std::vector<Message>& messages,
     const GenerationParams& params)
 {
     auto t0 = entropic::log::now();
+    ttft_t0_ = t0;  // gh#261
     std::string prompt = render_prompt(messages, params);
     auto tokens = tokenize(prompt, true);
     std::string sys = extract_system_prompt(messages);
@@ -4163,7 +4198,9 @@ GenerationResult LlamaCppBackend::do_generate_text_only(
     while (n_generated < params.max_tokens) {
         auto status = step_token(
             *sampler, generated, no_cb, stop);
-        if (status == "continue") { ++n_generated; }
+        if (status == "continue") {
+            if (++n_generated == 1) { result.ttft_ms = ttft_elapsed(); }  // gh#261
+        }
         else {
             result.finish_reason =
                 (status == "error") ? "error" : "stop";
@@ -4223,7 +4260,9 @@ GenerationResult LlamaCppBackend::do_generate(
  * @return GenerationResult; finish_reason "cancelled" with
  *         ENTROPIC_ERROR_CANCELLED when the flag was observed set.
  * @req REQ-INFER-005
- * @version 2.13.2
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::do_generate_text_only(
     const std::vector<Message>& messages,
@@ -4231,6 +4270,7 @@ GenerationResult LlamaCppBackend::do_generate_text_only(
     std::atomic<bool>& cancel)
 {
     auto t0 = entropic::log::now();
+    ttft_t0_ = t0;  // gh#261
     std::string prompt = render_prompt(messages, params);
     auto tokens = tokenize(prompt, true);
     std::string sys = extract_system_prompt(messages);
@@ -4260,7 +4300,9 @@ GenerationResult LlamaCppBackend::do_generate_text_only(
         }
         auto status = step_token(
             *sampler, generated, no_cb, stop);
-        if (status == "continue") { ++n_generated; }
+        if (status == "continue") {
+            if (++n_generated == 1) { result.ttft_ms = ttft_elapsed(); }  // gh#261
+        }
         else {
             result.finish_reason =
                 (status == "error") ? "error" : "stop";
@@ -4314,7 +4356,9 @@ GenerationResult LlamaCppBackend::do_generate_streaming(
  * @return GenerationResult; finish_reason "cancelled" with
  *         ENTROPIC_ERROR_CANCELLED when the flag was observed set.
  * @req REQ-INFER-005
- * @version 2.13.2
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::do_generate_streaming_text_only(
     const std::vector<Message>& messages,
@@ -4323,6 +4367,7 @@ GenerationResult LlamaCppBackend::do_generate_streaming_text_only(
     std::atomic<bool>& cancel)
 {
     auto t0 = entropic::log::now();
+    ttft_t0_ = t0;  // gh#261
     auto prompt = render_prompt(messages, params);
     auto tokens = tokenize(prompt, true);
     auto sys = extract_system_prompt(messages);
@@ -4348,7 +4393,9 @@ GenerationResult LlamaCppBackend::do_generate_streaming_text_only(
         }
         auto status = step_token(
             *sampler, generated, on_token, stop);
-        if (status == "continue") { ++n_generated; }
+        if (status == "continue") {
+            if (++n_generated == 1) { result.ttft_ms = ttft_elapsed(); }  // gh#261
+        }
         else {
             result.finish_reason =
                 (status == "error") ? "error" : "stop";
@@ -4640,6 +4687,8 @@ struct SpeculativeRunState {
     std::string generated;
     std::vector<std::string> stop;  ///< gh#108: stop seqs (effective_stop); empty for gh#36
     int n_generated = 0;
+    /// gh#261 (v2.15.0): when the first token was accepted (epoch = none).
+    std::chrono::steady_clock::time_point first_token_at{};
     /// gh#144 (v2.12.0): prompt tokens actually pushed through llama_decode
     /// during this run's prefill. The MTP path counted NOTHING, so
     /// last_prefill_tokens() read 0 for every MTP turn and there was no way
@@ -4767,7 +4816,9 @@ static int spec_run_draft(SpeculativeRunState& state) {
  *
  * @return The stop signal: "" to continue, or eos, stop, length or cancel.
  * @req REQ-INFER-016
- * @version 2.9.2
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 static std::string spec_emit_token(
     SpeculativeRunState& state, llama_token id,
@@ -4778,7 +4829,7 @@ static std::string spec_emit_token(
     std::string signal;
     state.prompt_tgt.push_back(state.id_last);
     state.id_last = id;
-    state.n_generated++;
+    if (++state.n_generated == 1) { state.first_token_at = entropic::log::now(); }  // gh#261
     if (llama_vocab_is_eog(vocab, id)) {
         state.has_eos = true;
         state.finish_reason = "stop";
@@ -5210,7 +5261,9 @@ static void spec_run_loop(
  * @brief Assemble final GenerationResult + log metrics. Helper to
  *        keep the public entry under SLOC ≤ 50.
  * @utility
- * @version 2.12.2
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 static GenerationResult spec_finalize(
     SpeculativeRunState& state,
@@ -5235,6 +5288,9 @@ static GenerationResult spec_finalize(
     // so the gh#88 envelope recovery and fenced-JSON fallbacks are unaffected.
     result.content = entropic::mcp::sanitize_utf8(state.generated);
     result.token_count = state.n_generated;
+    if (state.first_token_at.time_since_epoch().count() != 0) {  // gh#261
+        result.ttft_ms = entropic::log::elapsed_ms(t0, state.first_token_at);
+    }
     // gh#144 (v2.12.0): carry the prefill count out of the speculative path,
     // which previously reported nothing and left last_prefill_tokens() at 0
     // for every MTP turn.
@@ -5265,7 +5321,7 @@ static GenerationResult spec_finalize(
     logger->info("{}", entropic::format_generation_summary(
         {result.token_count, result.finish_reason,
          result.generation_time_ms, result.throughput_tok_s,
-         state.n_drafted, state.n_accepted}));
+         state.n_drafted, state.n_accepted, result.ttft_ms}));  // gh#261
     // The original line is KEPT, not replaced: it is an existing log
     // contract and at least one consumer parses these logs. It carries the
     // same numbers, so this costs one line and breaks nobody.
@@ -5360,7 +5416,9 @@ static GenerationResult spec_run_from_tokens(
  * gh#241 (v2.14.8): passes staged_tool_grammar(), triggers included.
  *
  * v2.14.7: thinking off is enforced through with_thinking_guard.
- * @version 2.14.8 [reviewed 2]
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::generate_speculative_with_draft(
     const std::vector<Message>& messages,
@@ -5372,6 +5430,7 @@ GenerationResult LlamaCppBackend::generate_speculative_with_draft(
     const std::string& draft_path)
 {
     auto t0 = entropic::log::now();
+    ttft_t0_ = t0;  // gh#261
     invalidate_all_resident_kv();  // gh#96: speculative path manages seq 0 itself
     auto pre_err = spec_check_preconditions(
         is_active(), draft.is_active(), ctx_, draft.ctx_);
@@ -5868,7 +5927,9 @@ int LlamaCppBackend::mtp_reuse_cut(
  * gh#241 (v2.14.8): passes staged_tool_grammar(), triggers included.
  *
  * v2.14.7: thinking off is enforced through with_thinking_guard.
- * @version 2.14.8 [reviewed 2]
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::generate_mtp(
     const std::vector<Message>& messages,
@@ -5879,6 +5940,7 @@ GenerationResult LlamaCppBackend::generate_mtp(
     int n_max)
 {
     auto t0 = entropic::log::now();
+    ttft_t0_ = t0;  // gh#261
     std::lock_guard<std::mutex> lk(mtp_mutex_);  // serialise vs teardown
     GenerationResult result = mtp_guard(params, on_token, head_path, n_max);
     if (result.error_code != ENTROPIC_OK) {
@@ -5923,13 +5985,16 @@ GenerationResult LlamaCppBackend::generate_mtp(
  * @param params Generation parameters.
  * @return GenerationResult.
  * @req REQ-INFER-004
- * @version 2.12.0
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::do_complete(
     const std::string& prompt,
     const GenerationParams& params)
 {
     auto t0 = entropic::log::now();
+    ttft_t0_ = t0;  // gh#261
     invalidate_all_resident_kv();  // gh#96: decode_loop/run_prefill mutate seq 0
     auto tokens = tokenize(prompt, false);
 

@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include <map>
 #include <entropic/inference/backend.h>
 #include <entropic/inference/adapter_manager.h>
 #include <entropic/inference/grammar_registry.h>
@@ -402,6 +403,34 @@ public:
      */
     std::vector<GenerationRecord> generation_records() const;
 
+    /**
+     * @brief Start a session's run-scoped TTFT aggregate (gh#261, v2.15.0).
+     *
+     * The facade calls it when a turn is claimed, so run_ttft() covers
+     * exactly that session's current (or last) run.
+     *
+     * @param session_key Session ("" = default).
+     * @req REQ-INFER-008
+     * @version 2.15.0
+     */
+    void begin_run(const std::string& session_key);
+
+    /**
+     * @brief TTFT of each session's current or last run (gh#261, v2.15.0).
+     * @return Session -> aggregate.
+     * @req REQ-INFER-008
+     * @version 2.15.0
+     */
+    std::map<std::string, TtftStats> run_ttft() const;
+
+    /**
+     * @brief TTFT per tier since start (gh#261, v2.15.0).
+     * @return Tier -> aggregate.
+     * @req REQ-INFER-008
+     * @version 2.15.0
+     */
+    std::map<std::string, TtftStats> tier_ttft() const;
+
     /// @brief Ring capacity for generation_records().
     /// @version 2.13.0
     static constexpr size_t kMaxGenerationRecords = 64;
@@ -719,11 +748,14 @@ private:
      * @param result Completed result (mutated: `grammar` populated).
      * @param resolved_params Params as the backend saw them.
      * @param model Backend that ran the decode (may be null).
-     * @version 2.13.0
+     *
+     * v2.15.0 (gh#261): takes the tier, records tier/session/TTFT.
+     * @version 2.15.0
      */
     void record_generation(GenerationResult& result,
                            const GenerationParams& resolved_params,
-                           const InferenceBackend* model);
+                           const InferenceBackend* model,
+                           const std::string& tier);
 
     /**
      * @brief Shared tail of both non-streaming generate() overloads.
@@ -754,6 +786,9 @@ private:
 
     /* ── gh#154: bounded per-generation metric ring ──────── */
     mutable std::mutex records_mutex_;
+    /// gh#261 (v2.15.0): TTFT per session's current run / per tier (records_mutex_).
+    std::map<std::string, TtftStats> run_ttft_;
+    std::map<std::string, TtftStats> tier_ttft_;
     std::vector<GenerationRecord> generation_records_;
 
     /* ── Model pool (one backend per unique path) ────────── */

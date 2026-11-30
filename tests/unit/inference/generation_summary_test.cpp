@@ -18,6 +18,7 @@
  */
 
 #include "../../../src/inference/generation_summary.h"
+#include <entropic/types/generation_result.h>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -129,4 +130,20 @@ SCENARIO("v2.15.0: the generation summary appends ttft only when measured",
     const std::string timed = entropic::format_generation_summary(s);
     CHECK(timed.rfind(plain, 0) == 0);                // same prefix
     CHECK(timed.find(", ttft=123ms") != std::string::npos);
+}
+
+// gh#261 (v2.15.0): the TTFT aggregate behind entropic_metrics_json.
+TEST_CASE("v2.15.0: TtftStats keeps first, mean and max",
+          "[generation_summary][gh261][2.15.0][REQ-INFER-008]") {
+    entropic::TtftStats t;
+    CHECK(t.count == 0);
+    CHECK(t.mean_ms() == 0.0);
+    t.add(120.0);
+    t.add(40.0);
+    t.add(200.0);
+    t.add(0.0);  // not measured: ignored
+    CHECK(t.count == 3);
+    CHECK(t.first_ms == 120.0);
+    CHECK(t.max_ms == 200.0);
+    CHECK(t.mean_ms() == 120.0);
 }

@@ -969,7 +969,8 @@ const std::string& batch_arm_tier(const std::vector<std::string>& tiers,
  * @req REQ-INFER-018
  *
  * v2.15.0 (gh#260): each arm's raw output reaches the raw-output sink.
- * @version 2.15.0
+ * v2.15.0 (gh#261): each arm's record names its tier.
+ * @version 2.15.0 [reviewed 2]
  */
 std::vector<GenerationResult> ModelOrchestrator::generate_batch(
     const std::vector<std::vector<Message>>& messages_list,
@@ -1008,7 +1009,8 @@ std::vector<GenerationResult> ModelOrchestrator::generate_batch(
         // gh#154: a batch request is a generation. Each arm carries its
         // OWN resolved params, so each gets its own provenance — a
         // per-batch record would hide a tier whose grammar missed.
-        record_generation(results[i], resolved[i], model);
+        record_generation(results[i], resolved[i], model,
+                          batch_arm_tier(tiers, i, lead));
     }
     return results;
 }
@@ -1089,7 +1091,9 @@ static void stream_token_trampoline(const char* data, std::size_t len,
  * @req REQ-INFER-005
  * @req REQ-INFER-008
  * @req REQ-INFER-007
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult ModelOrchestrator::generate_streaming(
     const std::vector<Message>& messages,
@@ -1158,7 +1162,7 @@ GenerationResult ModelOrchestrator::generate_streaming(
     // gh#154: the streaming path runs the speculative/MTP kernels, so
     // leaving it unrecorded would omit exactly the decodes whose
     // drafted/accepted counts the record exists to carry.
-    record_generation(result, resolved_params, model);
+    record_generation(result, resolved_params, model, selected);
     return result;
 }
 
@@ -2528,7 +2532,8 @@ ModelOrchestrator::check_speculative_compat() const {
  * @req REQ-INFER-008
  *
  * v2.15.0 (gh#260): sends the raw output to the raw-output sink.
- * @version 2.15.0
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0 [reviewed 2]
  */
 void ModelOrchestrator::finish_generation(
     GenerationResult& result,
@@ -2549,7 +2554,7 @@ void ModelOrchestrator::finish_generation(
     result.total_ms = elapsed_ms(t_start, now());
     // gh#154: one record per generation, at the tail every orchestrated
     // path already shares — so a new decode path cannot ship unrecorded.
-    record_generation(result, resolved_params, model);
+    record_generation(result, resolved_params, model, selected);
     log_orchestration(result, selected, last_routing_result_.adapter_name,
                       resolved_params, routing_ms, swap_ms);
 }
@@ -2560,12 +2565,17 @@ void ModelOrchestrator::finish_generation(
  * @param resolved_params Params as the backend saw them.
  * @param model Backend that ran the decode (may be null).
  * @req REQ-INFER-008
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#261): records tier and session, and adds the TTFT to the
+ * run and tier aggregates.
+ * @param tier Tier that generated.
+ * @version 2.15.0
  */
 void ModelOrchestrator::record_generation(
     GenerationResult& result,
     const GenerationParams& resolved_params,
-    const InferenceBackend* model)
+    const InferenceBackend* model,
+    const std::string& tier)
 {
     const std::string tool_grammar =
         model != nullptr ? model->active_tool_grammar() : std::string{};
@@ -2575,7 +2585,45 @@ void ModelOrchestrator::record_generation(
     if (generation_records_.size() >= kMaxGenerationRecords) {
         generation_records_.erase(generation_records_.begin());
     }
-    generation_records_.push_back(make_generation_record(result));
+    auto rec = make_generation_record(result);
+    rec.tier = tier;                                // gh#261
+    rec.session_key = resolved_params.session_key;  // gh#261
+    run_ttft_[rec.session_key].add(rec.ttft_ms);
+    tier_ttft_[tier].add(rec.ttft_ms);
+    generation_records_.push_back(std::move(rec));
+}
+
+/**
+ * @brief Start a session's run-scoped TTFT aggregate (gh#261). See header.
+ * @param session_key Session.
+ * @req REQ-INFER-008
+ * @version 2.15.0
+ */
+void ModelOrchestrator::begin_run(const std::string& session_key) {
+    std::lock_guard<std::mutex> lock(records_mutex_);
+    run_ttft_[session_key] = TtftStats{};
+}
+
+/**
+ * @brief TTFT of each session's current or last run (gh#261).
+ * @return A copy, so the caller never holds the lock.
+ * @req REQ-INFER-008
+ * @version 2.15.0
+ */
+std::map<std::string, TtftStats> ModelOrchestrator::run_ttft() const {
+    std::lock_guard<std::mutex> lock(records_mutex_);
+    return run_ttft_;
+}
+
+/**
+ * @brief TTFT per tier since start (gh#261).
+ * @return A copy, so the caller never holds the lock.
+ * @req REQ-INFER-008
+ * @version 2.15.0
+ */
+std::map<std::string, TtftStats> ModelOrchestrator::tier_ttft() const {
+    std::lock_guard<std::mutex> lock(records_mutex_);
+    return tier_ttft_;
 }
 
 /**

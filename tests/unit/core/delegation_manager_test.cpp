@@ -446,6 +446,60 @@ TEST_CASE("v2.14.8: a delegated child gets its own state scope, released after",
     CHECK(seen.released[1] == seen.child_scopes[1]);
 }
 
+// gh#246 (v2.15.0): entropic.pipeline fired no ON_DELEGATE for its stages,
+// while entropic.delegate did. The engine's stage hooks now run once per
+// stage, before (cancellable) and after, as for a delegation.
+TEST_CASE("v2.15.0: each pipeline stage fires the delegation hooks",
+          "[delegation][gh246][2.15.0][REQ-DELEG-004]") {
+    MockTierResolution tier_mock;
+    auto tier_res = make_mock_tier_res(tier_mock);
+    auto loop_fn = [](LoopContext& ctx, void* /*ud*/) {
+        ctx.state = AgentState::COMPLETE;
+        Message m;
+        m.role = "assistant";
+        m.content = "stage done";
+        ctx.messages.push_back(std::move(m));
+    };
+    struct Seen {
+        std::vector<std::string> started;
+        std::vector<std::string> tasks;
+        std::vector<std::string> completed;
+        bool cancel_second = false;
+    } seen;
+    int dummy = 0;
+    DelegationManager mgr(loop_fn, &dummy, tier_res);
+    StageHooks hooks;
+    hooks.on_start = [](const std::string& target, const std::string& task,
+                        int /*depth*/, void* ud) {
+        auto* s = static_cast<Seen*>(ud);
+        s->started.push_back(target);
+        s->tasks.push_back(task);
+        return s->cancel_second && s->started.size() == 2;
+    };
+    hooks.on_complete = [](const std::string& target, bool /*ok*/,
+                           const std::string& /*summary*/, void* ud) {
+        static_cast<Seen*>(ud)->completed.push_back(target);
+    };
+    hooks.user_data = &seen;
+    mgr.set_stage_hooks(hooks);
+    LoopContext parent;
+    std::vector<DelegationResult> log;
+    mgr.execute_pipeline(parent, {"eng", "qa"}, "build it", log);
+    CHECK(seen.started == std::vector<std::string>{"eng", "qa"});
+    CHECK(seen.completed == std::vector<std::string>{"eng", "qa"});
+    REQUIRE(seen.tasks.size() == 2);
+    CHECK(seen.tasks[0].find("build it") != std::string::npos);
+
+    // A cancelling ON_DELEGATE stops the pipeline at that stage.
+    seen = Seen{};
+    seen.cancel_second = true;
+    std::vector<DelegationResult> log2;
+    auto r = mgr.execute_pipeline(parent, {"eng", "qa"}, "build it", log2);
+    CHECK(seen.started.size() == 2);
+    CHECK(seen.completed == std::vector<std::string>{"eng"});
+    CHECK_FALSE(r.success);
+}
+
 TEST_CASE("pipeline executes stages sequentially",
           "[delegation][REQ-DELEG-004]") {
     MockTierResolution tier_mock;

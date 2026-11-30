@@ -1430,3 +1430,46 @@ TEST_CASE("gh#121 regression: configure populates engine's allowed_tools from id
     entropic_destroy(h);
     std::filesystem::remove_all(tmp_dir);
 }
+
+// gh#230 (v2.15.0): context usage per session, the polling form of
+// ENTROPIC_HOOK_ON_CONTEXT_USAGE.
+SCENARIO("v2.15.0: entropic_session_context_usage validates and reads one session",
+         "[facade][gh230][2.15.0][REQ-API-005]") {
+    size_t used = 0;
+    size_t cap = 0;
+    CHECK(entropic_session_context_usage(nullptr, "s", &used, &cap)
+          == ENTROPIC_ERROR_INVALID_HANDLE);
+    ConfiguredHandle h;
+    REQUIRE(h.configured());
+    CHECK(entropic_session_context_usage(h, "s", nullptr, &cap)
+          == ENTROPIC_ERROR_INVALID_ARGUMENT);
+    CHECK(entropic_session_context_usage(h, "s", &used, nullptr)
+          == ENTROPIC_ERROR_INVALID_ARGUMENT);
+    // An unknown session holds no messages; a minimal configure may not lock
+    // a tier, so either outcome of the capacity check is accepted, as for
+    // entropic_context_usage.
+    const auto rc = entropic_session_context_usage(h, "never-used", &used, &cap);
+    CHECK((rc == ENTROPIC_OK || rc == ENTROPIC_ERROR_INVALID_STATE));
+    if (rc == ENTROPIC_OK) { CHECK(used == 0); }
+}
+
+// gh#231 (v2.15.0): JSON Schema to GBNF through llama.cpp's converter.
+SCENARIO("v2.15.0: entropic_json_schema_to_gbnf converts and refuses bad input",
+         "[facade][gh231][2.15.0][REQ-API-005]") {
+    char* out = nullptr;
+    CHECK(entropic_json_schema_to_gbnf(nullptr, &out)
+          == ENTROPIC_ERROR_INVALID_ARGUMENT);
+    CHECK(entropic_json_schema_to_gbnf("{}", nullptr)
+          == ENTROPIC_ERROR_INVALID_ARGUMENT);
+    CHECK(entropic_json_schema_to_gbnf("not json", &out)
+          == ENTROPIC_ERROR_INVALID_CONFIG);
+    const char* schema =
+        R"({"type":"object","properties":{"title":{"type":"string"},)"
+        R"("score":{"type":"integer"}},"required":["title","score"]})";
+    REQUIRE(entropic_json_schema_to_gbnf(schema, &out) == ENTROPIC_OK);
+    REQUIRE(out != nullptr);
+    const std::string gbnf(out);
+    entropic_free(out);
+    CHECK(gbnf.find("root") != std::string::npos);
+    CHECK(gbnf.find("title") != std::string::npos);
+}

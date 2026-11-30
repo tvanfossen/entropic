@@ -15,7 +15,10 @@
  * through filesystem.read_file, and the log must show the grammar armed
  * lazily with at least one trigger, and never the old skip line.
  *
- * @version 2.14.8
+ * v2.15.0: engagement is the grammar applied in any mode (upstream made
+ * the AUTO grammar non-lazy for Gemma 4 and Qwen3.5).
+ *
+ * @version 2.15.0
  */
 
 #include <catch2/catch_test_macros.hpp>
@@ -61,14 +64,17 @@ SCENARIO("v2.14.8: an AUTO tools turn arms the lazy tool-call grammar",
     const std::string b = entropic::test::facade::final_answer(
         entropic::test::facade::run_session_transcript(h, "s",
             "And which animal is in animal.txt?"));
-    const int armed = count_log_lines(log_name, "Tool-call grammar armed lazily");
+    // v2.15.0 (maintainer decision 2026-11-30): llama.cpp f6d944f6d builds
+    // Gemma 4's AUTO grammar to run from the first token (lazy=false, free
+    // content inside the grammar), so engagement is "applied", in any mode.
+    const int armed = count_log_lines(log_name, "Tool-call grammar applied");
     const int skipped = count_log_lines(log_name, "trigger patterns are not captured");
     const int reads = count_log_lines(log_name,
         "tool=filesystem.read_file args={\"path\":");
     const int read_ok = count_log_lines(log_name, "status=ok");
     INFO("turn1=[" << a << "]\nturn2=[" << b << "]\narmed=" << armed
          << " skipped=" << skipped << " reads=" << reads << " ok=" << read_ok);
-    CHECK(armed >= 2);     // engagement: at least once per turn
+    CHECK(armed >= 2);     // engagement: the grammar applied every turn
     CHECK(skipped == 0);   // the pre-fix skip never fires
     CHECK(reads >= 2);     // a call per turn, parsed into a valid path arg
     CHECK(read_ok >= 2);

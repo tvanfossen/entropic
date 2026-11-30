@@ -66,6 +66,14 @@ TEST_CASE("ModelOrchestrator real-model generate (one load, CPU)",
 
     entropic::ModelOrchestrator orch;
     REQUIRE(orch.initialize(config));  // create_tier_backends + activate
+    // gh#260 (v2.15.0): every NON-streaming generation's raw output reaches
+    // the raw-output sink (the facade writes it to session_model.log). The
+    // streaming path logs its own tokens, so it must not be sent twice.
+    std::vector<std::pair<std::string, std::string>> raw_seen;
+    orch.set_raw_output_sink(
+        [&raw_seen](const std::string& tier, const std::string& raw) {
+            raw_seen.emplace_back(tier, raw);
+        });
 
     std::vector<entropic::Message> msgs;
     entropic::Message u;
@@ -103,6 +111,11 @@ TEST_CASE("ModelOrchestrator real-model generate (one load, CPU)",
     // only place that proves the orchestrator actually appends a record on
     // the production path — the gap that let prefill_tokens, tok/s and the
     // draft/accept counts be computed, logged and then reach no consumer.
+    INFO("raw sink calls=" << raw_seen.size());
+    REQUIRE(raw_seen.size() == 2);  // r1 + r2, not the streaming r3
+    CHECK(raw_seen[0].first == "lead");
+    CHECK_FALSE(raw_seen[0].second.empty());
+
     auto records = orch.generation_records();
     CHECK(records.size() == 3);   // r1 + r2 + the streaming call
     if (!records.empty()) {

@@ -71,6 +71,20 @@ public:
     ENTROPIC_EXPORT void end_turn();
 
     /**
+     * @brief Log one non-streaming generation's raw output (gh#260).
+     *
+     * The streaming path logs raw tokens as they arrive; a non-streaming
+     * generation arrives whole, so it is written as one block headed by its
+     * tier, in a single write so concurrent sessions do not interleave.
+     *
+     * @param tier Tier that generated it.
+     * @param raw Raw model output (reasoning and tool-call markup included).
+     * @version 2.15.0
+     */
+    ENTROPIC_EXPORT void log_generation(const std::string& tier,
+                                        const std::string& raw);
+
+    /**
      * @brief Check if the logger is open and writable.
      * @return true if FILE* is valid.
      * @version 2.0.1

@@ -303,8 +303,13 @@ TEST_CASE("LlamaCppBackend lifecycle on a small real model (one load)",
             INFO("grammar " << staged.gbnf.size() << " bytes, lazy="
                  << staged.lazy << ", triggers=" << backend.tool_trigger_count());
             CHECK_FALSE(staged.gbnf.empty());
-            CHECK(staged.lazy);
-            CHECK(backend.tool_trigger_count() > 0);
+            // v2.15.0 (llama.cpp f6d944f6d): some families (Qwen3.5 among
+            // them) now build an AUTO grammar that scans for its own
+            // triggers and run it from the first token (grammar_lazy=false),
+            // where it still allows free content until a call opens. gh#241's
+            // invariant stands either way: a LAZY grammar carries the
+            // triggers it arms on.
+            if (staged.lazy) { CHECK(backend.tool_trigger_count() > 0); }
         }
 
         // Routing getters the orchestrator/interface query post-generation.

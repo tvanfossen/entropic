@@ -4179,3 +4179,34 @@ TEST_CASE("gh#165 entropic_session_context_set refuses the running session",
     h.h->engine->end_turn("busy");
     CHECK(entropic_session_context_set(h, "busy", "[]") == ENTROPIC_OK);
 }
+
+// gh#262 (v2.15.0): a host GUI wants each identity's role, tools and prompt.
+// entropic_get_identity_config returned only name, system_prompt and origin.
+TEST_CASE("v2.15.0: entropic_get_identity_config returns role, tools and flags",
+          "[entropic_capi][identity][gh262][2.15.0][REQ-IDEN-002]") {
+    ConfiguredCapiHandle h;
+    if (!h.configured()) { SUCCEED(); return; }
+    REQUIRE(entropic_create_identity(h,
+        R"({"name":"gui_id","system_prompt":"You plan lessons.",
+            "focus":["lesson planning"],"examples":["Plan a lesson"],
+            "allowed_tools":["entropic.todo","entropic.complete"],"bash_commands":["ls"],
+            "explicit_completion":true,"routable":false})") == ENTROPIC_OK);
+    char* raw = entropic_get_identity_config(h, "gui_id");
+    REQUIRE(raw != nullptr);
+    const auto j = nlohmann::json::parse(raw);
+    entropic_free(raw);
+    CHECK(j.at("name") == "gui_id");
+    CHECK(j.at("system_prompt") == "You plan lessons.");
+    CHECK(j.at("origin") == "dynamic");
+    CHECK(j.at("focus") == nlohmann::json::array({"lesson planning"}));
+    CHECK(j.at("examples") == nlohmann::json::array({"Plan a lesson"}));
+    // entropic.complete too: an explicit_completion identity that cannot
+    // reach it is refused at create (gh#213).
+    CHECK(j.at("allowed_tools")
+          == nlohmann::json::array({"entropic.todo", "entropic.complete"}));
+    CHECK(j.at("bash_commands") == nlohmann::json::array({"ls"}));
+    CHECK(j.at("explicit_completion") == true);
+    CHECK(j.at("routable") == false);
+    CHECK(j.contains("phases"));
+    CHECK(j.contains("max_iterations"));
+}

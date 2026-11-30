@@ -54,7 +54,15 @@ struct mtmd_context;
 struct mtmd_bitmap;
 }
 
+struct common_chat_input;  // llama.cpp common/chat.h (v2.15.0)
+
 namespace entropic {
+
+/// @brief Opaque holder for a captured common_peg_arena (v2.15.0).
+/// llama.cpp f6d944f6d dropped the arena's save/load, so the parser is kept
+/// as an object, not a string. It is defined in llama_cpp_backend.cpp, which
+/// keeps llama.cpp's common types out of this header.
+struct PegArenaHolder;
 
 
 /**
@@ -471,6 +479,15 @@ public:
     std::string render_with_tools(
         const std::vector<Message>& messages,
         const GenerationParams& params);
+
+    /**
+     * @brief Text as parser input carrying its token ids (v2.15.0).
+     * @param text Text to wrap.
+     * @return The tokenized input.
+     * @utility
+     * @version 2.15.0
+     */
+    common_chat_input chat_input(const std::string& text) const;
 
     /**
      * @brief Parse a raw model emission via the last captured render params.
@@ -919,7 +936,7 @@ protected:
     // params() / tool_call_close_marker() — "what THIS render produced".
     int last_chat_format_ = 0;                 ///< Captured common_chat_format
     std::string last_generation_prompt_;       ///< Captured generation_prompt
-    std::string last_parser_;                  ///< Captured serialized PEG arena
+    std::shared_ptr<const PegArenaHolder> last_parser_;  ///< Captured PEG arena (v2.15.0: object)
     bool have_chat_params_ = false;            ///< True once a tool render captured params
     // gh#105 (v2.8.3): "sticky last-tooled" parse snapshot — written ONLY by a
     // successful render_with_tools, NEVER cleared by a toolless render. The
@@ -929,7 +946,7 @@ protected:
     // zero-tool-call extraction with constitutional validation on.
     int parse_chat_format_ = 0;                ///< Last TOOLED render's format
     std::string parse_generation_prompt_;      ///< Last TOOLED render's gen prompt
-    std::string parse_parser_;                 ///< Last TOOLED render's PEG arena
+    std::shared_ptr<const PegArenaHolder> parse_parser_;  ///< Last TOOLED render's PEG arena
     bool parse_params_valid_ = false;          ///< True once a tooled render snapshotted
 
     /* ── gh#134 (v2.10.4): the render's tool-call grammar ──────────────
@@ -1465,10 +1482,12 @@ protected:
 
     /**
      * @brief Initialize the libmtmd context if mmproj is configured.
+     * @return true when none is configured or it loaded; false (with
+     *         last_error_ set) when a configured projector fails (gh#240).
      * @utility
-     * @version 2.1.8
+     * @version 2.15.0
      */
-    void init_mmproj_if_configured();
+    bool init_mmproj_if_configured();
 
     /**
      * @brief Load the GGUF model onto the GPU (do_activate step 1).

@@ -176,6 +176,7 @@ class EntropicHookPoint(enum.IntEnum):
     ON_LOOP_END = 21
     ON_COMPLETE = 22
     PRE_MCP_SERVER_CONNECT = 23
+    ON_CONTEXT_USAGE = 24
 
 class EntDecision(enum.IntEnum):
     """Mirrors ``ent_decision_t`` from the C header."""
@@ -294,6 +295,8 @@ entropic_set_state_observer = _bind("entropic_set_state_observer", ctypes.c_int,
 entropic_set_critique_callbacks = _bind("entropic_set_critique_callbacks", ctypes.c_int, entropic_handle_t, CRITIQUE_START_CB, CRITIQUE_END_CB, ctypes.c_void_p)
 entropic_interrupt = _bind("entropic_interrupt", ctypes.c_int, entropic_handle_t)
 entropic_interrupt_session = _bind("entropic_interrupt_session", ctypes.c_int, entropic_handle_t, ctypes.c_char_p)
+entropic_pause_session = _bind("entropic_pause_session", ctypes.c_int, entropic_handle_t, ctypes.c_char_p)
+entropic_resume_session = _bind("entropic_resume_session", ctypes.c_int, entropic_handle_t, ctypes.c_char_p)
 entropic_queue_user_message = _bind("entropic_queue_user_message", ctypes.c_int, entropic_handle_t, ctypes.c_char_p)
 entropic_user_message_queue_depth = _bind("entropic_user_message_queue_depth", ctypes.c_int, entropic_handle_t, ctypes.POINTER(ctypes.c_size_t))
 entropic_clear_user_message_queue = _bind("entropic_clear_user_message_queue", ctypes.c_int, entropic_handle_t)
@@ -319,6 +322,8 @@ entropic_session_bind_workspace = _bind("entropic_session_bind_workspace", ctype
 entropic_workspace_set_app_context = _bind("entropic_workspace_set_app_context", ctypes.c_int, entropic_handle_t, ctypes.c_char_p, ctypes.c_char_p)
 entropic_context_count = _bind("entropic_context_count", ctypes.c_int, entropic_handle_t, ctypes.POINTER(ctypes.c_size_t))
 entropic_context_usage = _bind("entropic_context_usage", ctypes.c_int, entropic_handle_t, ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_size_t))
+entropic_session_context_usage = _bind("entropic_session_context_usage", ctypes.c_int, entropic_handle_t, ctypes.c_char_p, ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_size_t))
+entropic_json_schema_to_gbnf = _bind("entropic_json_schema_to_gbnf", ctypes.c_int, ctypes.c_char_p, ctypes.POINTER(ctypes.c_char_p))
 entropic_state_save = _bind("entropic_state_save", ctypes.c_int, entropic_handle_t, ctypes.c_char_p, ctypes.c_char_p)
 entropic_state_load = _bind("entropic_state_load", ctypes.c_int, entropic_handle_t, ctypes.c_char_p, ctypes.c_char_p)
 entropic_metrics_json = _bind("entropic_metrics_json", ctypes.c_int, entropic_handle_t, ctypes.POINTER(ctypes.c_char_p))
@@ -368,6 +373,7 @@ entropic_audit_read = _bind("entropic_audit_read", ctypes.c_int, entropic_handle
 entropic_create_identity = _bind("entropic_create_identity", ctypes.c_int, entropic_handle_t, ctypes.c_char_p)
 entropic_update_identity = _bind("entropic_update_identity", ctypes.c_int, entropic_handle_t, ctypes.c_char_p, ctypes.c_char_p)
 entropic_destroy_identity = _bind("entropic_destroy_identity", ctypes.c_int, entropic_handle_t, ctypes.c_char_p)
+entropic_reload_identities = _bind("entropic_reload_identities", ctypes.c_int, entropic_handle_t)
 entropic_get_identity_config = _bind("entropic_get_identity_config", ctypes.c_char_p, entropic_handle_t, ctypes.c_char_p)
 entropic_list_identities = _bind("entropic_list_identities", ctypes.c_char_p, entropic_handle_t)
 entropic_identity_count = _bind("entropic_identity_count", ctypes.c_int, entropic_handle_t, ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_size_t))

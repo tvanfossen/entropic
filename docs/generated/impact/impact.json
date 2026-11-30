@@ -2,18 +2,1243 @@
   "schema_version": 1,
   "entries": [
     {
+      "req_id": "REQ-ABI-001",
+      "req_name": "Pure C at every .so boundary \u2014 opaque handles and explicit ownership",
+      "functions": [
+        {
+          "name": "entropic_context_usage",
+          "file": "include/entropic/entropic.h",
+          "version": "2.1.8"
+        },
+        {
+          "name": "get_messages",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0 [reviewed]",
+          "via": [
+            "entropic_context_usage"
+          ]
+        },
+        {
+          "name": "queue_user_message",
+          "file": "src/core/engine.cpp",
+          "version": "2.1.10",
+          "via": [
+            "entropic_queue_user_message"
+          ]
+        },
+        {
+          "name": "clear_user_message_queue",
+          "file": "src/core/engine.cpp",
+          "version": "2.1.10",
+          "via": [
+            "entropic_clear_user_message_queue"
+          ]
+        },
+        {
+          "name": "entropic_context_usage",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.1.8"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "API version is queryable at runtime",
+          "file": "tests/unit/api/api_version_test.cpp"
+        },
+        {
+          "name": "Library version matches the canonical VERSION file",
+          "file": "tests/unit/api/api_version_test.cpp"
+        },
+        {
+          "name": "Compile-time API version matches runtime",
+          "file": "tests/unit/api/api_version_test.cpp"
+        },
+        {
+          "name": "entropic_plugin_api_version returns the wire version",
+          "file": "tests/unit/inference/inference_c_api_test.cpp"
+        },
+        {
+          "name": "entropic_inference_load catches exceptions and returns LOAD_FAILED",
+          "file": "tests/unit/inference/inference_c_api_test.cpp"
+        },
+        {
+          "name": "entropic_inference_generate catches backend exceptions",
+          "file": "tests/unit/inference/inference_c_api_test.cpp"
+        },
+        {
+          "name": "entropic_inference_free tolerates nullptr",
+          "file": "tests/unit/inference/inference_c_api_test.cpp"
+        },
+        {
+          "name": "entropic_inference_destroy with nullptr is a no-op",
+          "file": "tests/unit/inference/inference_c_api_test.cpp"
+        },
+        {
+          "name": "inference C ABI: exception paths + parse_params field sweep",
+          "file": "tests/unit/inference/inference_c_api_test.cpp"
+        },
+        {
+          "name": "C API handle lifecycle",
+          "file": "tests/unit/storage/c_interface_test.cpp"
+        },
+        {
+          "name": "C API NULL handle returns error",
+          "file": "tests/unit/storage/c_interface_test.cpp"
+        },
+        {
+          "name": "Storage handle round-trips a conversation through the C ABI",
+          "file": "tests/unit/storage/c_interface_test.cpp"
+        },
+        {
+          "name": "Storage handle exercises delegation create/complete/get through the C ABI",
+          "file": "tests/unit/storage/c_interface_test.cpp"
+        },
+        {
+          "name": "Storage handle saves snapshot + queries stats through the C ABI",
+          "file": "tests/unit/storage/c_interface_test.cpp"
+        },
+        {
+          "name": "Storage C ABI rejects every NULL-handle entry-point",
+          "file": "tests/unit/storage/c_interface_test.cpp"
+        },
+        {
+          "name": "Storage C ABI safely returns nullptr on create with NULL db_path",
+          "file": "tests/unit/storage/c_interface_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-ABI-002",
+      "req_name": "C++ exceptions never cross any .so boundary",
+      "functions": [
+        {
+          "name": "get_messages",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0 [reviewed]",
+          "via": [
+            "entropic_run"
+          ]
+        },
+        {
+          "name": "entropic_list_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "entropic_serialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "entropic_get_identity_config",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.15.0"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "entropic_configure_dir with empty string path returns an error code, not an exception",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_configure_dir on /dev/null subpath returns an error, not an exception",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_run_messages with malformed JSON returns GENERATE_FAILED",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-API-002",
+      "req_name": "Handle lifecycle \u2014 create, configure, destroy, NULL-safe teardown",
+      "functions": [
+        {
+          "name": "get_messages",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0 [reviewed]",
+          "via": [
+            "entropic_run"
+          ]
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "entropic_create rejects NULL out-pointer",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_destroy on NULL is a no-op",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "Create and destroy lifecycle",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "Double destroy is safe",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-API-004",
+      "req_name": "Three configure entry points, one shared body, one-shot per handle",
+      "functions": [
+        {
+          "name": "compaction_manager",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.3.27",
+          "via": [
+            "init_engine_and_interfaces",
+            "configure_common"
+          ]
+        },
+        {
+          "name": "AgentEngine",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8",
+          "via": [
+            "init_engine_and_interfaces",
+            "configure_common"
+          ]
+        },
+        {
+          "name": "register_directive_handlers",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4",
+          "via": [
+            "AgentEngine",
+            "init_engine_and_interfaces",
+            "configure_common"
+          ]
+        },
+        {
+          "name": "populate_tier_info",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.15.0",
+          "via": [
+            "wire_prompts_and_persistence",
+            "configure_common"
+          ]
+        },
+        {
+          "name": "sp_get_validation",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.1.5",
+          "via": [
+            "wire_hooks_and_validator",
+            "wire_prompts_and_persistence",
+            "configure_common"
+          ]
+        },
+        {
+          "name": "init_engine_and_interfaces",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.13.0 [reviewed]",
+          "via": [
+            "configure_common"
+          ]
+        },
+        {
+          "name": "wire_prompts_and_persistence",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.15.0",
+          "via": [
+            "configure_common"
+          ]
+        },
+        {
+          "name": "validate_prompt_sources",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.13.0"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "entropic_configure rejects NULL handle",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_configure_from_file rejects missing file",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_configure_dir on a tmp dir runs the loader path",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "Configure from JSON string",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "Configure with null JSON returns error",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "Double-configure on one handle is refused",
+          "file": "tests/unit/api/multi_handle_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-API-005",
+      "req_name": "Uniform precondition guard on every exported entry point",
+      "functions": [
+        {
+          "name": "entropic_context_usage",
+          "file": "include/entropic/entropic.h",
+          "version": "2.1.8"
+        },
+        {
+          "name": "entropic_session_context_usage",
+          "file": "include/entropic/entropic.h",
+          "version": "2.15.0"
+        },
+        {
+          "name": "entropic_json_schema_to_gbnf",
+          "file": "include/entropic/entropic.h",
+          "version": "2.15.0"
+        },
+        {
+          "name": "entropic_deserialize_mcp_keys",
+          "file": "include/entropic/entropic.h",
+          "version": "1.9.4"
+        },
+        {
+          "name": "entropic_audit_flush",
+          "file": "include/entropic/entropic.h",
+          "version": "1.9.5"
+        },
+        {
+          "name": "entropic_audit_count",
+          "file": "include/entropic/entropic.h",
+          "version": "1.9.5"
+        },
+        {
+          "name": "entropic_audit_read",
+          "file": "include/entropic/entropic.h",
+          "version": "1.9.5"
+        },
+        {
+          "name": "entropic_get_identity_config",
+          "file": "include/entropic/entropic.h",
+          "version": "2.15.0"
+        },
+        {
+          "name": "get_messages",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0 [reviewed]",
+          "via": [
+            "entropic_context_get"
+          ]
+        },
+        {
+          "name": "queue_user_message",
+          "file": "src/core/engine.cpp",
+          "version": "2.1.10",
+          "via": [
+            "entropic_queue_user_message"
+          ]
+        },
+        {
+          "name": "clear_user_message_queue",
+          "file": "src/core/engine.cpp",
+          "version": "2.1.10",
+          "via": [
+            "entropic_clear_user_message_queue"
+          ]
+        },
+        {
+          "name": "set_queue_observer",
+          "file": "src/core/engine.cpp",
+          "version": "2.1.10",
+          "via": [
+            "entropic_set_queue_observer"
+          ]
+        },
+        {
+          "name": "entropic_json_schema_to_gbnf",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "entropic_session_context_usage",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "entropic_context_usage",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.1.8"
+        },
+        {
+          "name": "entropic_grant_mcp_key",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        },
+        {
+          "name": "entropic_revoke_mcp_key",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        },
+        {
+          "name": "entropic_check_mcp_key",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        },
+        {
+          "name": "entropic_list_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "entropic_grant_mcp_key_from",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        },
+        {
+          "name": "entropic_serialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "entropic_deserialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        },
+        {
+          "name": "entropic_get_identity_config",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.15.0"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "entropic_list_mcp_servers on an unconfigured handle returns NULL",
+          "file": "tests/unit/api/entropic_mcp_test.cpp"
+        },
+        {
+          "name": "entropic_storage_close before any open is a safe no-op",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "v2.15.0: entropic_session_context_usage validates and reads one session",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "v2.15.0: entropic_json_schema_to_gbnf converts and refuses bad input",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "Load identity with null handle",
+          "file": "tests/unit/api/identity_api_test.cpp"
+        },
+        {
+          "name": "queue: NULL handle is rejected on every entry point",
+          "file": "tests/unit/api/message_queue_abi_test.cpp"
+        },
+        {
+          "name": "queue: clear on unconfigured handle is OK no-op",
+          "file": "tests/unit/api/message_queue_abi_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-API-008",
+      "req_name": "Single cross-boundary allocator pair and explicit ownership transfer",
+      "functions": [
+        {
+          "name": "entropic_audit_read",
+          "file": "include/entropic/entropic.h",
+          "version": "1.9.5"
+        },
+        {
+          "name": "entropic_get_identity_config",
+          "file": "include/entropic/entropic.h",
+          "version": "2.15.0"
+        },
+        {
+          "name": "get_messages",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0 [reviewed]",
+          "via": [
+            "entropic_context_get"
+          ]
+        },
+        {
+          "name": "entropic_list_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "entropic_serialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "entropic_get_identity_config",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.15.0"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "entropic_alloc / entropic_free round-trip",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "Grammar register and get round-trip",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "MCP key serialize/deserialize round-trip",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "List identities returns JSON array",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-API-009",
+      "req_name": "Run entry-point family, result contract, and cross-thread interruptibility",
+      "functions": [
+        {
+          "name": "get_messages",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0 [reviewed]",
+          "via": [
+            "entropic_run"
+          ]
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "gh#93: entropic_interrupt stops a long run early (cancel-bridge)",
+          "file": "tests/model/test_gh93_behavioral.cpp"
+        },
+        {
+          "name": "entropic_run rejects NULL handle",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_run on unconfigured handle returns INVALID_STATE",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_run_streaming rejects NULL handle",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_run_messages with null args returns INVALID_ARGUMENT",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "entropic_run_messages with malformed JSON returns GENERATE_FAILED",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "entropic_run_messages: image without vision tier \u2192 NO_VISION_TIER",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "entropic_run_messages_streaming validates args",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "gh#144: a second turn cannot start while one is in flight",
+          "file": "tests/unit/core/turn_exclusion_test.cpp"
+        },
+        {
+          "name": "gh#144: exactly one of many racing claimants wins",
+          "file": "tests/unit/core/turn_exclusion_test.cpp"
+        },
+        {
+          "name": "gh#144: run_turn nested under an outer claim does not release it",
+          "file": "tests/unit/core/turn_exclusion_test.cpp"
+        },
+        {
+          "name": "gh#144: an unclaimed run_turn still reports itself running",
+          "file": "tests/unit/core/turn_exclusion_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-API-010",
+      "req_name": "Observer and callback slots survive configure and fire uniformly",
+      "functions": [
+        {
+          "name": "get_messages",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0 [reviewed]",
+          "via": [
+            "entropic_run"
+          ]
+        },
+        {
+          "name": "set_queue_observer",
+          "file": "src/core/engine.cpp",
+          "version": "2.1.10",
+          "via": [
+            "entropic_set_queue_observer"
+          ]
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "entropic_set_stream_observer succeeds on created handle (pre-configure stash)",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_set_state_observer stashes on unconfigured handle",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_set_critique_callbacks stashes on unconfigured handle",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_set_queue_observer stashes on unconfigured handle",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "entropic_set_delegation_callbacks succeeds on created handle",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "queue: observer registration is allowed pre-configure",
+          "file": "tests/unit/api/message_queue_abi_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-API-013",
+      "req_name": "Identity frontmatter threaded into config before the orchestrator snapshot",
+      "functions": [
+        {
+          "name": "AgentEngine",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8",
+          "via": [
+            "build_directive_hooks",
+            "wire_tool_executor"
+          ]
+        },
+        {
+          "name": "register_directive_handlers",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4",
+          "via": [
+            "AgentEngine",
+            "build_directive_hooks",
+            "wire_tool_executor"
+          ]
+        },
+        {
+          "name": "thread_frontmatter_sampler",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "apply_identity_frontmatter",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.7.3"
+        },
+        {
+          "name": "extract_phases",
+          "file": "src/prompts/manager.cpp",
+          "version": "2.14.8",
+          "via": [
+            "extract_identity_fields",
+            "load_identity",
+            "cache_tier_allowed_tools"
+          ]
+        },
+        {
+          "name": "extract_identity_flags",
+          "file": "src/prompts/manager.cpp",
+          "version": "2.15.0",
+          "via": [
+            "extract_identity_fields",
+            "load_identity",
+            "cache_tier_allowed_tools"
+          ]
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "Raw grammar string takes precedence over grammar_key",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        },
+        {
+          "name": "Unknown grammar_key leaves unconstrained",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        },
+        {
+          "name": "Frontmatter grammar with .gbnf extension normalized",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        },
+        {
+          "name": "Frontmatter grammar without extension used as-is",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        },
+        {
+          "name": "grammar_key takes precedence over frontmatter",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-COMPACT-002",
+      "req_name": "Fill-gated tool-result pruning and persistent context anchors",
+      "functions": [
+        {
+          "name": "reinject_context_anchors",
+          "file": "include/entropic/core/engine.h",
+          "version": "1.8.4"
+        },
+        {
+          "name": "begin_loop_preamble",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "run_loop",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "reinject_context_anchors",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "dir_prune",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4"
+        },
+        {
+          "name": "dir_anchor",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "prune_tool_results stubs old results",
+          "file": "tests/unit/core/context_manager_test.cpp"
+        },
+        {
+          "name": "prune_tool_results keeps recent count",
+          "file": "tests/unit/core/context_manager_test.cpp"
+        },
+        {
+          "name": "prune_old_tool_results TTL-based at high context fill",
+          "file": "tests/unit/core/context_manager_test.cpp"
+        },
+        {
+          "name": "prune_old_tool_results is a no-op below warning threshold",
+          "file": "tests/unit/core/context_manager_test.cpp"
+        },
+        {
+          "name": "prune_old_tool_results engages once fill crosses threshold",
+          "file": "tests/unit/core/context_manager_test.cpp"
+        },
+        {
+          "name": "Context warning injected at threshold",
+          "file": "tests/unit/core/context_manager_test.cpp"
+        },
+        {
+          "name": "Context warning not repeated same iteration",
+          "file": "tests/unit/core/context_manager_test.cpp"
+        },
+        {
+          "name": "Context anchors persist across runs",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "directive handlers cover the remaining types",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "v2.14.7: a session's context anchor does not reach another session",
+          "file": "tests/unit/mcp/directive_wiring_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-001",
+      "req_name": "Delegation admission guards reject before a child loop runs",
+      "functions": [
+        {
+          "name": "is_delegation_cycle",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.0.6-rc16"
+        },
+        {
+          "name": "delegation_pair_block_reason",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "is_delegation_cycle",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.6-rc16"
+        },
+        {
+          "name": "is_delegation_repeat_blocked",
+          "file": "src/core/engine.cpp",
+          "version": "2.3.0"
+        },
+        {
+          "name": "delegation_pair_key",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7",
+          "via": [
+            "delegation_pair_block_reason"
+          ]
+        },
+        {
+          "name": "push_delegation_rejected",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "push_delegation_cycle_rejected",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.6-rc16"
+        },
+        {
+          "name": "push_delegation_repeat_blocked",
+          "file": "src/core/engine.cpp",
+          "version": "2.3.0"
+        },
+        {
+          "name": "push_delegation_pair_blocked",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "push_delegation_isolation_unsafe",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "reject_repeated_delegation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "delegation rejected at MAX_DELEGATION_DEPTH",
+          "file": "tests/unit/core/auto_chain_test.cpp"
+        },
+        {
+          "name": "is_delegation_cycle flags ancestor reuse",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "is_delegation_repeat_blocked enforces consecutive cap",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "max_consecutive_failed_delegations is configurable",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "delegation guards reject depth/cycle/repeat/pipeline-depth",
+          "file": "tests/unit/core/engine_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-002",
+      "req_name": "Delegation lifecycle from preconditions to result fold-back",
+      "functions": [
+        {
+          "name": "build_resumed_child_context",
+          "file": "include/entropic/core/delegation.h",
+          "version": "2.1.6"
+        },
+        {
+          "name": "create_storage_record",
+          "file": "include/entropic/core/delegation.h",
+          "version": "1.8.8"
+        },
+        {
+          "name": "set_todo_callbacks",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.14.8"
+        },
+        {
+          "name": "get_repo_dir_locked",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.13.0",
+          "via": [
+            "get_repo_dir",
+            "resolve_session_root"
+          ]
+        },
+        {
+          "name": "fetch_resume_payload",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.1.6"
+        },
+        {
+          "name": "run_pending_delegation",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.1.6"
+        },
+        {
+          "name": "extract_summary",
+          "file": "src/core/delegation.cpp",
+          "version": "2.9.10"
+        },
+        {
+          "name": "create_storage_record",
+          "file": "src/core/delegation.cpp",
+          "version": "1.8.8"
+        },
+        {
+          "name": "save_child_conversation",
+          "file": "src/core/delegation.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "complete_storage_record",
+          "file": "src/core/delegation.cpp",
+          "version": "1.8.8"
+        },
+        {
+          "name": "run_child",
+          "file": "src/core/delegation.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "build_child_result",
+          "file": "src/core/delegation.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "persist_run_conversation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "fire_delegate_pre_hook",
+          "file": "src/core/engine.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "configure_delegation_manager",
+          "file": "src/core/engine.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "run_pending_delegation",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "v2.14.8: a delegated child's todo list does not touch the lead's",
+          "file": "tests/model/test_v2148_child_todo_scope.cpp"
+        },
+        {
+          "name": "execute_delegation returns error for unknown tier",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "child context has correct depth",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "child context has fresh messages",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "completion instructions injected for explicit_completion",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "extract_summary prefers explicit completion summary",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "extract_summary falls back to last assistant message",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "extract_summary returns placeholder when no response",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "todo list saved and restored across delegation",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "v2.14.8: a delegated child gets its own state scope, released after",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "start_cb ACCEPT lets delegation proceed",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "start_cb REJECT aborts delegation before child loop runs",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "execute_resume_delegation handles seed history variants",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "execute_resume_delegation precondition rejections",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "v2.14.7: a delegation persists its child conversation",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "Storage interface lifecycle integration",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "Exception shields treat throwing callbacks as REJECT",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "v2.14.7: a run saves its transcript to its root conversation",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "resume_delegation failure paths surface typed errors",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#182: a model-supplied max_turns bounds the delegated child",
+          "file": "tests/unit/core/engine_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-003",
+      "req_name": "Relay-single-delegate promotion with coverage-gap suppression",
+      "functions": [
+        {
+          "name": "build_child_result",
+          "file": "src/core/delegation.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "dir_complete",
+          "file": "src/core/engine.cpp",
+          "version": "2.1.4"
+        },
+        {
+          "name": "log_relay_status",
+          "file": "src/core/engine.cpp",
+          "version": "2.1.1-rc1"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "v2.14.8: a lead's completion summary is written to the person who asked",
+          "file": "tests/model/test_v2148_complete_voice.cpp"
+        },
+        {
+          "name": "coverage_gap absent \u2192 result fields stay default",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "relay_single_delegate registers tier",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "budget_exhausted child is relayed partial to lead (E2)",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "dir_complete: hook rejection + coverage_gap metadata",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "validation_provider variants are all non-fatal",
+          "file": "tests/unit/core/engine_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-004",
+      "req_name": "Sequential pipeline with forward carry and per-stage reporting",
+      "functions": [
+        {
+          "name": "set_stage_hooks",
+          "file": "include/entropic/core/delegation.h",
+          "version": "2.15.0"
+        },
+        {
+          "name": "set_stage_hooks",
+          "file": "src/core/delegation.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "run_pipeline_stage",
+          "file": "src/core/delegation.cpp",
+          "version": "2.15.0"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "v2.15.0: each pipeline stage fires the delegation hooks",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "pipeline executes stages sequentially",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "pipeline forwards prior stage output as context",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "pipeline start_cb fires once with is_pipeline=1",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "pipeline start_cb REJECT skips all stages",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "Pipeline mid-stream failure paths break the loop",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "gh#125: execute_pipeline populates stage_log with per-stage results",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-DELEG-005",
+      "req_name": "Opt-in delegation sandbox isolation, wired end to end",
+      "functions": [
+        {
+          "name": "get_repo_dir_locked",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.13.0",
+          "via": [
+            "get_repo_dir",
+            "resolve_session_root"
+          ]
+        },
+        {
+          "name": "push_delegation_isolation_unsafe",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "facade_session_root",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.13.0"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "gh#160 delegation.isolation parses, and a bad mode is refused",
+          "file": "tests/unit/config/loader_test.cpp"
+        },
+        {
+          "name": "gh#160: sibling delegations get distinct sandbox ids",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "gh#160: a nested delegation restores its parent's sandbox",
+          "file": "tests/unit/core/delegation_manager_test.cpp"
+        },
+        {
+          "name": "gh#160: next_delegation_id never repeats",
+          "file": "tests/unit/core/sandbox_test.cpp"
+        },
+        {
+          "name": "gh#160: set_working_dir_all moves every in-process server",
+          "file": "tests/unit/mcp/server_manager_test.cpp"
+        },
+        {
+          "name": "gh#160: only an explicit readOnlyHint counts as read-only",
+          "file": "tests/unit/mcp/server_manager_test.cpp"
+        }
+      ]
+    },
+    {
       "req_id": "REQ-DELEG-006",
       "req_name": "Explicit delegation context, required-context tiers, resume by target",
       "functions": [
         {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.7"
+          "name": "resolve_latest_for_target",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0"
         },
         {
-          "name": "pipeline_rejection",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.0"
+          "name": "extract_context_refs",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.13.0"
         }
       ],
       "reviewers": [
@@ -47,6 +1272,460 @@
         {
           "name": "gh#162: a requires_context tier refuses a contextless delegation",
           "file": "tests/unit/mcp/servers/entropic_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-HOOK-002",
+      "req_name": "Engine fires hooks at every lifecycle boundary, including a vetoable completion",
+      "functions": [
+        {
+          "name": "set_state",
+          "file": "include/entropic/core/engine.h",
+          "version": "1.8.4"
+        },
+        {
+          "name": "fire_context_usage_hook",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.15.0"
+        },
+        {
+          "name": "run_interrupted",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.13.0",
+          "via": [
+            "loop"
+          ]
+        },
+        {
+          "name": "set_hooks",
+          "file": "include/entropic/inference/orchestrator.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "fire_context_assemble_hook",
+          "file": "src/core/engine.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "loop",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0 [reviewed]"
+        },
+        {
+          "name": "fire_context_usage_hook",
+          "file": "src/core/engine.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "prepare_iteration_context",
+          "file": "src/core/engine.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "execute_iteration",
+          "file": "src/core/engine.cpp",
+          "version": "2.15.0 [reviewed 3]"
+        },
+        {
+          "name": "dir_complete",
+          "file": "src/core/engine.cpp",
+          "version": "2.1.4"
+        },
+        {
+          "name": "fire_delegate_pre_hook",
+          "file": "src/core/engine.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "set_hooks",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "fire_vram_pressure",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "hook dispatch: info / PRE_GENERATE cancel / POST_GENERATE rewrite / ON_ERROR",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "dir_complete: hook rejection + coverage_gap metadata",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "v2.15.0: each pipeline stage fires ON_DELEGATE with a valid payload",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "v2.15.0: ON_CONTEXT_USAGE reports the session's context after a generation",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "Hook registered at correct priority",
+          "file": "tests/unit/core/validation_hook_test.cpp"
+        },
+        {
+          "name": "Detach removes hook",
+          "file": "tests/unit/core/validation_hook_test.cpp"
+        },
+        {
+          "name": "Hook transforms content when violations found",
+          "file": "tests/unit/core/validation_hook_test.cpp"
+        },
+        {
+          "name": "Attach with null hook interface returns error",
+          "file": "tests/unit/core/validation_hook_test.cpp"
+        },
+        {
+          "name": "v2.14.7: the orchestrator hands the hook dispatch to its backends",
+          "file": "tests/unit/inference/orchestrator_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-001",
+      "req_name": "Tier resolution contract and per-tier loop overrides",
+      "functions": [
+        {
+          "name": "has_tier",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.8.0"
+        },
+        {
+          "name": "get_tier_allowed_tools",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.9.19"
+        },
+        {
+          "name": "tier_system_prompt",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.14.7"
+        },
+        {
+          "name": "set_handoff_rules",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.0.2"
+        },
+        {
+          "name": "tier_requires_explicit_completion",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.0.6-rc16"
+        },
+        {
+          "name": "system_prompt_copy",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.13.0",
+          "via": [
+            "seed_system_prompt_for_tier"
+          ]
+        },
+        {
+          "name": "tier_resolution",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.6"
+        },
+        {
+          "name": "sync_identity_overrides",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "begin_loop_preamble",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "run_loop",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "tier_requires_explicit_completion",
+          "file": "src/core/engine.cpp",
+          "version": "2.0.6-rc16.1"
+        },
+        {
+          "name": "get_messages",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0 [reviewed]",
+          "via": [
+            "run_as_inner",
+            "entropic_run_session_as"
+          ]
+        },
+        {
+          "name": "pop_queued_user_message",
+          "file": "src/core/engine.cpp",
+          "version": "2.1.10",
+          "via": [
+            "run_drain_loop",
+            "run_turn_as"
+          ]
+        },
+        {
+          "name": "fire_queue_consumed",
+          "file": "src/core/engine.cpp",
+          "version": "2.1.10",
+          "via": [
+            "run_drain_loop",
+            "run_turn_as"
+          ]
+        },
+        {
+          "name": "set_tier_info",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "has_tier",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "v2.14.8: a routed lead's identity caps its iterations in every turn",
+          "file": "tests/model/test_v2148_routed_overrides.cpp"
+        },
+        {
+          "name": "tier_requires_explicit_completion honours tier resolver",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "max_iterations override caps loop before global limit",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "set_handoff_rules wires internal tier resolver trampolines",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "has_tier reflects set_tier_info (gh#99)",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#123 part 4: ChildContextInfo.max_consecutive_empty_turns_override wired through engine",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#183: a tier's identity overrides reach a top-level run",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "v2.14.8: a routed lead honours its identity's max_iterations",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "v2.14.8: a tier change re-scopes the identity's loop limits",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "Engine state reminder honors per-identity max_iterations override",
+          "file": "tests/unit/core/response_generator_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-002",
+      "req_name": "Identity lifecycle separates immutable static from dynamic identities",
+      "functions": [
+        {
+          "name": "entropic_reload_identities",
+          "file": "include/entropic/entropic.h",
+          "version": "2.15.0"
+        },
+        {
+          "name": "entropic_get_identity_config",
+          "file": "include/entropic/entropic.h",
+          "version": "2.15.0"
+        },
+        {
+          "name": "entropic_reload_identities",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "entropic_get_identity_config",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.15.0"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "v2.15.0: entropic_get_identity_config returns role, tools and flags",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "create duplicate rejected",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "create exceeds max rejected",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "create registers MCP keys",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "create with allow_dynamic=false rejected",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "update static rejected",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "update refreshes MCP keys",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "destroy static rejected",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "destroy in-use rejected",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "destroy unregisters MCP keys",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "cache invalidator fires on create/update/destroy",
+          "file": "tests/unit/core/identity_manager_test.cpp"
+        },
+        {
+          "name": "uppercase name rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "name with spaces rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "leading digit rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "empty name rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "name too long rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "reserved names rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "special chars rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "empty focus rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "nonexistent grammar_id rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "phase negative tokens rejected",
+          "file": "tests/unit/core/identity_validation_test.cpp"
+        },
+        {
+          "name": "v2.15.0: require_tool_call in identity frontmatter is parsed",
+          "file": "tests/unit/prompts/prompt_parse_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-003",
+      "req_name": "Handoff rules and auto-chain continuation",
+      "functions": [
+        {
+          "name": "set_handoff_rules",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.0.2"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "should_auto_chain false when no locked tier",
+          "file": "tests/unit/core/auto_chain_test.cpp"
+        },
+        {
+          "name": "auto_chain child sets COMPLETE at depth > 0",
+          "file": "tests/unit/core/auto_chain_test.cpp"
+        },
+        {
+          "name": "auto_chain root fires tier change at depth 0",
+          "file": "tests/unit/core/auto_chain_test.cpp"
+        },
+        {
+          "name": "auto_chain does not fire without config",
+          "file": "tests/unit/core/auto_chain_test.cpp"
+        },
+        {
+          "name": "set_handoff_rules wires internal tier resolver trampolines",
+          "file": "tests/unit/core/engine_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-IDEN-004",
+      "req_name": "An identity's active phase sets the sampler fields it declares",
+      "functions": [
+        {
+          "name": "dir_phase",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "declared_phases",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "v2.14.8: a bundled identity's phases reach the engine",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "v2.14.8: phase_change applies the phase to the next generation",
+          "file": "tests/unit/mcp/phase_apply_test.cpp"
+        },
+        {
+          "name": "v2.14.8: an undeclared phase is refused and named to the model",
+          "file": "tests/unit/mcp/phase_apply_test.cpp"
         }
       ]
     },
@@ -112,6 +1791,10 @@
           "file": "tests/unit/inference/backend_real_model_smoke_test.cpp"
         },
         {
+          "name": "v2.15.0: a mismatched mmproj fails activation instead of continuing text-only",
+          "file": "tests/unit/inference/mmproj_mismatch_test.cpp"
+        },
+        {
           "name": "LlamaCppBackend::load against a vocab-only GGUF exercises do_load",
           "file": "tests/unit/inference/vocab_only_smoke_test.cpp"
         },
@@ -144,21 +1827,47 @@
           ]
         },
         {
+          "name": "finish_activation",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.15.0",
+          "via": [
+            "do_load_active"
+          ]
+        },
+        {
           "name": "do_load_active",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "do_unload",
+          "name": "init_mmproj_if_configured",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.8"
+          "version": "2.15.0",
+          "via": [
+            "finish_activation",
+            "do_load_active"
+          ]
         },
         {
-          "name": "invalidate_all_resident_kv",
+          "name": "do_unload",
           "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "init_mmproj_if_configured",
+          "file": "src/inference/llama_cpp_backend.h",
+          "version": "2.15.0",
+          "via": [
+            "finish_activation",
+            "do_load_active"
+          ]
+        },
+        {
+          "name": "finish_activation",
+          "file": "src/inference/llama_cpp_backend.h",
           "version": "2.13.0",
           "via": [
-            "do_unload"
+            "do_load_active"
           ]
         },
         {
@@ -210,9 +1919,9 @@
       "req_name": "All generation shapes share one render, sample and parse path",
       "functions": [
         {
-          "name": "do_generate",
+          "name": "do_generate_text_only",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.12.0"
+          "version": "2.13.2"
         },
         {
           "name": "do_complete",
@@ -229,6 +1938,10 @@
           "file": "tests/model/test_gh98_batch.cpp"
         },
         {
+          "name": "v2.15.0: the generation summary appends ttft only when measured",
+          "file": "tests/unit/inference/generation_summary_test.cpp"
+        },
+        {
           "name": "Orchestrator generate_streaming error + routing + fallback paths",
           "file": "tests/unit/inference/orchestrator_test.cpp"
         }
@@ -239,9 +1952,18 @@
       "req_name": "Every decode path honours cooperative cancellation within one token",
       "functions": [
         {
-          "name": "create_sampler",
+          "name": "format_generation_summary",
+          "file": "src/inference/generation_summary.h",
+          "version": "2.15.0",
+          "via": [
+            "finalize_result",
+            "run_sampling_loop"
+          ]
+        },
+        {
+          "name": "step_token",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.8 [reviewed 2]",
+          "version": "2.12.0",
           "via": [
             "do_generate_streaming_text_only"
           ]
@@ -250,23 +1972,6 @@
           "name": "generate_after_prefill",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.6"
-        },
-        {
-          "name": "fill_batch_cell",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.0",
-          "via": [
-            "step_token",
-            "do_generate_streaming_text_only"
-          ]
-        },
-        {
-          "name": "invalidate_all_resident_kv",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0",
-          "via": [
-            "generate_mtp"
-          ]
         },
         {
           "name": "bind_session_slot",
@@ -287,10 +1992,11 @@
           "version": "2.13.2"
         },
         {
-          "name": "spec_error",
+          "name": "spec_cleanup",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.11.0",
+          "version": "2.15.0",
           "via": [
+            "mtp_run_from_tokens",
             "generate_mtp"
           ]
         },
@@ -306,7 +2012,7 @@
         {
           "name": "mtp_init_decoder",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.8",
+          "version": "2.15.0",
           "via": [
             "mtp_init_run",
             "mtp_run_from_tokens",
@@ -342,6 +2048,25 @@
           "name": "generate_mtp",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.8 [reviewed 2]"
+        },
+        {
+          "name": "deactivate_current_if_needed",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7",
+          "via": [
+            "get_model",
+            "generate_streaming"
+          ]
+        },
+        {
+          "name": "fire_residency_observer",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.2.4",
+          "via": [
+            "activate_and_track",
+            "get_model",
+            "generate_streaming"
+          ]
         }
       ],
       "reviewers": [
@@ -392,14 +2117,6 @@
           "name": "with_thinking_guard",
           "file": "src/inference/llama_cpp_backend.h",
           "version": "2.14.7"
-        },
-        {
-          "name": "tokenize_special",
-          "file": "src/inference/llama_cpp_backend.h",
-          "version": "2.14.7",
-          "via": [
-            "with_thinking_guard"
-          ]
         }
       ],
       "reviewers": [
@@ -449,6 +2166,136 @@
       ]
     },
     {
+      "req_id": "REQ-INFER-007",
+      "req_name": "Named grammars are registered, validated, and resolved by a fixed precedence",
+      "functions": [
+        {
+          "name": "warn_tier_grammars_step",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "deactivate_current_if_needed",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7",
+          "via": [
+            "get_model",
+            "generate_streaming"
+          ]
+        },
+        {
+          "name": "load_bundled_grammars",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.0.6"
+        },
+        {
+          "name": "load_grammars_from",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.0.6"
+        },
+        {
+          "name": "refuse_unresolved_batch_grammars",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "fire_residency_observer",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.2.4",
+          "via": [
+            "activate_and_track",
+            "get_model",
+            "generate_streaming"
+          ]
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "gh#95: identity grammar: field constrains that tier's output",
+          "file": "tests/model/test_gh95_identity_grammar.cpp"
+        },
+        {
+          "name": "gh#154 a tier grammar stem that resolves still configures",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "gh#154 grammar search paths mirror the runtime lookup",
+          "file": "tests/unit/config/validate_test.cpp"
+        },
+        {
+          "name": "gh#154 every bundled identity grammar stem resolves",
+          "file": "tests/unit/config/validate_test.cpp"
+        },
+        {
+          "name": "grammar_key resolved to content",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        },
+        {
+          "name": "Raw grammar string takes precedence over grammar_key",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        },
+        {
+          "name": "Unknown grammar_key leaves unconstrained",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        },
+        {
+          "name": "Frontmatter grammar with .gbnf extension normalized",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        },
+        {
+          "name": "grammar_key takes precedence over frontmatter",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        },
+        {
+          "name": "No grammar set leaves generation unconstrained",
+          "file": "tests/unit/inference/grammar_orchestrator_test.cpp"
+        },
+        {
+          "name": "Register grammar from in-memory string",
+          "file": "tests/unit/inference/grammar_registry_test.cpp"
+        },
+        {
+          "name": "Duplicate key registration fails",
+          "file": "tests/unit/inference/grammar_registry_test.cpp"
+        },
+        {
+          "name": "Invalid grammar registered with error metadata",
+          "file": "tests/unit/inference/grammar_registry_test.cpp"
+        },
+        {
+          "name": "Validate accepts well-formed GBNF",
+          "file": "tests/unit/inference/grammar_registry_test.cpp"
+        },
+        {
+          "name": "Validate rejects malformed GBNF",
+          "file": "tests/unit/inference/grammar_registry_test.cpp"
+        },
+        {
+          "name": "Load bundled grammars from directory",
+          "file": "tests/unit/inference/grammar_registry_test.cpp"
+        },
+        {
+          "name": "Register grammar from file",
+          "file": "tests/unit/inference/grammar_registry_test.cpp"
+        },
+        {
+          "name": "Concurrent register and get are thread-safe",
+          "file": "tests/unit/inference/grammar_registry_test.cpp"
+        },
+        {
+          "name": "gh#154 a tier grammar that is not registered refuses the run",
+          "file": "tests/unit/inference/tier_grammar_gate_test.cpp"
+        },
+        {
+          "name": "gh#154 a REQUEST-level grammar_key miss still fails open",
+          "file": "tests/unit/inference/tier_grammar_gate_test.cpp"
+        }
+      ]
+    },
+    {
       "req_id": "REQ-INFER-008",
       "req_name": "Every declared grammar source reaches the sampler and exactly one wins",
       "functions": [
@@ -456,11 +2303,6 @@
           "name": "tool_grammar_for",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.7 [reviewed 2]"
-        },
-        {
-          "name": "tool_trigger_count",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.8"
         },
         {
           "name": "staged_tool_grammar",
@@ -486,6 +2328,40 @@
           "name": "staged_tool_grammar",
           "file": "src/inference/llama_cpp_backend.h",
           "version": "2.14.8"
+        },
+        {
+          "name": "deactivate_current_if_needed",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7",
+          "via": [
+            "get_model",
+            "generate_streaming"
+          ]
+        },
+        {
+          "name": "finish_generation",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "fire_residency_observer",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.2.4",
+          "via": [
+            "activate_and_track",
+            "get_model",
+            "generate_streaming"
+          ]
+        },
+        {
+          "name": "json_schema_to_gbnf",
+          "file": "src/inference/schema_grammar.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "json_schema_to_gbnf",
+          "file": "src/inference/schema_grammar.h",
+          "version": "2.15.0"
         }
       ],
       "reviewers": [
@@ -535,9 +2411,22 @@
       "req_name": "Tool staging drives a native render whose parse context is captured",
       "functions": [
         {
+          "name": "apply_chat_template",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.15.0",
+          "via": [
+            "render_prompt"
+          ]
+        },
+        {
+          "name": "set_active_tools",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.7.0"
+        },
+        {
           "name": "log_tool_render",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.8",
+          "version": "2.15.0",
           "via": [
             "render_with_tools"
           ]
@@ -545,7 +2434,20 @@
         {
           "name": "render_with_tools",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.8 [reviewed 2]"
+          "version": "2.15.0"
+        },
+        {
+          "name": "parse_response",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "apply_chat_template_lowlevel",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.6.1",
+          "via": [
+            "render_with_tools"
+          ]
         },
         {
           "name": "log_tool_render",
@@ -571,9 +2473,116 @@
       ]
     },
     {
+      "req_id": "REQ-INFER-010",
+      "req_name": "One template-first / adapter-second rule parses every raw emission",
+      "functions": [
+        {
+          "name": "active_tools_json",
+          "file": "src/inference/llama_cpp_backend.h",
+          "version": "2.10.0",
+          "via": [
+            "apply_fenced_fallbacks"
+          ]
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "gh#87 diag: multi-parameter tool call \u2014 gemma4 (dedicated PEG)",
+          "file": "tests/model/test_gh87_multiparam_diag.cpp"
+        },
+        {
+          "name": "gh#93: autoparser family parses a multi-parameter tool call",
+          "file": "tests/model/test_gh93_behavioral.cpp"
+        },
+        {
+          "name": "Model output is correctly parsed into tool calls",
+          "file": "tests/model/test_tool_call_parsing.cpp"
+        },
+        {
+          "name": "gh#137 an empty turn is attributed to its real cause",
+          "file": "tests/unit/inference/empty_content_diagnosis_test.cpp"
+        },
+        {
+          "name": "gh#159 a turn whose whole output was a tool call is not a fault",
+          "file": "tests/unit/inference/empty_content_diagnosis_test.cpp"
+        },
+        {
+          "name": "v2.15.0: a pipeline call whose template parse dropped task keeps the adapter's complete call",
+          "file": "tests/unit/inference/response_parse_prefer_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-011",
+      "req_name": "Reasoning-block markers are declared once per model family",
+      "functions": [
+        {
+          "name": "deactivate_current_if_needed",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7",
+          "via": [
+            "get_model",
+            "generate_streaming"
+          ]
+        },
+        {
+          "name": "fire_residency_observer",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.2.4",
+          "via": [
+            "activate_and_track",
+            "get_model",
+            "generate_streaming"
+          ]
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "gh#94: enable_thinking:false suppresses think blocks (facade)",
+          "file": "tests/model/test_gh93_behavioral.cpp"
+        },
+        {
+          "name": "Think block handling",
+          "file": "tests/unit/inference/adapter_base_test.cpp"
+        },
+        {
+          "name": "Nemotron3 reasoning-trace stripping",
+          "file": "tests/unit/inference/nemotron3_adapter_test.cpp"
+        },
+        {
+          "name": "gh#108 the adapter a gemma4 tier resolves to strips its own marker",
+          "file": "tests/unit/inference/thinking_markers_test.cpp"
+        },
+        {
+          "name": "gh#108 the gemma4 adapter and the stream filter agree on markers",
+          "file": "tests/unit/inference/thinking_markers_test.cpp"
+        },
+        {
+          "name": "gh#108 StreamThinkFilter suppresses the family's marker live",
+          "file": "tests/unit/inference/thinking_markers_test.cpp"
+        }
+      ]
+    },
+    {
       "req_id": "REQ-INFER-015",
       "req_name": "MTP speculative decode fails loud and never silently falls back",
       "functions": [
+        {
+          "name": "format_generation_summary",
+          "file": "src/inference/generation_summary.h",
+          "version": "2.15.0",
+          "via": [
+            "spec_finalize",
+            "mtp_run_from_tokens",
+            "generate_mtp"
+          ]
+        },
         {
           "name": "build_cparams",
           "file": "src/inference/llama_cpp_backend.cpp",
@@ -582,6 +2591,11 @@
             "build_mtp_head",
             "setup_mtp_draft"
           ]
+        },
+        {
+          "name": "effective_n_draft",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.11.0"
         },
         {
           "name": "setup_mtp_draft",
@@ -607,14 +2621,6 @@
           ]
         },
         {
-          "name": "invalidate_all_resident_kv",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0",
-          "via": [
-            "generate_mtp"
-          ]
-        },
-        {
           "name": "bind_session_slot",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.12.0",
@@ -623,10 +2629,11 @@
           ]
         },
         {
-          "name": "spec_error",
+          "name": "spec_cleanup",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.11.0",
+          "version": "2.15.0",
           "via": [
+            "mtp_run_from_tokens",
             "generate_mtp"
           ]
         },
@@ -640,14 +2647,9 @@
           ]
         },
         {
-          "name": "mtp_run_draft",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0"
-        },
-        {
           "name": "mtp_decode_and_process",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.9.0"
+          "version": "2.15.0"
         },
         {
           "name": "mtp_accept_round",
@@ -660,7 +2662,7 @@
         {
           "name": "mtp_process_chunk",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.9.0"
+          "version": "2.15.0"
         },
         {
           "name": "mtp_prefill_and_seed",
@@ -670,7 +2672,7 @@
         {
           "name": "mtp_init_decoder",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.8",
+          "version": "2.15.0",
           "via": [
             "mtp_init_run",
             "mtp_run_from_tokens",
@@ -684,14 +2686,6 @@
           "via": [
             "mtp_run_from_tokens",
             "generate_mtp"
-          ]
-        },
-        {
-          "name": "mtp_log_progress",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.7",
-          "via": [
-            "mtp_run_loop"
           ]
         },
         {
@@ -802,19 +2796,14 @@
       "req_name": "Speculative decoding is gated on compatibility and must not change the output",
       "functions": [
         {
-          "name": "do_generate_speculative",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11 [reviewed]"
-        },
-        {
           "name": "spec_build_batch",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.1.11"
+          "version": "2.15.0"
         },
         {
-          "name": "spec_run_draft",
+          "name": "spec_decode_both",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0"
+          "version": "2.15.0"
         },
         {
           "name": "spec_emit_token",
@@ -822,12 +2811,12 @@
           "version": "2.9.2"
         },
         {
-          "name": "spec_ckpt_save_tgt",
+          "name": "spec_ckpt_restore_dft",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.1.11"
         },
         {
-          "name": "spec_ckpt_restore_dft",
+          "name": "spec_rollback_partial",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.1.11"
         },
@@ -837,7 +2826,7 @@
           "version": "2.1.11 [reviewed]"
         },
         {
-          "name": "spec_prepare_draft",
+          "name": "spec_accept_round",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.3.7"
         },
@@ -849,7 +2838,7 @@
         {
           "name": "spec_init_sampler_and_decoder",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.8"
+          "version": "2.15.0"
         },
         {
           "name": "spec_run_from_tokens",
@@ -860,6 +2849,21 @@
           "name": "generate_speculative_with_draft",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.8 [reviewed 2]"
+        },
+        {
+          "name": "run_generate_dispatch",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.9.4"
+        },
+        {
+          "name": "try_speculative_route",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.9.4"
+        },
+        {
+          "name": "resolve_target_model",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.1.11"
         }
       ],
       "reviewers": [
@@ -909,6 +2913,16 @@
       "req_name": "Same-prefix batch generation is gated, per-request-constrained and seq-safe",
       "functions": [
         {
+          "name": "batch_error_result",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.8.0"
+        },
+        {
+          "name": "prepare_batch_seqs",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.13.0"
+        },
+        {
           "name": "prefill_shared_and_fanout",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.13.0"
@@ -929,8 +2943,18 @@
           "version": "2.8.0"
         },
         {
-          "name": "release_temp_seqs",
+          "name": "run_batched_decode",
           "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "generate_batch",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "stage_batch_arms",
+          "file": "src/inference/orchestrator.cpp",
           "version": "2.13.0"
         }
       ],
@@ -957,14 +2981,92 @@
       "req_name": "Model pool dedup and VRAM residency policy govern which tier is resident",
       "functions": [
         {
+          "name": "fall_back_to_weights_estimate",
+          "file": "include/entropic/inference/orchestrator.h",
+          "version": "2.13.1",
+          "via": [
+            "resolve_auto_gpu_layers"
+          ]
+        },
+        {
           "name": "apply_cpu_side_params",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "model_file_loads",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0"
+          "name": "create_tier_backends",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "log_fit_recommendation",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.11.0"
+        },
+        {
+          "name": "resolve_auto_gpu_layers",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "fall_back_to_weights_estimate",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.8",
+          "via": [
+            "resolve_auto_gpu_layers"
+          ]
+        },
+        {
+          "name": "refuse_residency",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "apply_tier_profile",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "residency_admits",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7 [reviewed 2]"
+        },
+        {
+          "name": "deactivate_current_if_needed",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.7",
+          "via": [
+            "get_model",
+            "activate_default_tier"
+          ]
+        },
+        {
+          "name": "ensure_vram_budget",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.0"
+        },
+        {
+          "name": "estimate_footprint_bytes",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.11.0"
+        },
+        {
+          "name": "tier_footprint_bytes",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.2.4"
+        },
+        {
+          "name": "fire_residency_observer",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.2.4",
+          "via": [
+            "announce_eviction"
+          ]
+        },
+        {
+          "name": "make_residency_entry",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.3.7"
         }
       ],
       "reviewers": [
@@ -1138,9 +3240,230 @@
       ]
     },
     {
+      "req_id": "REQ-INFER-020",
+      "req_name": "Tier routing, handoff rules and secondary model roles",
+      "functions": [
+        {
+          "name": "generate",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "generate",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "last_used_tier",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "1.8.2"
+        },
+        {
+          "name": "available_models",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.1.11"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "Classification runs the router and yields a configured tier",
+          "file": "tests/model/test_tier_routing.cpp"
+        },
+        {
+          "name": "Cleared classification_prompt makes routing a no-op (RED control)",
+          "file": "tests/model/test_tier_routing.cpp"
+        },
+        {
+          "name": "Handoff rules",
+          "file": "tests/unit/inference/orchestrator_test.cpp"
+        },
+        {
+          "name": "Orchestrator can_handoff with empty rules returns false for any pair",
+          "file": "tests/unit/inference/orchestrator_test.cpp"
+        },
+        {
+          "name": "Orchestrator route() exercises both enabled and disabled paths",
+          "file": "tests/unit/inference/orchestrator_test.cpp"
+        },
+        {
+          "name": "Orchestrator route() with router configured but unloadable",
+          "file": "tests/unit/inference/orchestrator_test.cpp"
+        },
+        {
+          "name": "SecondaryModelLoader: empty loader has no roles",
+          "file": "tests/unit/inference/secondary_model_loader_test.cpp"
+        },
+        {
+          "name": "SecondaryModelLoader: ensure_loaded with bogus path fails cleanly",
+          "file": "tests/unit/inference/secondary_model_loader_test.cpp"
+        },
+        {
+          "name": "SecondaryModelLoader: shutdown is idempotent on empty",
+          "file": "tests/unit/inference/secondary_model_loader_test.cpp"
+        },
+        {
+          "name": "SecondaryModelLoader v2.3.10 topup \u2014 failure isolation + idempotency",
+          "file": "tests/unit/inference/secondary_model_loader_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-021",
+      "req_name": "Per-tier sampler configuration applies only where the caller did not decide",
+      "functions": [
+        {
+          "name": "apply_if_default",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "apply_tier_sampler_overrides",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "2.14.8"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "v2.14.8: a per-call value equal to the struct default beats the tier",
+          "file": "tests/unit/inference/orchestrator_test.cpp"
+        },
+        {
+          "name": "gh#82: apply_tier_sampler_overrides honors tier baseline + per-call override",
+          "file": "tests/unit/inference/orchestrator_test.cpp"
+        },
+        {
+          "name": "gh#85: the remaining sampler knobs apply with the same precedence",
+          "file": "tests/unit/inference/orchestrator_test.cpp"
+        },
+        {
+          "name": "gh#86: enable_thinking + repeat_penalty thread through to params",
+          "file": "tests/unit/inference/orchestrator_test.cpp"
+        },
+        {
+          "name": "First sample sets initial EWMA",
+          "file": "tests/unit/inference/throughput_tracker_test.cpp"
+        },
+        {
+          "name": "Subsequent samples smooth via EWMA",
+          "file": "tests/unit/inference/throughput_tracker_test.cpp"
+        },
+        {
+          "name": "Degenerate samples are ignored",
+          "file": "tests/unit/inference/throughput_tracker_test.cpp"
+        },
+        {
+          "name": "recommend_tokens with headroom",
+          "file": "tests/unit/inference/throughput_tracker_test.cpp"
+        },
+        {
+          "name": "recommend_tokens returns floor with no data",
+          "file": "tests/unit/inference/throughput_tracker_test.cpp"
+        },
+        {
+          "name": "EWMA adapts to sustained throughput change",
+          "file": "tests/unit/inference/throughput_tracker_test.cpp"
+        },
+        {
+          "name": "Concurrent record and read are thread-safe",
+          "file": "tests/unit/inference/throughput_tracker_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-INFER-023",
+      "req_name": "LoRA adapters hot-swap under a single-HOT-per-context constraint",
+      "functions": [
+        {
+          "name": "deactivate_if_active",
+          "file": "src/inference/orchestrator.cpp",
+          "version": "1.9.2"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "LoRA adapter load failure is handled gracefully",
+          "file": "tests/model/test_adapter_lifecycle.cpp"
+        },
+        {
+          "name": "AdapterManager load transitions COLD to WARM",
+          "file": "tests/unit/inference/adapter_manager_test.cpp"
+        },
+        {
+          "name": "Activate deactivates current HOT adapter",
+          "file": "tests/unit/inference/adapter_manager_test.cpp"
+        },
+        {
+          "name": "Deactivate transitions HOT to WARM",
+          "file": "tests/unit/inference/adapter_manager_test.cpp"
+        },
+        {
+          "name": "Unload transitions any state to COLD",
+          "file": "tests/unit/inference/adapter_manager_test.cpp"
+        },
+        {
+          "name": "Swap atomically switches adapters",
+          "file": "tests/unit/inference/adapter_manager_test.cpp"
+        },
+        {
+          "name": "Swap on COLD adapter fails",
+          "file": "tests/unit/inference/adapter_manager_test.cpp"
+        },
+        {
+          "name": "Load duplicate name fails",
+          "file": "tests/unit/inference/adapter_manager_test.cpp"
+        },
+        {
+          "name": "Load with null model fails",
+          "file": "tests/unit/inference/adapter_manager_test.cpp"
+        },
+        {
+          "name": "Activate unknown adapter fails",
+          "file": "tests/unit/inference/adapter_manager_test.cpp"
+        },
+        {
+          "name": "Swap to already active adapter is no-op",
+          "file": "tests/unit/inference/adapter_manager_test.cpp"
+        },
+        {
+          "name": "ON_ADAPTER_SWAP hook fires during swap",
+          "file": "tests/unit/inference/adapter_manager_test.cpp"
+        },
+        {
+          "name": "ON_ADAPTER_SWAP hook can cancel swap",
+          "file": "tests/unit/inference/adapter_manager_test.cpp"
+        },
+        {
+          "name": "State queries during swap are thread-safe",
+          "file": "tests/unit/inference/adapter_manager_test.cpp"
+        },
+        {
+          "name": "gh#164: releasing a model's handles keeps its registrations",
+          "file": "tests/unit/inference/adapter_manager_test.cpp"
+        },
+        {
+          "name": "gh#164: a WARM duplicate is still refused",
+          "file": "tests/unit/inference/adapter_manager_test.cpp"
+        }
+      ]
+    },
+    {
       "req_id": "REQ-INFER-024",
       "req_name": "Backends declare capabilities and expose state and log-probability introspection",
       "functions": [
+        {
+          "name": "tier_state_identity",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.8"
+        },
         {
           "name": "do_evaluate_logprobs",
           "file": "src/inference/llama_cpp_backend.cpp",
@@ -1157,11 +3480,6 @@
           "version": "1.10.2"
         },
         {
-          "name": "extract_token_logprob",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "1.9.10"
-        },
-        {
           "name": "do_backend_name",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "1.9.13"
@@ -1169,7 +3487,7 @@
         {
           "name": "do_info",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "1.9.13"
+          "version": "2.15.0"
         }
       ],
       "reviewers": [
@@ -1183,6 +3501,10 @@
         {
           "name": "v2.14.8: a saved KV state round-trips and a stale header is refused",
           "file": "tests/model/test_v2148_state_header.cpp"
+        },
+        {
+          "name": "v2.15.0: a GPU-resident backend reports its device memory",
+          "file": "tests/model/test_v2150_vram_bytes.cpp"
         },
         {
           "name": "v2.14.8: a state header round-trips and leaves the payload after it",
@@ -1271,96 +3593,21 @@
       ]
     },
     {
-      "req_id": "REQ-INFER-025",
-      "req_name": "Multimodal input is bounded, tier-gated and degrades gracefully",
-      "functions": [
-        {
-          "name": "invalidate_all_resident_kv",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0",
-          "via": [
-            "generate_multimodal"
-          ]
-        },
-        {
-          "name": "generate_multimodal",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.14.6"
-        }
-      ],
-      "reviewers": [
-        "@tvanfossen"
-      ],
-      "tests": [
-        {
-          "name": "Text-only model handles multimodal input gracefully",
-          "file": "tests/model/test_multimodal_fallback.cpp"
-        },
-        {
-          "name": "gh#157: a deferred tier answers vision from config while unloaded",
-          "file": "tests/unit/inference/deferred_load_test.cpp"
-        },
-        {
-          "name": "Preprocess valid small image",
-          "file": "tests/unit/inference/image_preprocessor_test.cpp"
-        },
-        {
-          "name": "Image within bounds is not resized",
-          "file": "tests/unit/inference/image_preprocessor_test.cpp"
-        },
-        {
-          "name": "Reject non-existent file",
-          "file": "tests/unit/inference/image_preprocessor_test.cpp"
-        },
-        {
-          "name": "Reject file exceeding max size",
-          "file": "tests/unit/inference/image_preprocessor_test.cpp"
-        },
-        {
-          "name": "Reject non-image file",
-          "file": "tests/unit/inference/image_preprocessor_test.cpp"
-        },
-        {
-          "name": "Preprocess from memory buffer",
-          "file": "tests/unit/inference/image_preprocessor_test.cpp"
-        },
-        {
-          "name": "Resize triggers when image exceeds max dims",
-          "file": "tests/unit/inference/image_preprocessor_test.cpp"
-        },
-        {
-          "name": "Resize preserves aspect ratio",
-          "file": "tests/unit/inference/image_preprocessor_test.cpp"
-        },
-        {
-          "name": "Orchestrator has_vision_capable_tier reports false on empty",
-          "file": "tests/unit/inference/orchestrator_test.cpp"
-        },
-        {
-          "name": "Base adapter format_content_parts produces OpenAI JSON",
-          "file": "tests/unit/inference/vision_adapter_test.cpp"
-        }
-      ]
-    },
-    {
       "req_id": "REQ-INFER-026",
       "req_name": "A prompt that cannot fit the tier context is refused, never decoded",
       "functions": [
         {
-          "name": "run_prefill",
-          "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.13.0",
-          "via": [
-            "run_prefill_cached"
-          ]
+          "name": "handle_terminal_finish_reasons",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
         },
         {
-          "name": "fill_batch_cell",
+          "name": "apply_chat_template",
           "file": "src/inference/llama_cpp_backend.cpp",
-          "version": "2.8.0",
+          "version": "2.15.0",
           "via": [
-            "decode_tokens_into_slot",
-            "run_prefill",
+            "compute_prefix_token_count",
+            "prefill_dispatch",
             "run_prefill_cached"
           ]
         },
@@ -1427,14 +3674,48 @@
           ]
         },
         {
+          "name": "finish_activation",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.15.0",
+          "via": [
+            "do_load_active"
+          ]
+        },
+        {
           "name": "do_load_active",
           "file": "src/inference/llama_cpp_backend.cpp",
           "version": "2.14.7"
         },
         {
+          "name": "init_mmproj_if_configured",
+          "file": "src/inference/llama_cpp_backend.cpp",
+          "version": "2.15.0",
+          "via": [
+            "finish_activation",
+            "do_load_active"
+          ]
+        },
+        {
+          "name": "init_mmproj_if_configured",
+          "file": "src/inference/llama_cpp_backend.h",
+          "version": "2.15.0",
+          "via": [
+            "finish_activation",
+            "do_load_active"
+          ]
+        },
+        {
           "name": "expert_offload_admits",
           "file": "src/inference/llama_cpp_backend.h",
           "version": "2.13.0"
+        },
+        {
+          "name": "finish_activation",
+          "file": "src/inference/llama_cpp_backend.h",
+          "version": "2.13.0",
+          "via": [
+            "do_load_active"
+          ]
         },
         {
           "name": "create_inference_context",
@@ -1481,20 +3762,537 @@
       ]
     },
     {
+      "req_id": "REQ-LOOP-001",
+      "req_name": "Agent state machine with observable, dual-channel transitions",
+      "functions": [
+        {
+          "name": "set_state",
+          "file": "include/entropic/core/engine.h",
+          "version": "1.8.4"
+        },
+        {
+          "name": "system_prompt_copy",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.13.0",
+          "via": [
+            "run_turn"
+          ]
+        },
+        {
+          "name": "begin_loop_preamble",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "run_loop",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "run_turn",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "pop_queued_user_message",
+          "file": "src/core/engine.cpp",
+          "version": "2.1.10",
+          "via": [
+            "prepare_next_turn",
+            "run_turn"
+          ]
+        },
+        {
+          "name": "fire_queue_consumed",
+          "file": "src/core/engine.cpp",
+          "version": "2.1.10",
+          "via": [
+            "prepare_next_turn",
+            "run_turn"
+          ]
+        },
+        {
+          "name": "set_state_observer",
+          "file": "src/core/engine.cpp",
+          "version": "2.1.10"
+        },
+        {
+          "name": "entropic_session_drop",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "entropic_session_list",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.12.0"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "State transitions IDLE->PLANNING->EXECUTING->COMPLETE",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "hook dispatch: info / PRE_GENERATE cancel / POST_GENERATE rewrite / ON_ERROR",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "set_state_observer fires after set_callbacks shuffle",
+          "file": "tests/unit/core/message_queue_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-002",
+      "req_name": "Bounded loop termination with synthetic completion that carries the run's last real output",
+      "functions": [
+        {
+          "name": "run_interrupted",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.13.0",
+          "via": [
+            "loop"
+          ]
+        },
+        {
+          "name": "run",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "loop",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0 [reviewed]"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "Max iterations stops loop",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "max_iterations override caps loop before global limit",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "Budget-exhausted forced complete sets terminal_reason metadata",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#169: a capped loop carries its last real content, annotated",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#169: a capped loop that produced nothing stays distinguishable",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#169: the parent relay receives the capped child's real work",
+          "file": "tests/unit/core/engine_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-003",
+      "req_name": "Fixed per-iteration pipeline with pre-generate cancellation",
+      "functions": [
+        {
+          "name": "process_tool_results",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.5.1"
+        },
+        {
+          "name": "prepare_iteration_context",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.15.0"
+        },
+        {
+          "name": "run_interrupted",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.13.0",
+          "via": [
+            "dispatch_pending_or_halt"
+          ]
+        },
+        {
+          "name": "prepare_iteration_context",
+          "file": "src/core/engine.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "execute_iteration",
+          "file": "src/core/engine.cpp",
+          "version": "2.15.0 [reviewed 3]"
+        },
+        {
+          "name": "dispatch_pending_or_halt",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "parse_tool_calls",
+          "file": "src/core/engine.cpp",
+          "version": "2.9.8"
+        },
+        {
+          "name": "is_rejected_completion",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7",
+          "via": [
+            "shape_tool_result",
+            "process_tool_results"
+          ]
+        },
+        {
+          "name": "is_progress_result",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7",
+          "via": [
+            "process_tool_results"
+          ]
+        },
+        {
+          "name": "shape_tool_result",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7",
+          "via": [
+            "process_tool_results"
+          ]
+        },
+        {
+          "name": "insert_at",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7",
+          "via": [
+            "process_tool_results"
+          ]
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "hook dispatch: info / PRE_GENERATE cancel / POST_GENERATE rewrite / ON_ERROR",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#77: entropic.complete is terminal when emitted with sibling pipeline",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#81: interrupt during tool processing halts before pending dispatch",
+          "file": "tests/unit/core/engine_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-004",
+      "req_name": "Empty-turn allowance and tool-call correction nudge",
+      "functions": [
+        {
+          "name": "get_tier_allowed_tools",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.9.19"
+        },
+        {
+          "name": "evaluate_no_tool_decision",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.6"
+        },
+        {
+          "name": "empty_turn_ceiling",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.6",
+          "via": [
+            "record_explicit_completion_failure"
+          ]
+        },
+        {
+          "name": "validate_completion_reachable",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.14.8"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "v2.14.8: every bundled identity passes the completion gate as a tier",
+          "file": "tests/unit/api/bundled_completion_test.cpp"
+        },
+        {
+          "name": "v2.14.8: configure refuses a tier that owes a completion it cannot call",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "v2.14.8: a dynamic identity that owes a completion it cannot call is refused",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "v2.14.8: the no-tool-call nudge names only concluding tools the tier can call",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "zero-tool-call with explicit_completion halts within retry cap",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#121: zero-tool-call correction names tier's actual tools",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#123 part 1: zero-tool-call counter resets after genuine tool call progress",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#123 part 2: zero-tool-call ceiling is per-tier configurable",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#123 part 3: prose-only nudge turn does NOT set failure_reason in metadata",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#123 part 4: ChildContextInfo.max_consecutive_empty_turns_override wired through engine",
+          "file": "tests/unit/core/engine_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-006",
+      "req_name": "Interrupt and pause semantics across nested loops",
+      "functions": [
+        {
+          "name": "this_thread_run",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.13.0"
+        },
+        {
+          "name": "run_interrupted",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.13.0",
+          "via": [
+            "dispatch_pending_or_halt"
+          ]
+        },
+        {
+          "name": "run_loop",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "dispatch_pending_or_halt",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "handle_terminal_finish_reasons",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "reset_interrupt",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "pause",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4"
+        },
+        {
+          "name": "cancel_pause",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4"
+        },
+        {
+          "name": "run_cancel_flag",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "Interrupt stops loop",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "Finish reason length continues loop",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "interrupt() is idempotent wrt state",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "interrupt() fires external interrupt callback once",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#81: run_loop(inherit_interrupt=true) preserves a pre-set interrupt",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "gh#81: run_loop(inherit_interrupt=false) clears a stale interrupt",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "v2.15.0: an interrupt ends a paused session's run",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
+          "name": "generate_streaming preserves partial content on non-zero rc",
+          "file": "tests/unit/core/response_generator_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-LOOP-007",
+      "req_name": "Engine-authored transcript shaping keeps the system prompt bit-stable",
+      "functions": [
+        {
+          "name": "defang_meta_action_envelope",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.7.1"
+        },
+        {
+          "name": "process_tool_results",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.5.1"
+        },
+        {
+          "name": "defang_meta_action_envelope",
+          "file": "src/core/engine.cpp",
+          "version": "2.7.1"
+        },
+        {
+          "name": "is_rejected_completion",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7",
+          "via": [
+            "shape_tool_result",
+            "process_tool_results"
+          ]
+        },
+        {
+          "name": "is_progress_result",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7",
+          "via": [
+            "process_tool_results"
+          ]
+        },
+        {
+          "name": "shape_tool_result",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7",
+          "via": [
+            "process_tool_results"
+          ]
+        },
+        {
+          "name": "insert_at",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.7",
+          "via": [
+            "process_tool_results"
+          ]
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "ResponseGenerator injects iteration / budget reminder as user message",
+          "file": "tests/unit/core/response_generator_test.cpp"
+        },
+        {
+          "name": "v2.14.6: no engine note on an ordinary turn \u2014 only when it matters",
+          "file": "tests/unit/core/response_generator_test.cpp"
+        },
+        {
+          "name": "Engine state reminder surfaces pending validation feedback",
+          "file": "tests/unit/core/response_generator_test.cpp"
+        },
+        {
+          "name": "Engine state reminder surfaces anti-spiral warning",
+          "file": "tests/unit/core/response_generator_test.cpp"
+        },
+        {
+          "name": "System message stays bit-stable across turns (prompt cache)",
+          "file": "tests/unit/core/response_generator_test.cpp"
+        }
+      ]
+    },
+    {
       "req_id": "REQ-LOOP-009",
       "req_name": "Per-session-key run concurrency, on by default, with one lock on the generation path",
       "functions": [
         {
-          "name": "release",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.8",
-          "via": [
-            "release_session"
-          ]
+          "name": "pause_session",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.15.0"
         },
         {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
+          "name": "resume_session",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.15.0"
+        },
+        {
+          "name": "entropic_pause_session",
+          "file": "include/entropic/entropic.h",
+          "version": "2.15.0"
+        },
+        {
+          "name": "entropic_resume_session",
+          "file": "include/entropic/entropic.h",
+          "version": "2.15.0"
+        },
+        {
+          "name": "pause_session",
+          "file": "src/core/engine.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "resume_session",
+          "file": "src/core/engine.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "entropic_pause_session",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "entropic_resume_session",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "entropic_session_drop",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.13.0"
+        },
+        {
+          "name": "execute_tool",
+          "file": "src/mcp/tool_executor.cpp",
           "version": "2.14.8"
         }
       ],
@@ -1543,6 +4341,10 @@
           "file": "tests/unit/api/entropic_capi_test.cpp"
         },
         {
+          "name": "v2.15.0: a paused session waits at its generation boundary until resumed",
+          "file": "tests/unit/core/engine_test.cpp"
+        },
+        {
           "name": "gh#158: a batch never writes a sequence a session owns",
           "file": "tests/unit/inference/batch_kv_util_test.cpp"
         },
@@ -1565,12 +4367,119 @@
       ]
     },
     {
-      "req_id": "REQ-MCP-015",
-      "req_name": "Duplicates, errors, and denials return corrective guidance, not bare failure",
+      "req_id": "REQ-LOOP-010",
+      "req_name": "Session conversations are readable, writable, and losslessly round-trippable",
       "functions": [
         {
-          "name": "skip_duplicate_check",
-          "file": "src/mcp/servers/entropic_server.cpp",
+          "name": "set_session_messages",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "gh#165 entropic_session_context_set round-trips through the C ABI",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "gh#165 entropic_session_context_set guards its preconditions",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "gh#165 entropic_session_context_set refuses the running session",
+          "file": "tests/unit/api/entropic_capi_test.cpp"
+        },
+        {
+          "name": "gh#165: get -> set -> get is byte-identical, metadata included",
+          "file": "tests/unit/api/json_serializers_test.cpp"
+        },
+        {
+          "name": "gh#165: the addition is additive \u2014 plain messages are unchanged",
+          "file": "tests/unit/api/json_serializers_test.cpp"
+        },
+        {
+          "name": "gh#165: a conversation can be replaced wholesale",
+          "file": "tests/unit/core/session_conversation_test.cpp"
+        },
+        {
+          "name": "gh#165: the RUNNING session refuses replacement, others do not",
+          "file": "tests/unit/core/session_conversation_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-002",
+      "req_name": "Tool results always cross boundaries as a ServerResponse JSON envelope",
+      "functions": [
+        {
+          "name": "execute",
+          "file": "src/mcp/external_client.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "extract_tool_result",
+          "file": "src/mcp/external_client.cpp",
+          "version": "2.15.0",
+          "via": [
+            "execute"
+          ]
+        },
+        {
+          "name": "execute_tool",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "make_delegate",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7",
+          "via": [
+            "directive_builders",
+            "build_directive"
+          ]
+        },
+        {
+          "name": "make_pipeline",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7",
+          "via": [
+            "directive_builders",
+            "build_directive"
+          ]
+        },
+        {
+          "name": "make_notify",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7",
+          "via": [
+            "directive_builders",
+            "build_directive"
+          ]
+        },
+        {
+          "name": "directive_builders",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7",
+          "via": [
+            "build_directive"
+          ]
+        },
+        {
+          "name": "build_directive",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7"
+        },
+        {
+          "name": "extract_directive_array",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "extract_and_process_directives",
+          "file": "src/mcp/tool_executor.cpp",
           "version": "2.14.7"
         }
       ],
@@ -1579,24 +4488,416 @@
       ],
       "tests": [
         {
-          "name": "skip_duplicate_check delegates and falls back to false",
+          "name": "Unknown tool returns error",
+          "file": "tests/unit/mcp/server_base_test.cpp"
+        },
+        {
+          "name": "ServerResponse JSON envelope",
+          "file": "tests/unit/mcp/server_base_test.cpp"
+        },
+        {
+          "name": "Unknown server returns error",
           "file": "tests/unit/mcp/server_manager_test.cpp"
         },
         {
-          "name": "test_delegate_skips_duplicate_check",
-          "file": "tests/unit/mcp/servers/entropic_test.cpp"
+          "name": "Permission denied blocks execution",
+          "file": "tests/unit/mcp/server_manager_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-008",
+      "req_name": "Plugin tools are argument-validated on the same terms as built-ins",
+      "functions": [
+        {
+          "name": "check_schema",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "get_tool_schema returns the registered tool's schema",
+          "file": "tests/unit/mcp/server_manager_test.cpp"
         },
         {
-          "name": "test_skip_duplicate_check_read",
+          "name": "get_tool_schema returns empty for unknown tool",
+          "file": "tests/unit/mcp/server_manager_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-010",
+      "req_name": "Per-identity MCP key authorization is opt-in but default-deny once enabled",
+      "functions": [
+        {
+          "name": "entropic_deserialize_mcp_keys",
+          "file": "include/entropic/entropic.h",
+          "version": "1.9.4"
+        },
+        {
+          "name": "entropic_grant_mcp_key",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        },
+        {
+          "name": "entropic_revoke_mcp_key",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        },
+        {
+          "name": "entropic_check_mcp_key",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        },
+        {
+          "name": "entropic_list_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "entropic_grant_mcp_key_from",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        },
+        {
+          "name": "entropic_serialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.2"
+        },
+        {
+          "name": "entropic_deserialize_mcp_keys",
+          "file": "src/facade/entropic.cpp",
+          "version": "2.0.0"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "Unregistered identity passes authorization",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Registered empty identity denies all",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Grant then check succeeds",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Revoke then check fails",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Grant from valid granter succeeds",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Grant from insufficient level denied",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Grant from missing key denied",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Grant from unregistered granter returns NOT_FOUND",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Serialize all roundtrip",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "Unregister disables enforcement",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "is_enforced correct",
+          "file": "tests/unit/mcp/mcp_authorization_test.cpp"
+        },
+        {
+          "name": "MCPKeySet empty denies all",
+          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
+        },
+        {
+          "name": "MCPKeySet READ does not authorize WRITE",
+          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
+        },
+        {
+          "name": "MCPKeySet WRITE implies READ",
+          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
+        },
+        {
+          "name": "MCPKeySet most specific wins: exact over wildcard",
+          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
+        },
+        {
+          "name": "MCPKeySet most specific wins: server over full",
+          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
+        },
+        {
+          "name": "MCPKeySet serialize roundtrip",
+          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
+        },
+        {
+          "name": "MCPKeySet deserialize skips invalid entries",
+          "file": "tests/unit/mcp/mcp_key_set_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-012",
+      "req_name": "Tool calls pass an ordered precondition pipeline with typed rejection kinds",
+      "functions": [
+        {
+          "name": "check_call_preconditions",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "check_authorization_gates",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "process_single_call",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.15.0"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "Schema validation rejects invalid enum value",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "Schema validation rejects missing required field",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "effective_max_tool_calls_per_turn overrides global limit",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "POST_TOOL_CALL fires on duplicate rejection with kind",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "POST_TOOL_CALL fires on schema rejection with kind",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-013",
+      "req_name": "Tool arguments are validated against the declared JSON schema before dispatch",
+      "functions": [
+        {
+          "name": "check_schema",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "gh#143: context_inspect survives non-object arguments",
+          "file": "tests/unit/mcp/servers/context_inspect_test.cpp"
+        },
+        {
+          "name": "test_path_security_rejects_traversal",
           "file": "tests/unit/mcp/servers/filesystem_test.cpp"
         },
         {
-          "name": "Permission denied returns feedback",
-          "file": "tests/unit/mcp/tool_calling_loop_test.cpp"
+          "name": "gh#143: git.diff with no arguments does not throw",
+          "file": "tests/unit/mcp/servers/git_test.cpp"
         },
         {
-          "name": "Error result not cached for dedup",
-          "file": "tests/unit/mcp/tool_calling_loop_test.cpp"
+          "name": "Schema validation rejects invalid enum value",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "Schema validation rejects missing required field",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "gh#143: dispatch converts a throwing tool into a tool error",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-014",
+      "req_name": "A locked tier's allowed_tools list is enforced at dispatch time",
+      "functions": [
+        {
+          "name": "AgentEngine",
+          "file": "src/core/engine.cpp",
+          "version": "2.14.8",
+          "via": [
+            "build_directive_hooks",
+            "wire_tool_executor"
+          ]
+        },
+        {
+          "name": "register_directive_handlers",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4",
+          "via": [
+            "AgentEngine",
+            "build_directive_hooks",
+            "wire_tool_executor"
+          ]
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "process_single_call completes with locked_tier set",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-017",
+      "req_name": "PRE/POST_TOOL_CALL hooks fire on every exit path, PRE may rewrite the args and POST the result",
+      "functions": [
+        {
+          "name": "process_single_call",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "build_post_tool_json",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.15.0"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "PRE/POST_TOOL_CALL fire for successful calls",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "PRE_TOOL_CALL cancel short-circuits dispatch and still fires POST",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "POST_TOOL_CALL hook transforms successful tool result content",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "POST_TOOL_CALL hook transforms duplicate-rejection content",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "POST_TOOL_CALL hook transforms schema-rejection content",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "POST_TOOL_CALL with *modified_json == NULL leaves content untouched",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "Chained POST_TOOL_CALL hooks: last write wins",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "gh#168: a PRE_TOOL_CALL hook's modified args reach the tool",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "gh#168: the rewrite is visible to the dup cache and POST hook",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "gh#168: a modification that renames the tool is refused",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "gh#168: a malformed modification is refused, not half-applied",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        },
+        {
+          "name": "gh#168: a non-zero return still cancels, modification or not",
+          "file": "tests/unit/mcp/tool_executor_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-020",
+      "req_name": "A bounded, thread-safe ring buffer retains recent tool calls for introspection",
+      "functions": [
+        {
+          "name": "execute_tool",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.8"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "test_record_overwrites_oldest",
+          "file": "tests/unit/mcp/tool_call_history_test.cpp"
+        },
+        {
+          "name": "test_recent_newest_first",
+          "file": "tests/unit/mcp/tool_call_history_test.cpp"
+        },
+        {
+          "name": "test_all_oldest_first",
+          "file": "tests/unit/mcp/tool_call_history_test.cpp"
+        },
+        {
+          "name": "test_to_json_valid",
+          "file": "tests/unit/mcp/tool_call_history_test.cpp"
+        },
+        {
+          "name": "test_to_json_limit",
+          "file": "tests/unit/mcp/tool_call_history_test.cpp"
+        },
+        {
+          "name": "test_params_summary_keys_only",
+          "file": "tests/unit/mcp/tool_call_history_test.cpp"
+        },
+        {
+          "name": "test_result_summary_truncated",
+          "file": "tests/unit/mcp/tool_call_history_test.cpp"
+        },
+        {
+          "name": "test_sequence_monotonic",
+          "file": "tests/unit/mcp/tool_call_history_test.cpp"
+        },
+        {
+          "name": "test_concurrent_write_read",
+          "file": "tests/unit/mcp/tool_call_history_test.cpp"
+        },
+        {
+          "name": "test_wrap_around_correctness",
+          "file": "tests/unit/mcp/tool_call_history_test.cpp"
+        },
+        {
+          "name": "to_json includes error_detail when set",
+          "file": "tests/unit/mcp/tool_call_history_test.cpp"
         }
       ]
     },
@@ -1605,111 +4906,58 @@
       "req_name": "Engine-level entropic.* tools validate their arguments and emit typed directives",
       "functions": [
         {
-          "name": "release",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.8",
+          "name": "dir_clear_todos",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4"
+        },
+        {
+          "name": "dir_inject",
+          "file": "src/core/engine.cpp",
+          "version": "1.8.4"
+        },
+        {
+          "name": "make_delegate",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7",
           "via": [
-            "release_session"
+            "directive_builders",
+            "build_directive"
           ]
         },
         {
-          "name": "anchor_key",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "1.8.5"
+          "name": "make_pipeline",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7",
+          "via": [
+            "directive_builders",
+            "build_directive"
+          ]
         },
         {
-          "name": "format_todo_list",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.13.0"
+          "name": "make_notify",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7",
+          "via": [
+            "directive_builders",
+            "build_directive"
+          ]
         },
         {
-          "name": "todo_index_error",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.0"
+          "name": "directive_builders",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.7",
+          "via": [
+            "build_directive"
+          ]
         },
         {
-          "name": "apply_todo_action",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.0"
-        },
-        {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.8"
-        },
-        {
-          "name": "carry_context",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.13.0"
-        },
-        {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
+          "name": "build_directive",
+          "file": "src/mcp/tool_executor.cpp",
           "version": "2.14.7"
         },
         {
-          "name": "pipeline_rejection",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.0"
-        },
-        {
-          "name": "pipeline_rejection",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.0"
-        },
-        {
-          "name": "phase_change_definition",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.0"
-        },
-        {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.7"
-        },
-        {
-          "name": "call_history_provider",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "1.9.12"
-        },
-        {
-          "name": "call_docs_provider",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "1.9.12"
-        },
-        {
-          "name": "build_snapshot",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "1.9.12"
-        },
-        {
-          "name": "filter_json_by_key",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.0"
-        },
-        {
-          "name": "inspect_filterable",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.0"
-        },
-        {
-          "name": "dispatch_simple_target",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.0"
-        },
-        {
-          "name": "dispatch_inspect",
-          "file": "src/mcp/servers/entropic_server.cpp",
-          "version": "2.14.0"
-        },
-        {
-          "name": "execute",
-          "file": "src/mcp/servers/entropic_server.cpp",
+          "name": "extract_and_process_directives",
+          "file": "src/mcp/tool_executor.cpp",
           "version": "2.14.7"
         }
       ],
@@ -1824,6 +5072,427 @@
       ]
     },
     {
+      "req_id": "REQ-MCP-025",
+      "req_name": "External servers are discovered safely, directive-stripped, and health-monitored",
+      "functions": [
+        {
+          "name": "execute",
+          "file": "src/mcp/external_client.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "extract_tool_result",
+          "file": "src/mcp/external_client.cpp",
+          "version": "2.15.0",
+          "via": [
+            "execute"
+          ]
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "Connect sends initialize and tools/list",
+          "file": "tests/unit/mcp/external_client_test.cpp"
+        },
+        {
+          "name": "Execute sends tools/call and returns result",
+          "file": "tests/unit/mcp/external_client_test.cpp"
+        },
+        {
+          "name": "Execute when disconnected returns error",
+          "file": "tests/unit/mcp/external_client_test.cpp"
+        },
+        {
+          "name": "Refresh tools detects additions",
+          "file": "tests/unit/mcp/external_client_test.cpp"
+        },
+        {
+          "name": "Refresh tools detects removals",
+          "file": "tests/unit/mcp/external_client_test.cpp"
+        },
+        {
+          "name": "Execute timeout returns error",
+          "file": "tests/unit/mcp/external_client_test.cpp"
+        },
+        {
+          "name": "v2.15.0: an external result keeps its non-text items for the host",
+          "file": "tests/unit/mcp/external_client_test.cpp"
+        },
+        {
+          "name": "Discover stdio entry from .mcp.json",
+          "file": "tests/unit/mcp/mcp_json_discovery_test.cpp"
+        },
+        {
+          "name": "Shadow warning skips existing server",
+          "file": "tests/unit/mcp/mcp_json_discovery_test.cpp"
+        },
+        {
+          "name": "Missing command skips stdio entry",
+          "file": "tests/unit/mcp/mcp_json_discovery_test.cpp"
+        },
+        {
+          "name": "Env blocklist filters dangerous variables",
+          "file": "tests/unit/mcp/mcp_json_discovery_test.cpp"
+        },
+        {
+          "name": "compute_socket_path is deterministic",
+          "file": "tests/unit/mcp/mcp_json_discovery_test.cpp"
+        },
+        {
+          "name": "Malformed JSON skips gracefully",
+          "file": "tests/unit/mcp/mcp_json_discovery_test.cpp"
+        },
+        {
+          "name": "Delay increases exponentially",
+          "file": "tests/unit/mcp/reconnect_policy_test.cpp"
+        },
+        {
+          "name": "Delay capped at max_delay",
+          "file": "tests/unit/mcp/reconnect_policy_test.cpp"
+        },
+        {
+          "name": "Jitter adds variance",
+          "file": "tests/unit/mcp/reconnect_policy_test.cpp"
+        },
+        {
+          "name": "Exhausted at max_retries",
+          "file": "tests/unit/mcp/reconnect_policy_test.cpp"
+        },
+        {
+          "name": "interrupt_external_tools is safe with no external connections",
+          "file": "tests/unit/mcp/server_manager_test.cpp"
+        },
+        {
+          "name": "StdioTransport sanitizes leading slash (BBCode collision)",
+          "file": "tests/unit/mcp/stdio_transport_test.cpp"
+        },
+        {
+          "name": "StdioTransport.send_request times out cleanly when child doesn't reply",
+          "file": "tests/unit/mcp/stdio_transport_test.cpp"
+        },
+        {
+          "name": "SSETransport rejects URLs with no scheme",
+          "file": "tests/unit/mcp/transport_sse_test.cpp"
+        },
+        {
+          "name": "SSETransport warns on cleartext HTTP to non-localhost host",
+          "file": "tests/unit/mcp/transport_sse_test.cpp"
+        },
+        {
+          "name": "SSETransport.close() is idempotent on an opened transport",
+          "file": "tests/unit/mcp/transport_sse_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-026",
+      "req_name": "A JSON-RPC response is paired with the request that asked for it",
+      "functions": [
+        {
+          "name": "execute",
+          "file": "src/mcp/external_client.cpp",
+          "version": "2.15.0"
+        },
+        {
+          "name": "extract_tool_result",
+          "file": "src/mcp/external_client.cpp",
+          "version": "2.15.0",
+          "via": [
+            "execute"
+          ]
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "gh#158: a response that answers another request is refused",
+          "file": "tests/concurrency/test_thread_safety.cpp"
+        },
+        {
+          "name": "gh#158: concurrent tool calls on one client get distinct ids",
+          "file": "tests/concurrency/test_thread_safety.cpp"
+        },
+        {
+          "name": "gh#158: an abandoned request's late reply is drained, not returned",
+          "file": "tests/unit/mcp/stdio_transport_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-027",
+      "req_name": "Named workspaces bind a session to its own tool root and servers",
+      "functions": [
+        {
+          "name": "clear_workspace_prompts",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.14.0"
+        },
+        {
+          "name": "bind_session_workspace",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.14.0"
+        },
+        {
+          "name": "session_system_prompt",
+          "file": "include/entropic/core/engine.h",
+          "version": "2.14.0"
+        },
+        {
+          "name": "execute_tool",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.8"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "gh#166: two workspaces resolve one relative path to two roots",
+          "file": "tests/unit/api/workspace_test.cpp"
+        },
+        {
+          "name": "gh#166: rebinding a session that already has messages is refused",
+          "file": "tests/unit/api/workspace_test.cpp"
+        },
+        {
+          "name": "gh#166: workspace API guards are typed",
+          "file": "tests/unit/api/workspace_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-MCP-028",
+      "req_name": "An identity's bash_commands restricts bash.execute at dispatch",
+      "functions": [
+        {
+          "name": "check_bash_commands",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.8"
+        },
+        {
+          "name": "check_authorization_gates",
+          "file": "src/mcp/tool_executor.cpp",
+          "version": "2.14.8"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "v2.14.8: a bundled identity's phases reach the engine",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "v2.14.8: a static identity's top-level bash_commands reaches the engine",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "v2.14.8: a dynamic identity's bash_commands is applied or refused",
+          "file": "tests/unit/api/facade_integration_test.cpp"
+        },
+        {
+          "name": "v2.14.8: a bash_commands entry allows commands that start with it",
+          "file": "tests/unit/mcp/bash_commands_test.cpp"
+        },
+        {
+          "name": "v2.14.8: bash.execute outside the tier's bash_commands is refused",
+          "file": "tests/unit/mcp/bash_commands_test.cpp"
+        },
+        {
+          "name": "v2.14.8: bash.execute inside the tier's bash_commands runs",
+          "file": "tests/unit/mcp/bash_commands_test.cpp"
+        },
+        {
+          "name": "v2.14.8: a phase's bash_commands replaces the tier's",
+          "file": "tests/unit/mcp/bash_commands_test.cpp"
+        },
+        {
+          "name": "v2.14.8: an identity without bash_commands is unrestricted",
+          "file": "tests/unit/mcp/bash_commands_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-SAFE-001",
+      "req_name": "Untrusted bytes are sanitized at ingress, never at egress",
+      "functions": [
+        {
+          "name": "get_messages",
+          "file": "src/core/engine.cpp",
+          "version": "2.13.0 [reviewed]",
+          "via": [
+            "entropic_context_get"
+          ]
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "serialize_messages emits role + content for a single message",
+          "file": "tests/unit/api/json_serializers_test.cpp"
+        },
+        {
+          "name": "serialize_messages preserves order across multiple messages",
+          "file": "tests/unit/api/json_serializers_test.cpp"
+        },
+        {
+          "name": "serialize_messages does not throw type_error 316 on malformed UTF-8",
+          "file": "tests/unit/api/serialize_messages_utf8_test.cpp"
+        },
+        {
+          "name": "serialize_messages preserves valid UTF-8 verbatim",
+          "file": "tests/unit/api/serialize_messages_utf8_test.cpp"
+        },
+        {
+          "name": "serialize_messages handles a mix of valid and malformed messages",
+          "file": "tests/unit/api/serialize_messages_utf8_test.cpp"
+        },
+        {
+          "name": "utf8_safe_substr returns input when shorter than cap",
+          "file": "tests/unit/api/utf8_safe_substr_test.cpp"
+        },
+        {
+          "name": "utf8_safe_substr never slices a multi-byte codepoint",
+          "file": "tests/unit/api/utf8_safe_substr_test.cpp"
+        },
+        {
+          "name": "utf8_safe_substr handles 3-byte and 4-byte UTF-8 sequences",
+          "file": "tests/unit/api/utf8_safe_substr_test.cpp"
+        },
+        {
+          "name": "serialize_tool_calls: JSON-valued argument strings keep their type",
+          "file": "tests/unit/inference/tool_call_serialize_test.cpp"
+        },
+        {
+          "name": "gh#118: serialize_tool_calls does not throw on MTP-split UTF-8 argument value",
+          "file": "tests/unit/inference/tool_call_serialize_test.cpp"
+        },
+        {
+          "name": "serialize_tool_calls: multiple calls preserve order",
+          "file": "tests/unit/inference/tool_call_serialize_test.cpp"
+        },
+        {
+          "name": "gh#136 sanitized model output is always serializable",
+          "file": "tests/unit/inference/utf8_ingress_invariant_test.cpp"
+        },
+        {
+          "name": "sanitize_utf8 passes ASCII through unchanged",
+          "file": "tests/unit/mcp/utf8_sanitize_test.cpp"
+        },
+        {
+          "name": "sanitize_utf8 passes well-formed multi-byte UTF-8 through",
+          "file": "tests/unit/mcp/utf8_sanitize_test.cpp"
+        },
+        {
+          "name": "sanitize_utf8 replaces lone continuation bytes with U+FFFD",
+          "file": "tests/unit/mcp/utf8_sanitize_test.cpp"
+        },
+        {
+          "name": "sanitize_utf8 replaces truncated multi-byte sequences",
+          "file": "tests/unit/mcp/utf8_sanitize_test.cpp"
+        },
+        {
+          "name": "sanitize_utf8 rejects overlong encodings",
+          "file": "tests/unit/mcp/utf8_sanitize_test.cpp"
+        },
+        {
+          "name": "sanitize_utf8 rejects UTF-16 surrogate codepoints",
+          "file": "tests/unit/mcp/utf8_sanitize_test.cpp"
+        },
+        {
+          "name": "sanitize_utf8 output round-trips through nlohmann::json::dump",
+          "file": "tests/unit/mcp/utf8_sanitize_test.cpp"
+        },
+        {
+          "name": "sanitize_utf8 handles empty input",
+          "file": "tests/unit/mcp/utf8_sanitize_test.cpp"
+        }
+      ]
+    },
+    {
+      "req_id": "REQ-STOR-008",
+      "req_name": "Append-only JSONL audit log with rotation and untruncated payloads",
+      "functions": [
+        {
+          "name": "entropic_audit_flush",
+          "file": "include/entropic/entropic.h",
+          "version": "1.9.5"
+        },
+        {
+          "name": "entropic_audit_count",
+          "file": "include/entropic/entropic.h",
+          "version": "1.9.5"
+        },
+        {
+          "name": "entropic_audit_read",
+          "file": "include/entropic/entropic.h",
+          "version": "1.9.5"
+        }
+      ],
+      "reviewers": [
+        "@tvanfossen"
+      ],
+      "tests": [
+        {
+          "name": "AuditEntry round-trips through JSON",
+          "file": "tests/unit/storage/audit_entry_test.cpp"
+        },
+        {
+          "name": "AuditEntry preserves large params without truncation",
+          "file": "tests/unit/storage/audit_entry_test.cpp"
+        },
+        {
+          "name": "AuditEntry preserves large result content",
+          "file": "tests/unit/storage/audit_entry_test.cpp"
+        },
+        {
+          "name": "AuditLogger creates file on initialize",
+          "file": "tests/unit/storage/audit_logger_test.cpp"
+        },
+        {
+          "name": "AuditLogger records a single JSONL line",
+          "file": "tests/unit/storage/audit_logger_test.cpp"
+        },
+        {
+          "name": "AuditLogger sequence numbers are monotonic",
+          "file": "tests/unit/storage/audit_logger_test.cpp"
+        },
+        {
+          "name": "AuditLogger concurrent writes produce no duplicates",
+          "file": "tests/unit/storage/audit_logger_test.cpp"
+        },
+        {
+          "name": "AuditLogger appends to existing file",
+          "file": "tests/unit/storage/audit_logger_test.cpp"
+        },
+        {
+          "name": "AuditLogger rotates at max_file_size",
+          "file": "tests/unit/storage/audit_logger_test.cpp"
+        },
+        {
+          "name": "AuditLogger rotation respects max_files",
+          "file": "tests/unit/storage/audit_logger_test.cpp"
+        },
+        {
+          "name": "Disabled AuditLogger creates no file",
+          "file": "tests/unit/storage/audit_logger_test.cpp"
+        },
+        {
+          "name": "Concurrent writes produce complete JSON lines",
+          "file": "tests/unit/storage/audit_logger_test.cpp"
+        }
+      ]
+    },
+    {
       "req_id": "REQ-TYPE-004",
       "req_name": "Sentinel count members bound enum validity and force exhaustive wiring",
       "functions": [
@@ -1866,10 +5535,196 @@
   ],
   "unmapped": [
     {
+      "name": "run_stage_child",
+      "file": "include/entropic/core/delegation.h",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "is_session_paused",
+      "file": "include/entropic/core/engine.h",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "stage_start_hook",
+      "file": "include/entropic/core/engine.h",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "stage_complete_hook",
+      "file": "include/entropic/core/engine.h",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "wait_while_session_paused",
+      "file": "include/entropic/core/engine.h",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "set_raw_output_sink",
+      "file": "include/entropic/inference/orchestrator.h",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "apply_tier_sampler_defaults_for_test",
+      "file": "include/entropic/inference/orchestrator.h",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "emit_raw_output",
+      "file": "include/entropic/inference/orchestrator.h",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "log_generation",
+      "file": "include/entropic/types/session_logger.h",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "run_stage_child",
+      "file": "src/core/delegation.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "next_child_scope_id",
+      "file": "src/core/delegation.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "child_state_scope",
+      "file": "src/core/delegation.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "split_csv",
+      "file": "src/core/engine.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "stage_start_hook",
+      "file": "src/core/engine.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "stage_complete_hook",
+      "file": "src/core/engine.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "is_session_paused",
+      "file": "src/core/engine.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "wait_while_session_paused",
+      "file": "src/core/engine.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "set_message_queue_capacity",
+      "file": "src/core/engine.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "static_identity_config",
+      "file": "src/facade/entropic.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "phase_json",
+      "file": "src/facade/entropic.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "identity_config_json",
+      "file": "src/facade/entropic.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "add_tier_fields",
+      "file": "src/facade/entropic.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
       "name": "fail_mtp_setup",
       "file": "src/inference/llama_cpp_backend.cpp",
       "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "inject_sampler_factory_for_test",
+      "file": "src/inference/llama_cpp_backend.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "tokenize_text",
+      "file": "src/inference/llama_cpp_backend.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "chat_input",
+      "file": "src/inference/llama_cpp_backend.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "device_memory_bytes",
+      "file": "src/inference/llama_cpp_backend.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "chat_input",
+      "file": "src/inference/llama_cpp_backend.h",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "do_generate_batch",
+      "file": "src/inference/llama_cpp_backend.h",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "initialize",
+      "file": "src/inference/orchestrator.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "apply_auto_placement",
+      "file": "src/inference/orchestrator.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "set_raw_output_sink",
+      "file": "src/inference/orchestrator.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "emit_raw_output",
+      "file": "src/inference/orchestrator.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "content_placeholder",
+      "file": "src/mcp/external_client.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "attach_host_content",
+      "file": "src/mcp/external_client.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "extract_optional",
+      "file": "src/prompts/manager.cpp",
+      "reason": "no @req caller within 3 calls"
+    },
+    {
+      "name": "log_generation",
+      "file": "src/types/session_logger.cpp",
+      "reason": "no @req caller within 3 calls"
     }
   ],
-  "unmapped_files": []
+  "unmapped_files": [
+    "include/entropic/prompts/manager.h",
+    "include/entropic/types/generation_result.h",
+    "include/entropic/types/hooks.h",
+    "python/src/entropic/_bindings.py",
+    "python/src/entropic/_bindings_manifest.py"
+  ]
 }

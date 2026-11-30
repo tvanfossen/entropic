@@ -967,7 +967,9 @@ const std::string& batch_arm_tier(const std::vector<std::string>& tiers,
  *
  * @return One GenerationResult per request, in request order.
  * @req REQ-INFER-018
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#260): each arm's raw output reaches the raw-output sink.
+ * @version 2.15.0
  */
 std::vector<GenerationResult> ModelOrchestrator::generate_batch(
     const std::vector<std::vector<Message>>& messages_list,
@@ -1002,6 +1004,7 @@ std::vector<GenerationResult> ModelOrchestrator::generate_batch(
     for (std::size_t i = 0; i < results.size(); ++i) {
         apply_adapter_parse(
             model, get_adapter(batch_arm_tier(tiers, i, lead)), results[i]);
+        emit_raw_output(batch_arm_tier(tiers, i, lead), results[i]);  // gh#260
         // gh#154: a batch request is a generation. Each arm carries its
         // OWN resolved params, so each gets its own provenance — a
         // per-batch record would hide a tier whose grammar missed.
@@ -2523,7 +2526,9 @@ ModelOrchestrator::check_speculative_compat() const {
  * @param swap_ms Model-swap time.
  * @param t_start Start of the whole orchestration.
  * @req REQ-INFER-008
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#260): sends the raw output to the raw-output sink.
+ * @version 2.15.0
  */
 void ModelOrchestrator::finish_generation(
     GenerationResult& result,
@@ -2537,6 +2542,7 @@ void ModelOrchestrator::finish_generation(
     apply_adapter_parse(model, get_adapter(selected), result);
     // gh#134 (v2.10.4): name a budget-starved mandatory-tool turn.
     warn_turn_diagnostics(result, selected, config_.models.tiers);
+    emit_raw_output(selected, result);  // gh#260: the non-streaming raw log
 
     result.routing_ms = routing_ms;
     result.swap_ms = swap_ms;
@@ -2994,6 +3000,31 @@ size_t ModelOrchestrator::tier_footprint_bytes(
 void ModelOrchestrator::set_residency_observer(ResidencyObserverFn cb) {
     std::lock_guard<std::mutex> lock(swap_mutex_);
     residency_observer_ = std::move(cb);
+}
+
+/**
+ * @brief Register the raw-output sink (gh#260). See header.
+ * @param sink Sink callable, or empty to clear.
+ * @utility
+ * @version 2.15.0
+ */
+void ModelOrchestrator::set_raw_output_sink(RawOutputSinkFn sink) {
+    raw_output_sink_ = std::move(sink);
+}
+
+/**
+ * @brief Send one non-streaming generation's raw output to the sink.
+ * @param tier Tier that generated it.
+ * @param result The generation (raw_content, else content).
+ * @utility
+ * @version 2.15.0
+ */
+void ModelOrchestrator::emit_raw_output(const std::string& tier,
+                                        const GenerationResult& result) const {
+    if (raw_output_sink_) {
+        raw_output_sink_(tier, result.raw_content.empty() ? result.content
+                                                          : result.raw_content);
+    }
 }
 
 /**

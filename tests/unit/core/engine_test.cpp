@@ -13,6 +13,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <atomic>
+#include <chrono>
+#include <thread>
+
 using namespace entropic;
 using namespace entropic::test;
 
@@ -4591,4 +4595,236 @@ SCENARIO("v2.14.8: a tier change re-scopes the identity's loop limits",
     CHECK(ctx.effective_max_iterations == 2);   // a's override applied
     change("b");
     CHECK(ctx.effective_max_iterations == -1);  // b sets none: back to baseline
+}
+
+// gh#246 (v2.15.0): entropic.pipeline ran its stages without ON_DELEGATE /
+// ON_DELEGATE_COMPLETE, while entropic.delegate fired both. Also, the
+// ON_DELEGATE payload was built by string concatenation, so a task holding
+// a double quote produced invalid JSON.
+namespace gh246 {
+
+/// @brief Records ON_DELEGATE payloads and ON_DELEGATE_COMPLETE count.
+struct Cap {
+    std::vector<std::string> delegate_payloads;
+    int completes = 0;
+};
+
+/**
+ * @brief Hook interface recording delegation hooks.
+ * @param c Capture.
+ * @return Hook interface.
+ * @utility
+ * @version 2.15.0
+ */
+inline HookInterface hooks(Cap* c) {
+    HookInterface hi{};
+    hi.registry = c;
+    hi.fire_pre = [](void* r, entropic_hook_point_t p, const char* json,
+                     char**) -> int {
+        if (p == ENTROPIC_HOOK_ON_DELEGATE) {
+            static_cast<Cap*>(r)->delegate_payloads.emplace_back(json);
+        }
+        return 0;
+    };
+    hi.fire_post = [](void* r, entropic_hook_point_t p, const char*, char**) {
+        if (p == ENTROPIC_HOOK_ON_DELEGATE_COMPLETE) {
+            static_cast<Cap*>(r)->completes++;
+        }
+    };
+    hi.fire_info = [](void*, entropic_hook_point_t, const char*) {};
+    return hi;
+}
+
+/**
+ * @brief Tool executor that injects a two-stage pipeline once.
+ * @param ctx Loop context.
+ * @param calls Unused.
+ * @param ud bool* fired flag.
+ * @return One tool message.
+ * @utility
+ * @version 2.15.0
+ */
+inline std::vector<Message> inject_pipeline_once(
+    LoopContext& ctx, const std::vector<ToolCall>& /*calls*/, void* ud) {
+    auto* fired = static_cast<bool*>(ud);
+    if (!*fired) {
+        *fired = true;
+        ctx.pending_pipeline = PendingPipeline{
+            {"eng", "qa"}, R"(write "hello" to a.txt)", {}};
+    }
+    Message m;
+    m.role = "tool";
+    m.content = "injected pipeline";
+    return {m};
+}
+
+}  // namespace gh246
+
+SCENARIO("v2.15.0: each pipeline stage fires ON_DELEGATE with a valid payload",
+         "[engine][gh246][2.15.0][REQ-HOOK-002]") {
+    MockInference mock;
+    mock.is_complete = true;
+    mock.tool_calls_queue.push_back(R"([{"name":"test.mock","arguments":{}}])");
+    mock.tool_calls_json = "[]";
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 3;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    gh246::Cap cap;
+    engine.set_hooks(gh246::hooks(&cap));
+    TierResolutionInterface tri{};
+    tri.resolve_tier = [](const std::string&, void*) -> ChildContextInfo {
+        ChildContextInfo info;
+        info.valid = true;
+        info.system_prompt = "stage agent";
+        return info;
+    };
+    engine.set_tier_resolution(tri);
+    bool fired = false;
+    ToolExecutionInterface tex{};
+    tex.process_tool_calls = gh246::inject_pipeline_once;
+    tex.user_data = &fired;
+    engine.set_tool_executor(tex);
+    LoopContext ctx;
+    ctx.messages = make_messages();
+    ctx.locked_tier = "lead";
+    engine.run_loop(ctx);
+    REQUIRE(cap.delegate_payloads.size() == 2);  // one per stage
+    CHECK(cap.completes == 2);
+    for (const auto& p : cap.delegate_payloads) {
+        const auto j = nlohmann::json::parse(p, nullptr, false);
+        REQUIRE_FALSE(j.is_discarded());  // valid JSON despite the quotes
+        CHECK(j.at("task").get<std::string>().find(R"("hello")")
+              != std::string::npos);
+    }
+    CHECK(nlohmann::json::parse(cap.delegate_payloads[0]).at("target_tier")
+          == "eng");
+    CHECK(nlohmann::json::parse(cap.delegate_payloads[1]).at("target_tier")
+          == "qa");
+}
+
+// gh#230 (v2.15.0, maintainer design 2026-11-29): context usage per session,
+// as an event. A new info hook, ON_CONTEXT_USAGE, fires after each
+// generation (and each compaction) with the session's numbers;
+// ON_CONTEXT_ASSEMBLE carries the token counts too.
+namespace gh230 {
+
+/// @brief Records info-hook payloads by point.
+struct Cap {
+    std::vector<std::pair<int, std::string>> info;
+};
+
+/**
+ * @brief Hook interface recording info payloads.
+ * @param c Capture.
+ * @return Hook interface.
+ * @utility
+ * @version 2.15.0
+ */
+inline HookInterface hooks(Cap* c) {
+    HookInterface hi{};
+    hi.registry = c;
+    hi.fire_pre = [](void*, entropic_hook_point_t, const char*, char**) -> int {
+        return 0;
+    };
+    hi.fire_post = [](void*, entropic_hook_point_t, const char*, char**) {};
+    hi.fire_info = [](void* r, entropic_hook_point_t p, const char* json) {
+        static_cast<Cap*>(r)->info.emplace_back(static_cast<int>(p),
+                                                json ? json : "");
+    };
+    return hi;
+}
+
+}  // namespace gh230
+
+SCENARIO("v2.15.0: ON_CONTEXT_USAGE reports the session's context after a generation",
+         "[engine][gh230][hooks][2.15.0][REQ-HOOK-002]") {
+    MockInference mock;
+    mock.is_complete = true;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 2;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    gh230::Cap cap;
+    engine.set_hooks(gh230::hooks(&cap));
+    LoopContext ctx;
+    ctx.messages = make_messages();
+    ctx.session_key = "s1";
+    engine.run_loop(ctx);
+    int usage = 0;
+    bool assemble_has_tokens = false;
+    for (const auto& [point, json] : cap.info) {
+        const auto j = nlohmann::json::parse(json, nullptr, false);
+        if (point == ENTROPIC_HOOK_ON_CONTEXT_USAGE) {
+            ++usage;
+            REQUIRE_FALSE(j.is_discarded());
+            CHECK(j.at("session_key") == "s1");
+            CHECK(j.at("used_tokens").get<int>() >= 0);
+            CHECK(j.contains("max_tokens"));
+            CHECK(j.at("message_count").get<int>() > 0);
+        }
+        if (point == ENTROPIC_HOOK_ON_CONTEXT_ASSEMBLE && !j.is_discarded()
+            && j.contains("used_tokens") && j.contains("max_tokens")) {
+            assemble_has_tokens = true;
+        }
+    }
+    CHECK(usage >= 1);
+    CHECK(assemble_has_tokens);
+}
+
+// gh#233 (v2.15.0, maintainer design: pause only, at a generation
+// boundary). One session pauses; its run waits before its next generation;
+// resume releases it; an interrupt still ends a paused run.
+SCENARIO("v2.15.0: a paused session waits at its generation boundary until resumed",
+         "[engine][gh233][2.15.0][REQ-LOOP-009]") {
+    MockInference mock;
+    mock.is_complete = true;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 3;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    engine.pause_session("s");
+    CHECK(engine.is_session_paused("s"));
+    std::atomic<bool> done{false};
+    std::thread run([&] {
+        LoopContext ctx;
+        ctx.messages = make_messages();
+        ctx.session_key = "s";
+        engine.run_loop(ctx);
+        done = true;
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(mock.generate_call_count == 0);  // held at the boundary
+    CHECK_FALSE(done.load());
+    CHECK(engine.resume_session("s"));
+    run.join();
+    CHECK(done.load());
+    CHECK(mock.generate_call_count >= 1);
+    CHECK_FALSE(engine.is_session_paused("s"));
+    CHECK_FALSE(engine.resume_session("s"));  // nothing paused any more
+}
+
+SCENARIO("v2.15.0: an interrupt ends a paused session's run",
+         "[engine][gh233][2.15.0][REQ-LOOP-006]") {
+    MockInference mock;
+    mock.is_complete = true;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    engine.pause_session("s");
+    std::thread run([&] {
+        LoopContext ctx;
+        ctx.messages = make_messages();
+        ctx.session_key = "s";
+        engine.run_loop(ctx);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    engine.interrupt();  // handle-wide interrupt reaches the waiting run
+    run.join();          // returns instead of waiting for resume
+    CHECK(mock.generate_call_count == 0);
+    engine.resume_session("s");
 }

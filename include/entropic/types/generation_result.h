@@ -68,6 +68,9 @@ struct GenerationResult {
     std::string finish_reason = "stop";    ///< Finish reason: "stop", "length", "error"
     int token_count = 0;                   ///< Generated token count
     double generation_time_ms = 0.0;       ///< Wall-clock generation time
+    /// @brief Time to first token in ms: prefill plus the first sampled
+    ///        token (gh#261, v2.15.0). 0 when the path does not measure it.
+    double ttft_ms = 0.0;
 
     /// @brief Prompt tokens actually pushed through llama_decode during this
     ///        run's prefill (gh#144, v2.12.0).

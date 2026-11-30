@@ -226,6 +226,9 @@ set_tests_properties(model/test-v2148-lazy-tool-grammar PROPERTIES TIMEOUT 600)
 # v2.14.8 (gh#177): a delegated child's todo list is its own.
 add_model_test(test-v2148-child-todo-scope test_v2148_child_todo_scope.cpp)
 set_tests_properties(model/test-v2148-child-todo-scope PROPERTIES TIMEOUT 900)
+# v2.15.0 (gh#242): a loaded backend reports its device memory.
+add_model_test(test-v2150-vram-bytes test_v2150_vram_bytes.cpp)
+set_tests_properties(model/test-v2150-vram-bytes PROPERTIES TIMEOUT 300)
 add_model_test(test-v2146-gemma4-required-grammar
                test_v2146_gemma4_required_grammar.cpp)
 target_link_libraries(test-v2146-gemma4-required-grammar PRIVATE llama)

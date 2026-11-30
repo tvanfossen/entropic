@@ -547,6 +547,26 @@ public:
      */
     void set_residency_observer(ResidencyObserverFn cb);
 
+    /// @brief Receives each non-streaming generation's raw output (gh#260).
+    using RawOutputSinkFn = std::function<void(const std::string& tier,
+                                               const std::string& raw)>;
+
+    /**
+     * @brief Register the raw-output sink. Replaces the previous one.
+     *
+     * gh#260 (v2.15.0): session_model.log was written only from the
+     * streaming path, so a non-streaming host (every MTP host) had no raw
+     * model log. The sink is called once per non-streaming generation with
+     * the raw text (reasoning channel and tool-call markup included). The
+     * streaming path never calls it: it logs its own tokens. Configure-time
+     * only.
+     *
+     * @param sink Sink callable, or empty to clear.
+     * @utility
+     * @version 2.15.0
+     */
+    void set_raw_output_sink(RawOutputSinkFn sink);
+
     /**
      * @brief Serialize the current residency set as a JSON string.
      *
@@ -868,6 +888,17 @@ private:
      * @version 2.2.4
      */
     ResidencyObserverFn residency_observer_;
+    RawOutputSinkFn raw_output_sink_;  ///< gh#260: non-streaming raw output
+
+    /**
+     * @brief Send one non-streaming generation's raw output to the sink.
+     * @param tier Tier that generated it.
+     * @param result The generation.
+     * @utility
+     * @version 2.15.0
+     */
+    void emit_raw_output(const std::string& tier,
+                         const GenerationResult& result) const;
 
     /**
      * @brief Last residency-related error stash (cleared by facade).

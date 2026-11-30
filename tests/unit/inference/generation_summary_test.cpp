@@ -114,3 +114,19 @@ SCENARIO("v2.12.2: degenerate generations still format without lying",
         }
     }
 }
+
+// gh#261 (v2.15.0): time to first token on the summary line.
+SCENARIO("v2.15.0: the generation summary appends ttft only when measured",
+         "[inference][gh261][2.15.0][REQ-INFER-004]") {
+    entropic::GenerationSummary s;
+    s.token_count = 10;
+    s.finish_reason = "stop";
+    s.generation_time_ms = 500.0;
+    s.throughput_tok_s = 20.0;
+    const std::string plain = entropic::format_generation_summary(s);
+    CHECK(plain.find("ttft") == std::string::npos);  // unmeasured: unchanged
+    s.ttft_ms = 123.0;
+    const std::string timed = entropic::format_generation_summary(s);
+    CHECK(timed.rfind(plain, 0) == 0);                // same prefix
+    CHECK(timed.find(", ttft=123ms") != std::string::npos);
+}

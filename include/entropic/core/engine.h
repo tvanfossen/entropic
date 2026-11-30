@@ -23,6 +23,7 @@
 
 #pragma once
 
+#include <condition_variable>
 #include <entropic/entropic.h>  // for ent_decision_t and ent_delegation_* (gh#29, v2.1.5)
 #include <entropic/core/compaction.h>
 #include <entropic/core/context_manager.h>
@@ -921,6 +922,38 @@ public:
      * @version 2.13.0
      */
     bool interrupt_session(const std::string& key);
+
+    /**
+     * @brief Pause one session at its next generation boundary (gh#233).
+     *
+     * v2.15.0, maintainer design: pause only, no preemption. The session's
+     * run (now, or the next one) waits before its next generation until
+     * resume_session, or until it is interrupted. A paused session's KV may
+     * be evicted meanwhile, so resuming can cost a cold prefill.
+     *
+     * @param key Session key ("" = default).
+     * @req REQ-LOOP-009
+     * @version 2.15.0
+     */
+    void pause_session(const std::string& key);
+
+    /**
+     * @brief Resume a paused session (gh#233).
+     * @param key Session key.
+     * @return true when the session was paused.
+     * @req REQ-LOOP-009
+     * @version 2.15.0
+     */
+    bool resume_session(const std::string& key);
+
+    /**
+     * @brief Whether a session is paused (gh#233).
+     * @param key Session key.
+     * @return true while paused.
+     * @utility
+     * @version 2.15.0
+     */
+    bool is_session_paused(const std::string& key) const;
 
     /**
      * @brief Whether a named session's in-flight run carries an interrupt.
@@ -2033,6 +2066,31 @@ private:
                                 int depth);                         ///< @utility
 
     /**
+     * @brief Stage-hook trampoline: ON_DELEGATE for a pipeline stage (gh#246).
+     * @param target Stage tier.
+     * @param task Stage task.
+     * @param depth Delegation depth.
+     * @param ud AgentEngine pointer.
+     * @return true when the hook cancelled the stage.
+     * @callback
+     * @version 2.15.0
+     */
+    static bool stage_start_hook(const std::string& target,
+                                 const std::string& task, int depth, void* ud);
+
+    /**
+     * @brief Stage-hook trampoline: ON_DELEGATE_COMPLETE for a stage (gh#246).
+     * @param target Stage tier.
+     * @param success Whether the stage succeeded.
+     * @param summary Stage summary.
+     * @param ud AgentEngine pointer.
+     * @callback
+     * @version 2.15.0
+     */
+    static void stage_complete_hook(const std::string& target, bool success,
+                                    const std::string& summary, void* ud);
+
+    /**
      * @brief Fire ON_DELEGATE_COMPLETE post-hook.
      *
      * Issue #7 (v2.1.4): JSON now includes typed `result_kind` and
@@ -2136,6 +2194,31 @@ private:
      * @version 2.14.8
      */
     void configure_delegation_manager(DelegationManager& mgr) const;
+
+    /**
+     * @brief Fire ON_CONTEXT_USAGE with the session's numbers (gh#230).
+     * @param ctx Loop context.
+     * @req REQ-HOOK-002
+     * @version 2.15.0
+     */
+    void fire_context_usage_hook(const LoopContext& ctx) const;
+
+    /**
+     * @brief Wait while this run's session is paused (gh#233).
+     * @param ctx Loop context.
+     * @return true when the wait ended by an interrupt (the caller stops).
+     * @utility
+     * @version 2.15.0
+     */
+    bool wait_while_session_paused(LoopContext& ctx);
+
+    /**
+     * @brief Refresh, prune and compact the context before a generation.
+     * @param ctx Loop context.
+     * @req REQ-LOOP-003
+     * @version 2.15.0
+     */
+    void prepare_iteration_context(LoopContext& ctx);
     /// @brief gh#177: handed to every DelegationManager this engine builds.
     TodoCallbacks todo_callbacks_;
 
@@ -2244,6 +2327,10 @@ private:
     LoopConfig loop_config_;                             ///< Loop config
     EngineCallbacks callbacks_;                          ///< Event callbacks
     std::atomic<bool> interrupt_flag_{false};             ///< Hard interrupt
+    /// @brief gh#233: sessions paused at their generation boundary.
+    std::unordered_set<std::string> paused_sessions_;
+    mutable std::mutex pause_mutex_;          ///< Guards paused_sessions_
+    std::condition_variable pause_cv_;        ///< Wakes a waiting run
     /// @brief Pause signal — handle-wide by design (gh#158, decision #66).
     ///
     /// The interrupt went per-run; this did not, and the asymmetry is the

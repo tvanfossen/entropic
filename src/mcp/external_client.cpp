@@ -16,6 +16,10 @@
 static auto logger = entropic::log::get("mcp.external_client");
 
 namespace entropic {
+// gh#227 (v2.15.0): defined below with the result helpers.
+static std::string attach_host_content(const std::string& response_json,
+                                       std::string envelope);
+
 
 /**
  * @brief Construct with name and transport.
@@ -135,7 +139,10 @@ std::string ExternalMCPClient::empty_response_envelope(
  * @req REQ-MCP-025
  * @req REQ-MCP-002
  * @req REQ-MCP-026
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#227): the envelope carries the original content items and
+ * structuredContent for the host.
+ * @version 2.15.0
  */
 std::string ExternalMCPClient::execute(
     const std::string& tool_name,
@@ -175,7 +182,7 @@ std::string ExternalMCPClient::execute(
     }
 
     auto result_text = extract_tool_result(response);
-    return build_response(result_text);
+    return attach_host_content(response, build_response(result_text));  // gh#227
 }
 
 /**
@@ -471,6 +478,58 @@ bool ExternalMCPClient::query_tools() {
 }
 
 /**
+ * @brief The model-facing placeholder for a non-text MCP item (gh#227).
+ * @param item An MCP content item (image, audio, resource, resource_link).
+ * @return e.g. "[image: image/png, 34 KB]" or "[resource: <uri>]".
+ * @utility
+ * @version 2.15.0
+ */
+static std::string content_placeholder(const nlohmann::json& item) {
+    const std::string type = item.value("type", "item");
+    std::string out;
+    if (item.contains("data") && item["data"].is_string()) {
+        const size_t bytes = item["data"].get<std::string>().size() * 3 / 4;
+        out = "\n[" + type + ": " + item.value("mimeType", "?") + ", "
+            + std::to_string(bytes / 1024) + " KB]";
+    } else {
+        std::string uri = item.value("uri", "");
+        if (uri.empty() && item.contains("resource") && item["resource"].is_object()) {
+            uri = item["resource"].value("uri", "");
+        }
+        out = "\n[resource: " + uri + "]";
+    }
+    return out;
+}
+
+/**
+ * @brief The call envelope: text for the model, original items for the host.
+ *
+ * gh#227 (v2.15.0): the result's own content and structuredContent are
+ * carried as-is next to the flattened text; the directives array stays
+ * empty (build_response).
+ *
+ * @param response_json Raw JSON-RPC response.
+ * @param envelope The envelope build_response made from the flattened text.
+ * @return The envelope JSON string.
+ * @utility
+ * @version 2.15.0
+ */
+static std::string attach_host_content(const std::string& response_json,
+                                       std::string envelope) {
+    auto j = nlohmann::json::parse(response_json, nullptr, false);
+    if (j.is_discarded() || !j.contains("result") || !j["result"].is_object()) {
+        return envelope;
+    }
+    auto env = nlohmann::json::parse(envelope);
+    const auto& r = j["result"];
+    if (r.contains("content")) { env["content"] = r["content"]; }
+    if (r.contains("structuredContent")) {
+        env["structuredContent"] = r["structuredContent"];
+    }
+    return env.dump();
+}
+
+/**
  * @brief Extract text content from tools/call JSON-RPC response.
  *
  * gh#190 (v2.14.0): a result flagged `isError: true` — MCP's signal that
@@ -482,7 +541,9 @@ bool ExternalMCPClient::query_tools() {
  * @return Extracted text ("Error: "-prefixed when isError), or an error
  *         message for a JSON-RPC error or an unparseable response.
  * @utility
- * @version 2.14.0
+ *
+ * v2.15.0 (gh#227): a non-text item becomes a placeholder in the text.
+ * @version 2.15.0
  */
 std::string ExternalMCPClient::extract_tool_result(
     const std::string& response_json) {
@@ -493,10 +554,19 @@ std::string ExternalMCPClient::extract_tool_result(
             return "Error: " + j["error"]["message"].get<std::string>();
         }
         const auto& result = j.at("result");
+        int hidden = 0;
         for (const auto& item : result.at("content")) {
             if (item.value("type", "") == "text") {
                 text += item.at("text").get<std::string>();
+            } else {
+                text += content_placeholder(item);  // gh#227
+                ++hidden;
             }
+        }
+        if (hidden > 0) {
+            logger->warn("[mcp] tools/call result had {} non-text item(s); "
+                         "the model sees placeholders, the host gets the "
+                         "items in POST_TOOL_CALL content", hidden);
         }
         if (result.value("isError", false)) { text = "Error: " + text; }
     } catch (const nlohmann::json::exception& e) {

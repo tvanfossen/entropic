@@ -235,3 +235,22 @@ SCENARIO("gh#117: explicit_completion: false in frontmatter is honored when "
         }
     }
 }
+
+// gh#259 (v2.15.0, user decision 2026-11-29): an identity's
+// `require_tool_call: true` was never parsed, so a tier that set it only in
+// its frontmatter decoded with no forced tool-call grammar.
+SCENARIO("v2.15.0: require_tool_call in identity frontmatter is parsed",
+         "[prompts][identity][gh259][2.15.0][REQ-IDEN-002]") {
+    entropic::TierConfig tier;
+    tier.identity = test_data() / "prompts" / "test_identity_require_tool_call.md";
+    auto parsed = entropic::prompts::resolve_tier_identity_full(
+        tier, "strict", test_data());
+    REQUIRE(parsed.frontmatter.name == "strict");
+    REQUIRE(parsed.frontmatter.require_tool_call.has_value());
+    CHECK(*parsed.frontmatter.require_tool_call);
+    // An identity that does not set it stays unset (the tier config decides).
+    entropic::TierConfig other;
+    other.identity = test_data() / "prompts" / "test_identity_no_autochain.md";
+    auto lead = entropic::prompts::resolve_tier_identity_full(other, "lead", test_data());
+    CHECK_FALSE(lead.frontmatter.require_tool_call.has_value());
+}

@@ -100,15 +100,22 @@ static void fire_loop_iteration_hook(const HookInterface& hooks,
  * @brief Build + fire the ON_CONTEXT_ASSEMBLE info hook.
  * @param hooks Hook interface.
  * @param ctx Loop context.
+ * @param usage (used_tokens, max_tokens) of the assembled context.
  * @req REQ-HOOK-002
- * @version 2.3.7
+ *
+ * v2.15.0 (gh#230): carries session_key, used_tokens and max_tokens.
+ * @version 2.15.0
  */
 static void fire_context_assemble_hook(const HookInterface& hooks,
-                                       const LoopContext& ctx) {
-    std::string json = "{\"message_count\":"
-        + std::to_string(ctx.messages.size()) + "}";
-    fire_hook_info(hooks, ENTROPIC_HOOK_ON_CONTEXT_ASSEMBLE,
-                   json.c_str());
+                                       const LoopContext& ctx,
+                                       std::pair<int, int> usage) {
+    // gh#230 (v2.15.0): the token counts and the tier's budget too.
+    nlohmann::json j;
+    j["message_count"] = ctx.messages.size();
+    j["session_key"] = ctx.session_key;
+    j["used_tokens"] = usage.first;
+    j["max_tokens"] = usage.second;
+    fire_hook_info(hooks, ENTROPIC_HOOK_ON_CONTEXT_ASSEMBLE, j.dump().c_str());
 }
 
 // Forward declaration
@@ -888,11 +895,53 @@ void AgentEngine::loop(LoopContext& ctx) {
 }
 
 /**
+ * @brief Fire ON_CONTEXT_USAGE with the session's numbers (gh#230).
+ * @param ctx Loop context.
+ * @req REQ-HOOK-002
+ * @version 2.15.0
+ */
+void AgentEngine::fire_context_usage_hook(const LoopContext& ctx) const {
+    const auto [used, max] = context_usage(ctx.messages);
+    nlohmann::json j;
+    j["session_key"] = ctx.session_key;
+    j["used_tokens"] = used;
+    j["max_tokens"] = max;
+    j["message_count"] = ctx.messages.size();
+    fire_hook_info(hooks_, ENTROPIC_HOOK_ON_CONTEXT_USAGE, j.dump().c_str());
+}
+
+/**
+ * @brief Refresh, prune and compact the context before a generation.
+ *
+ * Fires ON_CONTEXT_USAGE when pruning or compaction changed the context
+ * (gh#230), then ON_CONTEXT_ASSEMBLE with the token counts.
+ *
+ * @param ctx Loop context.
+ * @req REQ-LOOP-003
+ * @req REQ-HOOK-002
+ * @version 2.15.0
+ */
+void AgentEngine::prepare_iteration_context(LoopContext& ctx) {
+    context_manager_.refresh_context_limit(ctx, 0);
+    const size_t before = ctx.messages.size();
+    context_manager_.prune_old_tool_results(ctx);
+    context_manager_.check_compaction(ctx);
+    if (ctx.messages.size() != before) { fire_context_usage_hook(ctx); }  // gh#230
+    fire_context_assemble_hook(hooks_, ctx, context_usage(ctx.messages));
+}
+
+/**
  * @brief Execute a single loop iteration.
  * @param ctx Loop context.
  * @req REQ-LOOP-003
  * @req REQ-HOOK-002
- * @version 2.14.8
+ *
+ * v2.15.0 (gh#230): fires ON_CONTEXT_USAGE after each generation and
+ * after a compaction that changed the context.
+ *
+ * v2.15.0 (gh#233): a paused session waits at the generation boundary.
+ * Context preparation moved to prepare_iteration_context (ABC limit).
+ * @version 2.15.0 [reviewed 3]
  */
 void AgentEngine::execute_iteration(LoopContext& ctx) {
     logger->info("[LOOP] iter {}/{} state={} msgs={}",
@@ -902,15 +951,13 @@ void AgentEngine::execute_iteration(LoopContext& ctx) {
                  ctx.messages.size());
 
     fire_loop_iteration_hook(hooks_, ctx);  // ON_LOOP_ITERATION (v1.9.1)
-
-    context_manager_.refresh_context_limit(ctx, 0);
-    context_manager_.prune_old_tool_results(ctx);
-    context_manager_.check_compaction(ctx);
-
-    fire_context_assemble_hook(hooks_, ctx);  // ON_CONTEXT_ASSEMBLE (v1.9.1)
-
+    prepare_iteration_context(ctx);
     set_state(ctx, AgentState::EXECUTING);
 
+    // gh#233 (v2.15.0): a paused session waits here, at the boundary. An
+    // interrupt while paused returns without generating, and the loop's own
+    // stop check then ends the run as interrupted.
+    if (wait_while_session_paused(ctx)) { return; }
     // Hook: PRE_GENERATE — can cancel (v1.9.1)
     if (fire_pre_hook(ENTROPIC_HOOK_PRE_GENERATE, ctx.metrics.iterations)) {
         set_state(ctx, AgentState::COMPLETE);
@@ -921,6 +968,7 @@ void AgentEngine::execute_iteration(LoopContext& ctx) {
     sync_identity_overrides(ctx);  // gh#185: the router may just have locked it
     dispatch_post_generate(ctx, result);
     process_generation_result(ctx, result);
+    fire_context_usage_hook(ctx);  // gh#230: usage after this generation
 }
 
 /**
@@ -2787,17 +2835,22 @@ bool AgentEngine::fire_complete_hook(
  * @return true if cancelled.
  * @req REQ-HOOK-002
  * @req REQ-DELEG-002
- * @version 1.9.1
+ *
+ * v2.15.0: the payload is serialized, so a task with quotes stays valid JSON.
+ * @version 2.15.0
  */
 bool AgentEngine::fire_delegate_pre_hook(
     const PendingDelegation& pending, int depth) {
     if (hooks_.fire_pre == nullptr) {
         return false;
     }
-    std::string json = "{\"target_tier\":\""
-        + pending.target + "\",\"task\":\""
-        + pending.task + "\",\"depth\":"
-        + std::to_string(depth) + "}";
+    // v2.15.0: serialized, not concatenated. A task holding a quote or a
+    // backslash made the payload invalid JSON.
+    nlohmann::json j;
+    j["target_tier"] = pending.target;
+    j["task"] = mcp::sanitize_utf8(pending.task);
+    j["depth"] = depth;
+    const std::string json = j.dump();
     char* modified = nullptr;
     int rc = hooks_.fire_pre(hooks_.registry,
         ENTROPIC_HOOK_ON_DELEGATE, json.c_str(), &modified);
@@ -2864,6 +2917,40 @@ void AgentEngine::fire_delegate_complete_hook(
     hooks_.fire_post(hooks_.registry,
         ENTROPIC_HOOK_ON_DELEGATE_COMPLETE, json.c_str(), &out);
     free(out);
+}
+
+/**
+ * @brief ON_DELEGATE for one pipeline stage (gh#246). See header.
+ * @param target Stage tier.
+ * @param task Stage task.
+ * @param depth Delegation depth.
+ * @param ud AgentEngine pointer.
+ * @return true when the hook cancelled the stage.
+ * @callback
+ * @version 2.15.0
+ */
+bool AgentEngine::stage_start_hook(const std::string& target,
+                                   const std::string& task, int depth,
+                                   void* ud) {
+    PendingDelegation pending;
+    pending.target = target;
+    pending.task = task;
+    return static_cast<AgentEngine*>(ud)->fire_delegate_pre_hook(pending, depth);
+}
+
+/**
+ * @brief ON_DELEGATE_COMPLETE for one pipeline stage (gh#246). See header.
+ * @param target Stage tier.
+ * @param success Whether the stage succeeded.
+ * @param summary Stage summary.
+ * @param ud AgentEngine pointer.
+ * @callback
+ * @version 2.15.0
+ */
+void AgentEngine::stage_complete_hook(const std::string& target, bool success,
+                                      const std::string& summary, void* ud) {
+    static_cast<AgentEngine*>(ud)->fire_delegate_complete_hook(
+        target, success, summary);
 }
 
 // ── Delegation execution (v1.8.6) ────────────────────────
@@ -3399,12 +3486,20 @@ bool AgentEngine::reject_pipeline_if_guarded(
  *
  * @param mgr Manager to configure.
  * @req REQ-DELEG-002
- * @version 2.14.8
+ *
+ * v2.15.0 (gh#246): also installs the per-stage pipeline hooks.
+ * @version 2.15.0
  */
 void AgentEngine::configure_delegation_manager(DelegationManager& mgr) const {
     auto swap = dir_swap_snapshot();
     mgr.set_dir_swap(swap.first, swap.second);
     mgr.set_todo_callbacks(todo_callbacks_);
+    // gh#246 (v2.15.0): a pipeline's stages fire the same delegation hooks.
+    StageHooks stage;
+    stage.on_start = &AgentEngine::stage_start_hook;
+    stage.on_complete = &AgentEngine::stage_complete_hook;
+    stage.user_data = const_cast<AgentEngine*>(this);
+    mgr.set_stage_hooks(stage);
     if (storage_.create_delegation != nullptr) {
         mgr.set_storage(&storage_);
     }
@@ -4249,6 +4344,78 @@ bool AgentEngine::interrupt_session(const std::string& key) {
     run->interrupt.store(true, std::memory_order_release);
     logger->info("Session '{}' interrupted", key);
     return true;
+}
+
+/**
+ * @brief Pause one session at its next generation boundary (gh#233).
+ * @param key Session key.
+ * @req REQ-LOOP-009
+ * @version 2.15.0
+ */
+void AgentEngine::pause_session(const std::string& key) {
+    {
+        std::lock_guard<std::mutex> guard(pause_mutex_);
+        paused_sessions_.insert(key);
+    }
+    logger->info("Session '{}' paused (takes effect at its next generation)",
+                 key);
+}
+
+/**
+ * @brief Resume a paused session (gh#233).
+ * @param key Session key.
+ * @return true when it was paused.
+ * @req REQ-LOOP-009
+ * @version 2.15.0
+ */
+bool AgentEngine::resume_session(const std::string& key) {
+    bool was = false;
+    {
+        std::lock_guard<std::mutex> guard(pause_mutex_);
+        was = paused_sessions_.erase(key) > 0;
+    }
+    pause_cv_.notify_all();
+    logger->info("Session '{}' resume: {}", key, was ? "resumed" : "was not paused");
+    return was;
+}
+
+/**
+ * @brief Whether a session is paused (gh#233).
+ * @param key Session key.
+ * @return true while paused.
+ * @utility
+ * @version 2.15.0
+ */
+bool AgentEngine::is_session_paused(const std::string& key) const {
+    std::lock_guard<std::mutex> guard(pause_mutex_);
+    return paused_sessions_.count(key) > 0;
+}
+
+/**
+ * @brief Wait while this run's session is paused (gh#233).
+ *
+ * Polls in 100 ms steps so an interrupt (handle-wide or this run's own)
+ * ends the wait without needing its own notification.
+ *
+ * @param ctx Loop context.
+ * @return true when the wait ended by an interrupt.
+ * @utility
+ * @version 2.15.0
+ */
+bool AgentEngine::wait_while_session_paused(LoopContext& ctx) {
+    std::unique_lock<std::mutex> lock(pause_mutex_);
+    bool logged = false;
+    bool interrupted = false;
+    while (paused_sessions_.count(ctx.session_key) > 0 && !interrupted) {
+        if (!logged) {
+            logger->info("Session '{}' paused at a generation boundary",
+                         ctx.session_key);
+            logged = true;
+        }
+        pause_cv_.wait_for(lock, std::chrono::milliseconds(100));
+        interrupted = interrupt_flag_.load() || run_cancel_flag().load();
+    }
+    return interrupted;
 }
 
 /**

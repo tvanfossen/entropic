@@ -966,6 +966,39 @@ SCENARIO("POST_TOOL_CALL fires on duplicate rejection with kind",
     }
 }
 
+// gh#247 (v2.15.0, user decision 2026-11-29): a rejected duplicate's hook
+// payload carried result "", while the model was given the earlier result.
+// A host reading the hook saw an empty result and took it for a failure
+// (and rewrote the message to compensate). The payload's result is now the
+// text the model is given: the earlier result with the repeat notice.
+SCENARIO("v2.15.0: a rejected duplicate's hook payload carries the result the model sees",
+         "[tool_executor][gh247][2.15.0][REQ-MCP-015]") {
+    auto mgr = make_manager();
+    LoopConfig lc;
+    lc.auto_approve_tools = true;
+    EngineCallbacks cb;
+    ToolExecutor executor(mgr, lc, cb);
+    HookRegistry reg;
+    std::vector<HookEvent> events;
+    reg.register_hook(ENTROPIC_HOOK_POST_TOOL_CALL, record_hook_cb, &events, 0);
+    attach_registry(executor, reg);
+    LoopContext ctx;
+    auto first = executor.process_tool_calls(ctx, {make_call("ok.do_thing")});
+    REQUIRE(events.size() == 1);
+    const std::string first_result =
+        nlohmann::json::parse(events[0].context_json).at("result").get<std::string>();
+    REQUIRE_FALSE(first_result.empty());
+    events.clear();
+    auto again = executor.process_tool_calls(ctx, {make_call("ok.do_thing")});
+    REQUIRE(events.size() == 1);
+    REQUIRE(again.size() == 1);
+    const auto post = nlohmann::json::parse(events[0].context_json);
+    CHECK(post.at("result_kind").get<std::string>() == "rejected_duplicate");
+    const std::string result = post.at("result").get<std::string>();
+    CHECK(result == again[0].content);  // exactly what the model was given
+    CHECK(result.find(first_result) != std::string::npos);  // the earlier result
+}
+
 SCENARIO("POST_TOOL_CALL fires on schema rejection with kind",
          "[tool_executor][E9][E10][2.0.6-rc19][REQ-MCP-012]") {
     GIVEN("an executor with an enum-constrained tool and POST hook") {

@@ -46,6 +46,7 @@
 #include <speculative.h>
 #include <mtmd.h>
 #include <mtmd-helper.h>
+#include <llama-ext.h>  // gh#242: llama_get_memory_breakdown
 
 #include <nlohmann/json.hpp>
 
@@ -57,6 +58,11 @@
 #include <stdexcept>
 
 namespace entropic {
+
+/// @brief The captured PEG arena (v2.15.0; see the header's declaration).
+struct PegArenaHolder {
+    common_peg_arena arena;  ///< Parser from the render's common_chat_params
+};
 
 /**
  * @brief Fill one cell of a multi-seq llama_batch (defined below).
@@ -642,7 +648,9 @@ bool LlamaCppBackend::release_if_failed(bool ok) {
  *
  * @return true on success.
  * @utility
- * @version 2.13.0
+ *
+ * v2.15.0: fails when the configured mmproj does not initialise (gh#240).
+ * @version 2.15.0
  */
 bool LlamaCppBackend::finish_activation() {
     if (!create_inference_context()) { return false; }
@@ -652,8 +660,7 @@ bool LlamaCppBackend::finish_activation() {
     // so the borrow never dangles.
     sampler_factory_ = std::make_unique<LlamaCppSamplerFactory>(
         ctx_, vocab_);
-    init_mmproj_if_configured();
-    return true;
+    return init_mmproj_if_configured();  // gh#240: a bad mmproj fails here
 }
 
 /**
@@ -864,12 +871,15 @@ bool LlamaCppBackend::create_inference_context() {
  * diagnostic.
  *
  * @utility
- * @version 2.1.8
+ *
+ * v2.15.0: a projector that fails to initialise fails activation (gh#240).
+ * @return false (with last_error_ set) when a configured mmproj fails.
+ * @version 2.15.0
  */
-void LlamaCppBackend::init_mmproj_if_configured() {
+bool LlamaCppBackend::init_mmproj_if_configured() {
     if (config().mmproj_path.empty()) {
         has_vision_ = false;
-        return;
+        return true;
     }
     auto ctx_params = mtmd_context_params_default();
     ctx_params.use_gpu = (config().gpu_layers != 0);
@@ -880,15 +890,23 @@ void LlamaCppBackend::init_mmproj_if_configured() {
     mtmd_ctx_ = mtmd_init_from_file(
         config().mmproj_path.c_str(), model_, ctx_params);
     if (mtmd_ctx_ == nullptr) {
-        logger->error("mtmd_init_from_file failed for {} — "
-                      "continuing in text-only mode",
-                      config().mmproj_path.string());
+        // gh#240 (v2.15.0): an explicitly configured projector that does
+        // not load is a configuration error. Continuing text-only masked it,
+        // and each re-activation (a delegation round trip) loaded it again;
+        // on the old pin every attempt leaked its buffers until CUDA OOM
+        // aborted the host.
         has_vision_ = false;
-        return;
+        last_error_ = "mmproj " + config().mmproj_path.string()
+            + " could not be initialised for this model (most often its "
+              "embedding size does not match the text model); fix or remove "
+              "the tier's mmproj:";
+        logger->error("{}", last_error_);
+        return false;
     }
     has_vision_ = mtmd_support_vision(mtmd_ctx_);
     logger->info("mmproj loaded from {} — vision={}",
                  config().mmproj_path.string(), has_vision_);
+    return true;
 }
 
 /**
@@ -1255,7 +1273,10 @@ void LlamaCppBackend::inject_sampler_factory_for_test(
  * @req REQ-INFER-002
  *
  * gh#241 (v2.14.8): clears the lazy-grammar triggers with the grammar.
- * @version 2.14.8
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 void LlamaCppBackend::do_unload() {
     // gh#108 (v2.9.1): serialise vs in-flight generate_mtp (see do_deactivate).
@@ -1272,7 +1293,7 @@ void LlamaCppBackend::do_unload() {
     parse_params_valid_ = false;
     parse_chat_format_ = 0;
     parse_generation_prompt_.clear();
-    parse_parser_.clear();
+    parse_parser_.reset();
     // gh#134 (v2.10.4): same reasoning — a reused backend must not apply the
     // previous model's tool-call grammar to a new model's decode.
     tool_grammar_.clear();
@@ -1747,7 +1768,10 @@ static std::string concat_messages_fallback(
  * @param params Generation parameters (enable_thinking honored).
  * @return Formatted prompt string.
  * @utility
- * @version 2.10.4
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 std::string LlamaCppBackend::apply_chat_template(
     const std::vector<Message>& messages,
@@ -1755,7 +1779,7 @@ std::string LlamaCppBackend::apply_chat_template(
 {
     // No tools staged, so tool_choice is moot — pass false.
     auto rendered = render_common_chat(model_, messages, params, {}, false);
-    return rendered ? rendered->prompt
+    return rendered ? rendered->prompt.str()
                     : apply_chat_template_lowlevel(messages);
 }
 
@@ -1849,13 +1873,16 @@ static std::string tool_grammar_for(const common_chat_params& rendered,
  * @brief Log what a tooled render captured (see header).
  * @param n_tools Tools staged for the render.
  * @utility
- * @version 2.14.8
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 void LlamaCppBackend::log_tool_render(size_t n_tools) const {
     logger->info("render_with_tools: format={}, {} tool(s), captured "
-                 "parser ({} bytes), grammar ({} bytes, lazy={}, {} "
+                 "parser ({}), grammar ({} bytes, lazy={}, {} "
                  "trigger(s))", last_chat_format_, n_tools,
-                 last_parser_.size(), tool_grammar_.size(),
+                 last_parser_ ? "yes" : "no", tool_grammar_.size(),
                  tool_grammar_lazy_, tool_trigger_count());
     // gh#138: the silent failure a consumer cannot see. A tier asking for
     // tool_choice=REQUIRED whose render yields no grammar is unconstrained
@@ -1927,7 +1954,10 @@ ToolCallGrammar LlamaCppBackend::staged_tool_grammar() const {
  * which the (thought | ) alternative accepts; the thought-free root
  * rejected its own prefill (test-gh87-backend-common-chat). Thinking-off is
  * enforced by with_thinking_guard instead.
- * @version 2.14.8 [reviewed 2]
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 std::string LlamaCppBackend::render_with_tools(
     const std::vector<Message>& messages,
@@ -1941,7 +1971,8 @@ std::string LlamaCppBackend::render_with_tools(
     if (rendered) {
         last_chat_format_ = static_cast<int>(rendered->format);
         last_generation_prompt_ = rendered->generation_prompt;
-        last_parser_ = rendered->parser;
+        last_parser_ = std::make_shared<const PegArenaHolder>(
+            PegArenaHolder{rendered->parser});
         have_chat_params_ = true;
         // gh#105: snapshot this TOOLED render for the engine's later re-parse.
         // A toolless interleave (validator critique) clears have_chat_params_
@@ -1959,7 +1990,7 @@ std::string LlamaCppBackend::render_with_tools(
         auto triggers = lazy_trigger_lists(rendered->grammar_triggers);
         tool_trigger_patterns_ = std::move(triggers.patterns);
         tool_trigger_tokens_ = std::move(triggers.tokens);
-        prompt = rendered->prompt;
+        prompt = rendered->prompt.str();  // v2.15.0: common_chat_prompt
         log_tool_render(tools.size());
     } else {
         // gh#137: this fallback CANNOT honor enable_thinking — the low-level
@@ -2132,6 +2163,22 @@ static void keep_dropped_tool_text(const std::string& raw,
 }
 
 /**
+ * @brief Text as parser input carrying its token ids (v2.15.0).
+ *
+ * llama.cpp f6d944f6d's PEG chat parsers match special tokens by id. A
+ * vocab-less input (no model loaded) falls back to plain text.
+ *
+ * @param text Text to wrap.
+ * @return The tokenized input.
+ * @utility
+ * @version 2.15.0
+ */
+common_chat_input LlamaCppBackend::chat_input(const std::string& text) const {
+    return vocab_ != nullptr ? common_chat_input_tokenize(vocab_, text)
+                             : common_chat_input(text);
+}
+
+/**
  * @brief Parse a raw emission via the last captured render params (gh#87).
  *
  * MUST load() the serialized PEG arena — the parser_params ctor copies
@@ -2150,7 +2197,7 @@ static void keep_dropped_tool_text(const std::string& raw,
  * @return Parsed tool calls + cleaned content + reasoning; when no render
  *         ever captured params, the raw text as content with no calls.
  * @req REQ-INFER-009
- * @version 2.14.6
+ * @version 2.15.0
  */
 LlamaCppBackend::CommonChatResult LlamaCppBackend::parse_response(
     const std::string& raw) const
@@ -2165,10 +2212,15 @@ LlamaCppBackend::CommonChatResult LlamaCppBackend::parse_response(
     }
     common_chat_parser_params pp;
     pp.format = static_cast<common_chat_format>(parse_chat_format_);
-    pp.generation_prompt = parse_generation_prompt_;
-    pp.parser.load(parse_parser_);  // mandatory — see header
+    // v2.15.0 (llama.cpp f6d944f6d): inputs are common_chat_input, and the
+    // parser is the captured arena object (save/load were removed). The PEG
+    // parsers now match special tokens by TOKEN ID, so both the generation
+    // prompt and the output are tokenized against the vocab, as upstream's
+    // own apply path does; plain text (no ids) fails every token rule.
+    pp.generation_prompt = chat_input(parse_generation_prompt_);
+    if (parse_parser_) { pp.parser = parse_parser_->arena; }  // mandatory
     try {
-        auto msg = common_chat_parse(raw, /*is_partial=*/false, pp);
+        auto msg = common_chat_parse(chat_input(raw), /*is_partial=*/false, pp);
         result.content = msg.content;
         result.reasoning_content = msg.reasoning_content;
         // gh#106: Gemma 4 QAT reasoning channels common_chat doesn't parse.
@@ -4289,7 +4341,9 @@ struct SpeculativeRunState {
     common_sampler* smpl = nullptr;
     llama_context* ctx_tgt = nullptr;
     llama_context* ctx_dft = nullptr;
-    llama_batch batch_tgt{};
+    // v2.15.0 (llama.cpp f6d944f6d): common_speculative_process takes a
+    // common_batch; the old llama_batch helpers are gone.
+    common_batch batch_tgt;
     bool batch_initialized = false;
     llama_seq_id seq_id = 0;
     int n_past = 0;
@@ -4328,30 +4382,32 @@ struct SpeculativeRunState {
  * @brief Free everything allocated by the kernel.
  * @param state Kernel state.
  * @utility
- * @version 2.1.11
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 static void spec_cleanup(SpeculativeRunState& state) {
     if (state.spec) { common_speculative_free(state.spec); }
     if (state.smpl) { common_sampler_free(state.smpl); }
-    if (state.batch_initialized) {
-        llama_batch_free(state.batch_tgt);
-    }
+    state.batch_initialized = false;  // common_batch frees itself (RAII)
 }
 
 /**
  * @brief Build the target batch [id_last, draft0, ..., draftN-1].
  * @param state Kernel state.
  * @req REQ-INFER-016
- * @version 2.1.11
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 static void spec_build_batch(SpeculativeRunState& state) {
-    common_batch_clear(state.batch_tgt);
-    common_batch_add(state.batch_tgt, state.id_last,
-                     state.n_past, {state.seq_id}, true);
+    state.batch_tgt.clear();
+    state.batch_tgt.add(state.id_last, state.n_past, state.seq_id, true);
     int pos = state.n_past + 1;
     for (auto draft_token : state.draft) {
-        common_batch_add(state.batch_tgt, draft_token, pos,
-                         {state.seq_id}, true);
+        state.batch_tgt.add(draft_token, pos, state.seq_id, true);
         ++pos;
     }
 }
@@ -4361,11 +4417,15 @@ static void spec_build_batch(SpeculativeRunState& state) {
  *        state.error_* on failure.
  * @return true on success, false on decode failure.
  * @req REQ-INFER-016
- * @version 2.1.11 [reviewed]
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 static bool spec_decode_both(SpeculativeRunState& state) {
     spec_build_batch(state);
-    int rc_tgt = llama_decode(state.ctx_tgt, state.batch_tgt);
+    int rc_tgt = llama_process(state.ctx_tgt, LLAMA_PROCESS_TYPE_DECODE,
+                               state.batch_tgt.get());
     if (rc_tgt != 0) {
         logger->error("Speculative target decode failed: rc={}, "
                       "n_past={}, draft_size={}",
@@ -4375,7 +4435,8 @@ static bool spec_decode_both(SpeculativeRunState& state) {
         state.finish_reason = "error";
         return false;
     }
-    int rc_dft = llama_decode(state.ctx_dft, state.batch_tgt);
+    int rc_dft = llama_process(state.ctx_dft, LLAMA_PROCESS_TYPE_DECODE,
+                               state.batch_tgt.get());
     if (rc_dft != 0) {
         logger->error("Speculative draft decode failed: rc={}, "
                       "n_past={}, draft_size={}",
@@ -4752,7 +4813,10 @@ static std::string spec_check_preconditions(
  * @req REQ-INFER-016
  *
  * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
- * @version 2.14.8
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 static std::string spec_init_sampler_and_decoder(
     SpeculativeRunState& state, llama_model* model_tgt,
@@ -4781,7 +4845,7 @@ static std::string spec_init_sampler_and_decoder(
     }
 
     common_speculative_begin(state.spec, state.seq_id, state.prompt_tgt);
-    state.batch_tgt = llama_batch_init(llama_n_batch(state.ctx_tgt), 0, 1);
+    state.batch_tgt = common_batch(state.ctx_tgt);
     state.batch_initialized = true;
     // Checkpoint flow lights up when either context can only do
     // FULL-sequence removal. Mirrors speculative-simple's
@@ -5097,11 +5161,15 @@ int mtp_run_draft(SpeculativeRunState& state, int n_max) {
  * caller never decodes ctx_dft (shared-KV: process() skips it).
  * @return true on success; sets state.error_* on failure.
  * @req REQ-INFER-015
- * @version 2.9.0
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 bool mtp_decode_and_process(SpeculativeRunState& state) {
     spec_build_batch(state);  // [id_last@n_past, draft@n_past+1 ...]
-    if (llama_decode(state.ctx_tgt, state.batch_tgt) != 0) {
+    if (llama_process(state.ctx_tgt, LLAMA_PROCESS_TYPE_DECODE,
+                      state.batch_tgt.get()) != 0) {
         state.error_code = ENTROPIC_ERROR_GENERATE_FAILED;
         state.error_message = "MTP target decode failed";
         state.finish_reason = "error";
@@ -5159,15 +5227,19 @@ bool mtp_accept_round(
  * n_seq_id[k]==1, which llama_batch_get_one cannot satisfy.
  * @return false when the target decode or the MTP process step failed.
  * @req REQ-INFER-015
- * @version 2.9.0
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 bool mtp_process_chunk(SpeculativeRunState& state, int off, int chunk) {
-    common_batch_clear(state.batch_tgt);
+    state.batch_tgt.clear();
     for (int j = 0; j < chunk; ++j) {
-        common_batch_add(state.batch_tgt, state.prompt_tgt[off + j],
-                         off + j, {state.seq_id}, false);
+        state.batch_tgt.add(state.prompt_tgt[off + j], off + j,
+                            state.seq_id, false);
     }
-    if (llama_decode(state.ctx_tgt, state.batch_tgt) != 0) { return false; }
+    if (llama_process(state.ctx_tgt, LLAMA_PROCESS_TYPE_DECODE,
+                      state.batch_tgt.get()) != 0) { return false; }
     return common_speculative_process(state.spec, state.batch_tgt);
 }
 
@@ -5224,7 +5296,10 @@ bool mtp_prefill_and_seed(SpeculativeRunState& state, int start = 0) {
  * @utility
  *
  * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
- * @version 2.14.8
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 std::string mtp_init_decoder(
     SpeculativeRunState& state, llama_model* model_tgt,
@@ -5245,7 +5320,7 @@ std::string mtp_init_decoder(
         state.smpl = nullptr;
         return "common_speculative_init (MTP) failed";
     }
-    state.batch_tgt = llama_batch_init(llama_n_batch(state.ctx_tgt), 0, 1);
+    state.batch_tgt = common_batch(state.ctx_tgt);
     state.batch_initialized = true;
     return "";
 }
@@ -5653,10 +5728,34 @@ std::string LlamaCppBackend::do_backend_name() const {
 }
 
 /**
+ * @brief Device (non-host) memory a llama context holds (gh#242).
+ *
+ * llama_get_memory_breakdown (llama-ext.h, used by llama.cpp's own
+ * common/fit.cpp) reports the model, context and compute bytes per buffer
+ * type. Host buffer types are CPU memory and are excluded.
+ *
+ * @param ctx Context, or nullptr.
+ * @return Bytes in device buffers; 0 for nullptr or a CPU-only context.
+ * @utility
+ * @version 2.15.0
+ */
+static uint64_t device_memory_bytes(const llama_context* ctx) {
+    uint64_t total = 0;
+    if (ctx != nullptr) {
+        for (const auto& [buft, mb] : llama_get_memory_breakdown(ctx)) {
+            if (!ggml_backend_buft_is_host(buft)) { total += mb.total(); }
+        }
+    }
+    return total;
+}
+
+/**
  * @brief Populate backend metadata from llama.cpp model.
  * @return BackendInfo with model-specific details.
  * @req REQ-INFER-024
- * @version 1.9.13
+ *
+ * v2.15.0 (gh#242): vram_bytes is the device memory the contexts hold.
+ * @version 2.15.0
  */
 BackendInfo LlamaCppBackend::do_info() const {
     BackendInfo bi;
@@ -5675,7 +5774,10 @@ BackendInfo LlamaCppBackend::do_info() const {
         bi.max_context_length =
             is_recurrent() ? -1 : config().context_length;
         bi.parameter_count = llama_model_n_params(model_);
-        bi.vram_bytes = 0;
+        // gh#242 (v2.15.0): was hard-coded 0, so the model suite's leak watch
+        // could never fire (and missed #240). Device buffers of the target's
+        // context and of the MTP head's.
+        bi.vram_bytes = device_memory_bytes(ctx_) + device_memory_bytes(mtp_draft_ctx_);
         bi.ram_bytes = llama_model_size(model_);
 
         char desc[256] = {};

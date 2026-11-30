@@ -1042,7 +1042,10 @@ PreconditionCheck ToolExecutor::check_approval_pc(
  *         carrying its result_kind in metadata.
  * @req REQ-MCP-017
  * @req REQ-MCP-012
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#247): a rejection's POST_TOOL_CALL payload carries the text
+ * the model is given as its result, never "".
+ * @version 2.15.0
  */
 std::vector<Message> ToolExecutor::process_single_call(
     LoopContext& ctx, const ToolCall& incoming) {
@@ -1059,7 +1062,8 @@ std::vector<Message> ToolExecutor::process_single_call(
         // non-progress outcome for the thinking-budget reset.
         msg.metadata["result_kind"] =
             result_kind_to_string(ToolResultKind::rejected_precondition);
-        fire_post_tool_hook(ctx, call, "", 0.0,
+        // gh#247 (v2.15.0): the payload's result is what the model is given.
+        fire_post_tool_hook(ctx, call, msg.content, 0.0,
             ToolResultKind::rejected_precondition, msg);
         return {std::move(msg)};
     }
@@ -1071,7 +1075,12 @@ std::vector<Message> ToolExecutor::process_single_call(
         // gh#84 (v2.5.1): stamp kind for the engine's budget decision.
         pc.rejection->metadata["result_kind"] =
             result_kind_to_string(pc.kind);
-        fire_post_tool_hook(ctx, call, "", 0.0, pc.kind, *pc.rejection);
+        // gh#247 (v2.15.0): a rejection's hook payload carried result "",
+        // so a host read a rejected duplicate (which repeats the earlier
+        // result to the model) as an empty failure. Give the hook the text
+        // the model is given.
+        const std::string delivered = pc.rejection->content;
+        fire_post_tool_hook(ctx, call, delivered, 0.0, pc.kind, *pc.rejection);
         return {std::move(*pc.rejection)};
     }
 
@@ -1740,7 +1749,10 @@ void ToolExecutor::fire_tool_complete_callback(
  *         typed kind being what lets consumers branch on an enum rather
  *         than grep engine-authored prose.
  * @req REQ-MCP-017
- * @version 2.0.6-rc19
+ *
+ * v2.15.0 (gh#227): passes an external result's content and
+ * structuredContent through.
+ * @version 2.15.0
  */
 std::string ToolExecutor::build_post_tool_json(
     const ToolCall& call,
@@ -1761,6 +1773,11 @@ std::string ToolExecutor::build_post_tool_json(
         ctx["result"] = sr.value("result", raw_result);
         ctx["directives"] = sr.value(
             "directives", nlohmann::json::array());
+        // gh#227 (v2.15.0): an external result's original items, for hosts.
+        if (sr.contains("content")) { ctx["content"] = sr["content"]; }
+        if (sr.contains("structuredContent")) {
+            ctx["structuredContent"] = sr["structuredContent"];
+        }
     } catch (...) {
         ctx["result"] = raw_result;
         ctx["directives"] = nlohmann::json::array();

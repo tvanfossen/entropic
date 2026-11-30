@@ -191,6 +191,7 @@ add_executable(entropic-inference-tests
     # in llama_cpp_backend.cpp that vocab-only smoke can't reach.
     # WARN-skips when the model is absent so the suite still runs.
     inference/backend_real_model_smoke_test.cpp
+    inference/mmproj_mismatch_test.cpp  # gh#240 (v2.15.0): real GGUF + mmproj
 )
 
 target_include_directories(entropic-inference-tests PRIVATE

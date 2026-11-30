@@ -16,6 +16,8 @@
 
 #include "response_parse.h"
 
+#include <nlohmann/json.hpp>
+
 using entropic::ParsedModelResponse;
 using entropic::ToolCall;
 
@@ -85,4 +87,34 @@ SCENARIO("v2.14.7: a call the model wrote without a required argument is "
             CHECK(out.tool_calls.empty());
         }
     }
+}
+
+// gh#248 (v2.15.0): entropic.pipeline's PEG template parse kept only the
+// first <parameter=> (stages), so the call lost `task`, and on 2.12.x the
+// turn was then counted empty. Since gh#222 the adapter's complete parse is
+// preferred. This pins the reported pipeline shape.
+SCENARIO("v2.15.0: a pipeline call whose template parse dropped task keeps the adapter's complete call",
+         "[inference][parse][gh248][2.15.0][REQ-INFER-010]") {
+    const std::string tools =
+        R"([{"name":"entropic.pipeline","inputSchema":{"type":"object",)"
+        R"("required":["stages","task"],"properties":{)"
+        R"("stages":{"type":"array","items":{"type":"string"}},)"
+        R"("task":{"type":"string"}}}}])";
+    ParsedModelResponse templ;
+    templ.used_template = true;
+    ToolCall dropped;
+    dropped.name = "entropic.pipeline";
+    dropped.arguments_json = R"({"stages":["registrar","curriculum"]})";
+    templ.tool_calls.push_back(dropped);
+    ParsedModelResponse adapter;
+    ToolCall whole;
+    whole.name = "entropic.pipeline";
+    whole.arguments_json =
+        R"({"stages":["registrar","curriculum"],"task":"plan the week"})";
+    adapter.tool_calls.push_back(whole);
+    const auto out = entropic::prefer_complete_calls(&templ, adapter, tools);
+    REQUIRE(out.tool_calls.size() == 1);
+    const auto args = nlohmann::json::parse(out.tool_calls[0].arguments_json);
+    CHECK(args.contains("stages"));
+    CHECK(args.value("task", std::string{}) == "plan the week");
 }

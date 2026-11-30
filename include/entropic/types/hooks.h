@@ -129,6 +129,19 @@ typedef enum {
      */
     ENTROPIC_HOOK_PRE_MCP_SERVER_CONNECT = 23,
 
+    /**
+     * @brief 24: A session's context usage after a generation or a
+     *        compaction (info hook; v2.15.0, gh#230).
+     *
+     * context_json: {"session_key", "used_tokens", "max_tokens",
+     * "message_count"}. Fires after each generation and each compaction,
+     * so a host can watch a session fill without polling
+     * entropic_session_context_usage.
+     *
+     * @version 2.15.0
+     */
+    ENTROPIC_HOOK_ON_CONTEXT_USAGE = 24,
+
     ENTROPIC_HOOK_COUNT_                ///< Sentinel — not a valid hook point
 } entropic_hook_point_t;
 

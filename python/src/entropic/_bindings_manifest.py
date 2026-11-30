@@ -108,6 +108,7 @@ EXPORTS = frozenset(
         "entropic_release_model",
         "entropic_reload_identities",
         "entropic_residency_snapshot",
+        "entropic_resume_delegation",
         "entropic_resume_session",
         "entropic_revoke_mcp_key",
         "entropic_run",

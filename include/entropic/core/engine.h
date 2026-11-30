@@ -924,6 +924,27 @@ public:
     bool interrupt_session(const std::string& key);
 
     /**
+     * @brief Resume a delegation a crash interrupted (gh#232, v2.15.0).
+     *
+     * Loads the child's saved conversation (saved after every iteration and
+     * before tool calls run) and continues it on its tier. A call in the
+     * last saved turn with no result was in flight at the crash: it is NOT
+     * re-run. The child gets a result saying it is unknown, and the host
+     * sees it in POST_TOOL_CALL with result_kind "interrupted". A row still
+     * 'running' (live in another process) is refused.
+     *
+     * @param delegation_id Delegation to resume.
+     * @param[out] out {delegation_id, target, success, summary,
+     *                 unknown_tool_calls}, or {delegation_id, error, error_kind}
+     *                 with error_kind "running" | "not_found".
+     * @return true when the child ran.
+     * @req REQ-DELEG-002
+     * @version 2.15.0
+     */
+    bool resume_interrupted_delegation(const std::string& delegation_id,
+                                       nlohmann::json& out);
+
+    /**
      * @brief Pause one session at its next generation boundary (gh#233).
      *
      * v2.15.0, maintainer design: pause only, no preemption. The session's
@@ -2213,6 +2234,14 @@ private:
     bool wait_while_session_paused(LoopContext& ctx);
 
     /**
+     * @brief Close out a top-level run: metrics, then persistence (v2.15.0).
+     * @param ctx Finished loop context.
+     * @utility
+     * @version 2.15.0
+     */
+    void finish_run(LoopContext& ctx);
+
+    /**
      * @brief Refresh, prune and compact the context before a generation.
      * @param ctx Loop context.
      * @req REQ-LOOP-003
@@ -2249,6 +2278,25 @@ private:
      */
     bool resolve_latest_for_target(LoopContext& ctx,
                                    PendingDelegation& pending);
+
+    /**
+     * @brief Mark a resumed history's unanswered calls unknown (gh#232).
+     * @param[in,out] history Loaded child history; results are appended.
+     * @return Names of the calls marked.
+     * @utility
+     * @version 2.15.0
+     */
+    std::vector<std::string> mark_unknown_tool_calls(std::vector<Message>& history) const;
+
+    /**
+     * @brief Why a delegation cannot be resumed, or "" (gh#232).
+     * @param delegation_id Delegation id.
+     * @param[out] kind "running" | "not_found" when refused.
+     * @return The reason, or "".
+     * @utility
+     * @version 2.15.0
+     */
+    std::string resume_refusal(const std::string& delegation_id, std::string& kind);
 
     bool resolve_resume_delegation(
         LoopContext& ctx,

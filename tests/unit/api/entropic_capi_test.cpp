@@ -4185,7 +4185,7 @@ TEST_CASE("gh#165 entropic_session_context_set refuses the running session",
 TEST_CASE("v2.15.0: entropic_get_identity_config returns role, tools and flags",
           "[entropic_capi][identity][gh262][2.15.0][REQ-IDEN-002]") {
     ConfiguredCapiHandle h;
-    if (!h.configured()) { SUCCEED(); return; }
+    REQUIRE(h.configured());  // a setup failure fails, never passes silently
     REQUIRE(entropic_create_identity(h,
         R"({"name":"gui_id","system_prompt":"You plan lessons.",
             "focus":["lesson planning"],"examples":["Plan a lesson"],
@@ -4209,4 +4209,26 @@ TEST_CASE("v2.15.0: entropic_get_identity_config returns role, tools and flags",
     CHECK(j.at("routable") == false);
     CHECK(j.contains("phases"));
     CHECK(j.contains("max_iterations"));
+}
+
+// gh#232 (v2.15.0): entropic_resume_delegation's argument and refusal paths.
+TEST_CASE("v2.15.0: entropic_resume_delegation refuses bad input with typed errors",
+          "[entropic_capi][gh232][2.15.0][REQ-DELEG-002]") {
+    char* out = nullptr;
+    CHECK(entropic_resume_delegation(nullptr, "d", &out) == ENTROPIC_ERROR_INVALID_HANDLE);
+    entropic_handle_t raw = nullptr;
+    REQUIRE(entropic_create(&raw) == ENTROPIC_OK);
+    CHECK(entropic_resume_delegation(raw, "d", &out) == ENTROPIC_ERROR_INVALID_STATE);
+    entropic_destroy(raw);
+    ConfiguredCapiHandle h;
+    REQUIRE(h.configured());  // a setup failure fails, never passes silently
+    CHECK(entropic_resume_delegation(h, nullptr, &out) == ENTROPIC_ERROR_INVALID_ARGUMENT);
+    CHECK(entropic_resume_delegation(h, "d", nullptr) == ENTROPIC_ERROR_INVALID_ARGUMENT);
+    REQUIRE(entropic_resume_delegation(h, "no-such-delegation", &out)
+            == ENTROPIC_ERROR_STORAGE_FAILED);
+    REQUIRE(out != nullptr);
+    const auto j = nlohmann::json::parse(out);
+    entropic_free(out);
+    CHECK(j.at("error_kind") == "not_found");
+    CHECK(j.at("delegation_id") == "no-such-delegation");
 }

@@ -746,7 +746,8 @@ static bool si_complete_delegation(
 /**
  * @brief StorageInterface bridge: save_conversation trampoline.
  * @callback
- * @version 2.1.6
+ * v2.15.0 (gh#224): replaces the conversation's messages.
+ * @version 2.15.0
  */
 static bool si_save_conversation(
         const char* conversation_id, const char* messages_json,
@@ -756,7 +757,9 @@ static bool si_save_conversation(
         || messages_json == nullptr) {
         return false;
     }
-    return sb->save_messages(conversation_id, messages_json);
+    // gh#224 (v2.15.0): the engine saves a conversation whole after every
+    // turn / delegation iteration, so this replaces (save_messages appends).
+    return sb->replace_messages(conversation_id, messages_json);
 }
 
 /**
@@ -794,6 +797,23 @@ static bool si_latest_delegation_for_target(
 }
 
 /**
+ * @brief The resume payload: the child conversation plus its row's fields.
+ * @param conv Loaded child conversation.
+ * @param del Delegation row.
+ * @param target Target tier.
+ * @return Payload JSON text.
+ * @utility
+ * @version 2.15.0
+ */
+static std::string resume_payload(nlohmann::json conv, const nlohmann::json& del,
+                                  const std::string& target) {
+    conv["target_tier"] = target;
+    conv["delegation_id"] = del.value("id", std::string{});
+    conv["status"] = del.value("status", std::string{});  // gh#232
+    return conv.dump();
+}
+
+/**
  * @brief StorageInterface bridge: load_delegation_with_messages.
  *
  * Resolves delegation id → child_conversation_id → conversation messages,
@@ -805,7 +825,9 @@ static bool si_latest_delegation_for_target(
  * @param user_data SqliteStorageBackend pointer.
  * @return true when the delegation and its conversation were found.
  * @callback
- * @version 2.1.6
+ *
+ * v2.15.0 (gh#232): also returns the row's status.
+ * @version 2.15.0
  */
 static bool si_load_delegation_with_messages(
         const char* delegation_id, std::string& result_json,
@@ -832,11 +854,7 @@ static bool si_load_delegation_with_messages(
         conv = nlohmann::json::parse(conv_json, nullptr, false);
         ok = conv.is_object();
     }
-    if (ok) {
-        conv["target_tier"] = target;
-        conv["delegation_id"] = del.value("id", std::string{});
-        result_json = conv.dump();
-    }
+    if (ok) { result_json = resume_payload(conv, del, target); }
     return ok;
 }
 
@@ -3370,6 +3388,39 @@ entropic_error_t entropic_resume_session(entropic_handle_t handle,
     if (!handle->engine) { return ENTROPIC_ERROR_INVALID_STATE; }
     return handle->engine->resume_session(session_key != nullptr ? session_key : "")
         ? ENTROPIC_OK : ENTROPIC_ERROR_NOT_RUNNING;
+}
+
+/**
+ * @brief Resume a delegation a crash interrupted (gh#232). See header.
+ * @param handle Engine handle.
+ * @param delegation_id Delegation id.
+ * @param[out] result_json Result JSON (free with entropic_free).
+ * @return ENTROPIC_OK, or the documented error.
+ * @req REQ-DELEG-002
+ * @version 2.15.0
+ */
+entropic_error_t entropic_resume_delegation(entropic_handle_t handle,
+                                            const char* delegation_id,
+                                            char** result_json) {
+    entropic_error_t pre = ENTROPIC_OK;
+    if (!handle) {
+        pre = ENTROPIC_ERROR_INVALID_HANDLE;
+    } else if (delegation_id == nullptr || result_json == nullptr) {
+        pre = ENTROPIC_ERROR_INVALID_ARGUMENT;
+    } else if (!handle->configured.load() || !handle->engine) {
+        pre = ENTROPIC_ERROR_INVALID_STATE;
+    }
+    if (pre != ENTROPIC_OK) { return pre; }
+    *result_json = nullptr;
+    nlohmann::json out;
+    const bool ran = handle->engine->resume_interrupted_delegation(delegation_id, out);
+    *result_json = strdup(out.dump().c_str());
+    entropic_error_t rc = ENTROPIC_OK;
+    if (!ran) {
+        rc = out.value("error_kind", "") == "running"
+            ? ENTROPIC_ERROR_ALREADY_RUNNING : ENTROPIC_ERROR_STORAGE_FAILED;
+    }
+    return rc;
 }
 
 // ── Mid-generation user-message queue (gh#40, v2.1.10) ────────

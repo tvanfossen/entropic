@@ -5,6 +5,7 @@
  * @version 1.8.6
  */
 
+#include <set>
 #include <entropic/core/engine.h>
 #include <entropic/core/delegation.h>
 #include <entropic/core/delegate_hook_payload.h>
@@ -510,7 +511,10 @@ void AgentEngine::clear_pause_for_fresh_turn() {
  * @req REQ-LOOP-002
  * @req REQ-COMPACT-002
  * @req REQ-IDEN-001
- * @version 2.14.7
+ *
+ * v2.15.0 (gh#224): the run's close-out (metrics, then persistence only
+ * for a turn that did not fail) is finish_run.
+ * @version 2.15.0
  */
 std::vector<Message> AgentEngine::run(std::vector<Message> messages,
                                       const std::string& tier_override) {
@@ -549,12 +553,26 @@ std::vector<Message> AgentEngine::run(std::vector<Message> messages,
 
     loop(ctx);
 
+    finish_run(ctx);
+    return ctx.messages;
+}
+
+/**
+ * @brief Close out a top-level run: metrics, then persistence (v2.15.0).
+ *
+ * Extracted from run (ABC gate). The failure is recorded first, so a failed
+ * turn (rolled back by settle_turn) is never persisted (gh#224).
+ *
+ * @param ctx Finished loop context.
+ * @utility
+ * @version 2.15.0
+ */
+void AgentEngine::finish_run(LoopContext& ctx) {
     ctx.metrics.end_time = now_seconds();
-    persist_run_conversation(ctx);  // gh#224
     accumulate_run_metrics(ctx);
+    if (last_turn_failure().empty()) { persist_run_conversation(ctx); }
     logger->info("Loop complete: {} iterations, {}ms",
                  ctx.metrics.iterations, ctx.metrics.duration_ms());
-    return ctx.messages;
 }
 
 /**
@@ -566,7 +584,10 @@ std::vector<Message> AgentEngine::run(std::vector<Message> messages,
  *
  * @param ctx Finished loop context.
  * @req REQ-DELEG-002
- * @version 2.14.7
+ *
+ * v2.15.0 (gh#224): the row is the session's, and the save replaces its
+ * messages; run() skips it for a failed turn.
+ * @version 2.15.0
  */
 void AgentEngine::persist_run_conversation(const LoopContext& ctx) {
     if (storage_.save_conversation == nullptr || ctx.conversation_id.empty()) {
@@ -587,7 +608,10 @@ void AgentEngine::persist_run_conversation(const LoopContext& ctx) {
  * @brief Create the root conversation row for a run (gh#48).
  * @param ctx Loop context.
  * @req REQ-DELEG-002
- * @version 2.3.7
+ *
+ * v2.15.0 (gh#224): the row belongs to the SESSION, created on its first
+ * run and reused by every later turn (it was one row per run).
+ * @version 2.15.0
  */
 void AgentEngine::init_session_conversation(LoopContext& ctx) {
     // gh#48 (v2.1.12): create the root conversation row when storage
@@ -598,9 +622,16 @@ void AgentEngine::init_session_conversation(LoopContext& ctx) {
     // and every `INSERT INTO delegations` violates the FK silently,
     // making `entropic.followup` return empty across an entire session.
     if (storage_.create_conversation == nullptr) { return; }
+    // gh#224 (v2.15.0): one row per session, reused by every later turn.
+    auto& convo = active_conversation();
+    if (!convo.conversation_id.empty()) {
+        ctx.conversation_id = convo.conversation_id;
+        return;
+    }
     std::string conv_id;
     if (storage_.create_conversation("session", conv_id, storage_.user_data)
         && !conv_id.empty()) {
+        convo.conversation_id = conv_id;
         ctx.conversation_id = std::move(conv_id);
     } else {
         logger->warn("Storage create_conversation failed at run() init; "
@@ -896,7 +927,9 @@ void AgentEngine::force_iteration_cap_completion(LoopContext& ctx) {
  * @param ctx Loop context.
  * @req REQ-LOOP-002
  * @req REQ-HOOK-002
- * @version 2.13.0 [reviewed]
+ *
+ * v2.15.0 (gh#232): a delegation child is saved after every iteration.
+ * @version 2.15.0
  */
 void AgentEngine::loop(LoopContext& ctx) {
     fire_loop_start_hook(hooks_, ctx);  // ON_LOOP_START (v1.9.1)
@@ -910,6 +943,10 @@ void AgentEngine::loop(LoopContext& ctx) {
         }
 
         execute_iteration(ctx);
+        // gh#232 (v2.15.0): a delegation child is saved after every
+        // completed iteration, so a crash mid-chain leaves its turns to
+        // resume from (it was saved once, after the child loop).
+        if (ctx.delegation_depth > 0) { persist_run_conversation(ctx); }
 
         if (ctx.state == AgentState::ERROR) {
             break;
@@ -1034,7 +1071,9 @@ static std::string tool_calls_to_json(const std::vector<ToolCall>& calls) {
  * @param ctx Loop context.
  * @param result Generation result.
  * @req REQ-LOOP-003
- * @version 2.14.6 [reviewed]
+ *
+ * v2.15.0 (gh#232): a child is saved before its tool calls run.
+ * @version 2.15.0
  */
 void AgentEngine::process_generation_result(LoopContext& ctx,
                                             GenerateResult& result) {
@@ -1062,6 +1101,9 @@ void AgentEngine::process_generation_result(LoopContext& ctx,
     // tool actually executed (ok / ok_empty).
     bool made_progress = false;
     if (made_tool_call) {
+        // gh#232 (v2.15.0): a child is saved with its calls pending BEFORE
+        // they run, so a crash mid-call can be reported, never replayed.
+        if (ctx.delegation_depth > 0) { persist_run_conversation(ctx); }
         made_progress = process_tool_results(ctx, tool_calls);
         // gh#123: reset retry counter so a genuine tool call clears prior
         // consecutive-empty-turn debt.
@@ -3873,6 +3915,158 @@ bool AgentEngine::resolve_latest_for_target(
     return true;
 }
 
+/// gh#232 (v2.15.0): the task a resumed child is given.
+static constexpr const char* kResumeAfterCrashTask =
+    "You were interrupted: the process running this task stopped. Continue "
+    "the task from where the conversation leaves off. A tool result marked "
+    "unknown was not re-run; check its effect before repeating that call.";
+
+/**
+ * @brief A call's id and name from its stored JSON (gh#232).
+ * @param call One element of the kCalls array.
+ * @param[out] name Tool name.
+ * @return Call id ("" when absent).
+ * @utility
+ * @version 2.15.0
+ */
+static std::string call_id_and_name(const nlohmann::json& call, std::string& name) {
+    name = call.value("name", "");
+    return call.value("id", "");
+}
+
+/**
+ * @brief The calls of a history's last assistant turn (gh#232).
+ * @param history History.
+ * @param[out] last Index of that turn (history.size() when none).
+ * @return Its kCalls array; empty when it made none.
+ * @utility
+ * @version 2.15.0
+ */
+static nlohmann::json last_turn_calls(const std::vector<Message>& history, size_t& last) {
+    last = history.size();
+    for (size_t i = history.size(); i > 0 && last == history.size(); --i) {
+        if (history[i - 1].role == "assistant") { last = i - 1; }
+    }
+    nlohmann::json calls = nlohmann::json::array();
+    if (last < history.size()) {
+        auto it = history[last].metadata.find(tool_meta::kCalls);
+        if (it != history[last].metadata.end()) {
+            auto parsed = nlohmann::json::parse(it->second, nullptr, false);
+            if (parsed.is_array()) { calls = std::move(parsed); }
+        }
+    }
+    return calls;
+}
+
+/**
+ * @brief Mark a resumed history's unanswered calls unknown (gh#232). See header.
+ * @param[in,out] history Loaded history.
+ * @return Names of the calls marked.
+ * @utility
+ * @version 2.15.0
+ */
+std::vector<std::string> AgentEngine::mark_unknown_tool_calls(
+        std::vector<Message>& history) const {
+    size_t last = 0;
+    const auto calls = last_turn_calls(history, last);
+    std::vector<std::string> marked;
+    std::set<std::string> answered;
+    for (size_t i = last + 1; history.size() > i; ++i) {
+        auto id = history[i].metadata.find(tool_meta::kCallId);
+        if (id != history[i].metadata.end()) { answered.insert(id->second); }
+    }
+    for (const auto& c : calls) {
+        std::string name;
+        const std::string id = call_id_and_name(c, name);
+        if (answered.count(id) > 0) { continue; }
+        Message r{"user", "[tool result unknown: " + name + " was in flight when the "
+                  "process stopped and was not re-run. Check its effect before "
+                  "repeating it.]"};
+        r.metadata[tool_meta::kName] = name;
+        r.metadata[tool_meta::kCallId] = id;
+        nlohmann::json post = {{"tool_name", name}, {"tool_call_id", id},
+                               {"arguments", c.value("arguments", nlohmann::json{})},
+                               {"result", r.content}, {"result_kind", "interrupted"},
+                               {"elapsed_ms", 0}};
+        char* ignored = nullptr;
+        if (hooks_.fire_post != nullptr) {
+            hooks_.fire_post(hooks_.registry, ENTROPIC_HOOK_POST_TOOL_CALL,
+                             post.dump().c_str(), &ignored);
+        }
+        free(ignored);
+        logger->warn("resume: {} ({}) was in flight at the crash; reported unknown, not re-run",
+                     name, id);
+        history.push_back(std::move(r));
+        marked.push_back(name);
+    }
+    return marked;
+}
+
+/**
+ * @brief Why a delegation cannot be resumed, or "" (gh#232). See header.
+ * @param delegation_id Delegation id.
+ * @param[out] kind Refusal kind.
+ * @return The reason, or "".
+ * @utility
+ * @version 2.15.0
+ */
+std::string AgentEngine::resume_refusal(const std::string& delegation_id, std::string& kind) {
+    std::string raw;
+    const bool found = storage_.load_delegation_with_messages != nullptr
+        && storage_.load_delegation_with_messages(delegation_id.c_str(), raw,
+                                                  storage_.user_data);
+    const auto j = found ? nlohmann::json::parse(raw, nullptr, false) : nlohmann::json{};
+    std::string reason;
+    if (!found || !j.is_object()) {
+        kind = "not_found";
+        reason = "unknown delegation_id, or storage unavailable";
+    } else if (j.value("status", "") == "running") {
+        kind = "running";
+        reason = "delegation is still running (its owning process is alive)";
+    }
+    return reason;
+}
+
+/**
+ * @brief Resume a delegation a crash interrupted (gh#232). See header.
+ * @param delegation_id Delegation id.
+ * @param[out] out Result JSON.
+ * @return true when the child ran.
+ * @req REQ-DELEG-002
+ * @version 2.15.0
+ */
+bool AgentEngine::resume_interrupted_delegation(const std::string& delegation_id,
+                                                nlohmann::json& out) {
+    std::string kind;
+    std::string refusal = resume_refusal(delegation_id, kind);
+    LoopContext root;
+    root.session_key = active_session_key();
+    PendingDelegation pending;
+    pending.resume_from_delegation_id = delegation_id;
+    pending.task = kResumeAfterCrashTask;
+    std::vector<Message> history;
+    if (refusal.empty()) {
+        init_session_conversation(root);
+        if (!resolve_resume_delegation(root, pending, history)) {
+            kind = "not_found";
+            refusal = "could not load the delegation's conversation";
+        }
+    }
+    if (!refusal.empty()) {
+        logger->warn("resume_interrupted_delegation '{}': {}", delegation_id, refusal);
+        out = {{"delegation_id", delegation_id}, {"error", refusal}, {"error_kind", kind}};
+        return false;
+    }
+    const auto unknown = mark_unknown_tool_calls(history);
+    const bool owns_turn = try_begin_turn();
+    auto r = run_pending_delegation(root, pending, std::move(history));
+    if (owns_turn) { end_turn(); }
+    out = {{"delegation_id", delegation_id}, {"target", pending.target},
+           {"success", r.success}, {"summary", r.summary},
+           {"unknown_tool_calls", unknown}};
+    return true;
+}
+
 /**
  * @brief Resolve a resume_delegation request via storage (gh#32, v2.1.6).
  * @param ctx Parent loop context (failure message lands here).
@@ -3883,7 +4077,9 @@ bool AgentEngine::resolve_latest_for_target(
  *         into ctx by push_resume_failure.
  * @req REQ-DELEG-002
  * @req REQ-DELEG-006
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#232): restores call / result metadata from storage.
+ * @version 2.15.0
  */
 bool AgentEngine::resolve_resume_delegation(
         LoopContext& ctx,
@@ -3912,9 +4108,8 @@ bool AgentEngine::resolve_resume_delegation(
     pending.target = target;
     if (j.contains("messages") && j["messages"].is_array()) {
         for (const auto& mj : j["messages"]) {
-            Message m;
-            m.role = mj.value("role", "");
-            m.content = mj.value("content", "");
+            // gh#232 (v2.15.0): calls and results come back as tool turns.
+            Message m = message_from_storage(mj);
             if (!m.role.empty()) {
                 out_history.push_back(std::move(m));
             }

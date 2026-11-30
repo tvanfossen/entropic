@@ -5,6 +5,9 @@
  * @version 1.8.8
  */
 
+#include <sqlite3.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <catch2/catch_test_macros.hpp>
 #include <entropic/storage/backend.h>
 #include <nlohmann/json.hpp>
@@ -690,4 +693,97 @@ SCENARIO("v2.14.7: a delegation's saved child messages load back for resume",
     REQUIRE(j["messages"].size() == 2);
     CHECK(j["messages"][0]["content"] == "measure the span\tplease");
     CHECK(j["messages"][1]["content"] == "412 m");
+}
+
+// gh#224 (v2.15.0): a conversation is saved WHOLE after every turn (a session
+// now owns one row), so the save must replace the row's messages, not append
+// a second copy.
+SCENARIO("v2.15.0: replace_messages leaves exactly the latest transcript",
+         "[storage][backend][gh224][2.15.0][REQ-STOR-005]") {
+    TempStorage t;
+    auto conv = t.storage.create_conversation("session");
+    std::vector<entropic::Message> turn1(2);
+    turn1[0].role = "user";
+    turn1[0].content = "first";
+    turn1[1].role = "assistant";
+    turn1[1].content = "one";
+    REQUIRE(t.storage.replace_messages(conv, entropic::messages_to_storage_json(turn1)));
+    auto turn2 = turn1;
+    turn2.push_back(turn1[0]);
+    turn2.back().content = "second";
+    REQUIRE(t.storage.replace_messages(conv, entropic::messages_to_storage_json(turn2)));
+    std::string loaded;
+    REQUIRE(t.storage.load_conversation(conv, loaded));
+    auto j = json::parse(loaded);
+    REQUIRE(j["messages"].size() == 3);
+    CHECK(j["messages"][2]["content"] == "second");
+    // Invalid JSON changes nothing.
+    CHECK_FALSE(t.storage.replace_messages(conv, "not json"));
+    REQUIRE(t.storage.load_conversation(conv, loaded));
+    CHECK(json::parse(loaded)["messages"].size() == 3);
+}
+
+/**
+ * @brief A PID that is certainly dead: a forked child that has exited.
+ * @return The reaped child's pid.
+ * @version 2.15.0
+ */
+static pid_t dead_pid() {
+    const pid_t child = fork();
+    if (child == 0) { _exit(0); }
+    int status = 0;
+    waitpid(child, &status, 0);
+    return child;
+}
+
+/**
+ * @brief Set a delegation row's owner_pid directly (NULL when pid < 0).
+ * @param path Database file.
+ * @param id Delegation id.
+ * @param pid Owner pid, or < 0 for NULL (a pre-migration row).
+ * @version 2.15.0
+ */
+static void set_owner(const fs::path& path, const std::string& id, long pid) {
+    sqlite3* db = nullptr;
+    REQUIRE(sqlite3_open(path.c_str(), &db) == SQLITE_OK);
+    const std::string sql = "UPDATE delegations SET owner_pid = "
+        + (pid < 0 ? std::string("NULL") : std::to_string(pid))
+        + " WHERE id = '" + id + "'";
+    REQUIRE(sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK);
+    sqlite3_close(db);
+}
+
+/**
+ * @brief A delegation's status as get_delegation_by_id reports it.
+ * @param s Storage.
+ * @param id Delegation id.
+ * @return Status text.
+ * @version 2.15.0
+ */
+static std::string status_of(entropic::SqliteStorageBackend& s, const std::string& id) {
+    std::string j;
+    REQUIRE(s.get_delegation_by_id(id, j));
+    return json::parse(j).value("status", "");
+}
+
+// gh#232 (v2.15.0): a crash left delegation rows 'running' forever. At open,
+// rows whose owning process is gone become 'interrupted'. A row owned by a
+// LIVE process (another handle sharing this database) is left alone: a
+// blanket sweep would interrupt it mid-run (the gh#58 multi-instance trap).
+SCENARIO("v2.15.0: opening storage marks a dead owner's running delegations interrupted",
+         "[storage][backend][gh232][2.15.0][REQ-STOR-005]") {
+    TempStorage t;
+    auto root = t.storage.create_conversation("session");
+    std::string crashed, live, legacy, child;
+    REQUIRE(t.storage.create_delegation(root, "lead", "eng", "a", 0, crashed, child));
+    REQUIRE(t.storage.create_delegation(root, "lead", "eng", "b", 0, live, child));
+    REQUIRE(t.storage.create_delegation(root, "lead", "eng", "c", 0, legacy, child));
+    CHECK(status_of(t.storage, live) == "running");
+    set_owner(t.path, crashed, dead_pid());
+    set_owner(t.path, legacy, -1);  // a row from before the owner column
+    entropic::SqliteStorageBackend reopened(t.path);  // the next process start
+    REQUIRE(reopened.initialize());
+    CHECK(status_of(reopened, crashed) == "interrupted");
+    CHECK(status_of(reopened, legacy) == "interrupted");
+    CHECK(status_of(reopened, live) == "running");  // this process owns it
 }

@@ -793,6 +793,42 @@ ENTROPIC_EXPORT entropic_error_t entropic_resume_session(
     entropic_handle_t handle,
     const char* session_key);
 
+/**
+ * @brief Resume a delegation a crash interrupted (gh#232, v2.15.0).
+ *
+ * At storage open, delegations whose owning process is gone are marked
+ * 'interrupted'. A row owned by a live process, such as another handle on the
+ * same database, is left alone. One caveat: if the dead owner's PID has been
+ * reused by an unrelated process, the row stays 'running'.
+ *
+ * This resumes one such delegation from its last saved turn (a child is saved
+ * after every iteration, and before its tool calls run), on its own tier.
+ *
+ * A tool call that was in flight at the crash is NOT re-run. The child gets a
+ * result saying the call's outcome is unknown, and POST_TOOL_CALL fires for
+ * it with result_kind "interrupted" so the host can check the side effect.
+ *
+ * @param handle Engine handle (configured, storage enabled).
+ * @param delegation_id Delegation to resume.
+ * @param[out] result_json On success: {delegation_id, target, success,
+ *        summary, unknown_tool_calls}. On refusal: {delegation_id, error,
+ *        error_kind}. Free with entropic_free.
+ * @return ENTROPIC_OK when the child ran.
+ *         - ENTROPIC_ERROR_INVALID_HANDLE — handle is NULL.
+ *         - ENTROPIC_ERROR_INVALID_ARGUMENT — a NULL argument.
+ *         - ENTROPIC_ERROR_INVALID_STATE — handle is not configured.
+ *         - ENTROPIC_ERROR_ALREADY_RUNNING — the delegation is still running.
+ *         - ENTROPIC_ERROR_STORAGE_FAILED — unknown id, or storage is off.
+ *
+ * @threadsafety Runs a child loop on the default session, like a turn.
+ * @req REQ-DELEG-002
+ * @version 2.15.0
+ */
+ENTROPIC_EXPORT entropic_error_t entropic_resume_delegation(
+    entropic_handle_t handle,
+    const char* delegation_id,
+    char** result_json);
+
 /* ── Mid-generation message queue (v2.1.10, gh#40) ────── */
 
 /**

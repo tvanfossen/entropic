@@ -4855,3 +4855,293 @@ SCENARIO("v2.15.0: a reloaded system prompt reaches new conversations only",
     engine.run_turn("third");
     CHECK(engine.get_messages().front().content == "PROMPT-B");
 }
+
+namespace {
+/// @brief gh#224 (v2.15.0): what the mock storage saw.
+struct SessionSaves {
+    int creates = 0;                 ///< create_conversation calls
+    std::vector<std::string> ids;    ///< save_conversation ids, in order
+    std::string last_json;           ///< last saved messages
+};
+
+/**
+ * @brief Mock storage counting creates and recording saves.
+ * @param s State.
+ * @return The interface.
+ * @version 2.15.0
+ */
+StorageInterface session_storage(SessionSaves& s) {
+    StorageInterface si{};
+    si.create_conversation = [](const char*, std::string& out_id, void* ud) -> bool {
+        auto* st = static_cast<SessionSaves*>(ud);
+        out_id = "conv-" + std::to_string(++st->creates);
+        return true;
+    };
+    si.save_conversation = [](const char* cid, const char* mj, void* ud) -> bool {
+        auto* st = static_cast<SessionSaves*>(ud);
+        st->ids.emplace_back(cid);
+        st->last_json = mj;
+        return true;
+    };
+    si.user_data = &s;
+    return si;
+}
+}  // namespace
+
+// gh#224 (v2.15.0, maintainer decision 2026-11-30: persist top-level sessions
+// too). Every run created its own conversation row, so a session's turns were
+// spread across rows, each a full copy. One session = one row, saved whole
+// after each turn.
+SCENARIO("v2.15.0: a session's turns persist to one conversation row",
+         "[engine][storage][gh224][2.15.0][REQ-DELEG-002]") {
+    MockInference mock;
+    mock.is_complete = true;
+    mock.response = "noted";
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    SessionSaves saves;
+    engine.set_storage(session_storage(saves));
+    engine.run_turn("first question");
+    engine.run_turn("second question");
+    CHECK(saves.creates == 1);
+    REQUIRE(saves.ids.size() >= 2);
+    for (const auto& id : saves.ids) { CHECK(id == "conv-1"); }
+    CHECK(saves.last_json.find("first question") != std::string::npos);
+    CHECK(saves.last_json.find("second question") != std::string::npos);
+    engine.clear_conversation();  // a new session under the same key
+    engine.run_turn("third");
+    CHECK(saves.creates == 2);
+    CHECK(saves.ids.back() == "conv-2");
+}
+
+// gh#224 (v2.15.0): a failed turn is rolled back (gh#209), so it must not be
+// persisted either.
+SCENARIO("v2.15.0: a failed turn is not persisted",
+         "[engine][storage][gh224][2.15.0][REQ-DELEG-002]") {
+    MockInference mock;  // same failing-turn setup as the gh#209 scenario
+    mock.response = "Prose, no tool call.";
+    mock.tier = "lead";
+    mock.finish_reason = "stop";
+    mock.is_complete = false;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 15;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    SessionSaves saves;
+    engine.set_storage(session_storage(saves));
+    static bool strict = false;
+    strict = false;
+    TierResolutionInterface tri{};
+    tri.get_tier_param = [](const std::string& tier, const std::string& param,
+                            void*) -> std::string {
+        return (strict && tier == "lead" && param == "explicit_completion")
+            ? "true" : "";
+    };
+    engine.set_tier_resolution(tri);
+    engine.run_turn("first question");
+    const std::string after_first = saves.last_json;
+    strict = true;  // the next turn fails (no explicit completion)
+    engine.run_turn("second question");
+    REQUIRE_FALSE(engine.last_turn_failure().empty());
+    CHECK(saves.last_json == after_first);
+    CHECK(saves.last_json.find("second question") == std::string::npos);
+}
+
+// gh#232 (v2.15.0): a delegation child was saved once, after its loop, so a
+// crash mid-chain left nothing to resume from. It is now saved after every
+// completed iteration.
+SCENARIO("v2.15.0: a delegation child is saved after every iteration",
+         "[engine][storage][gh232][2.15.0][REQ-DELEG-002]") {
+    MockInference mock;
+    mock.is_complete = false;  // runs to the iteration cap
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 3;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    SessionSaves saves;
+    engine.set_storage(session_storage(saves));
+    LoopContext ctx;
+    ctx.messages = make_messages();
+    ctx.delegation_depth = 1;
+    ctx.conversation_id = "child-1";
+    engine.run_loop(ctx);
+    int child_saves = 0;
+    for (const auto& id : saves.ids) { child_saves += (id == "child-1") ? 1 : 0; }
+    CHECK(child_saves >= 3);
+    CHECK(saves.creates == 0);  // a child's row comes from its delegation
+}
+
+// gh#232 (v2.15.0): a tool call in flight at a crash must be reportable as
+// unknown, never silently replayed. So a child is saved after a generation
+// that made calls, BEFORE they run, and storage keeps which message is a
+// call (tool_calls) and which is a result (tool_results).
+SCENARIO("v2.15.0: a child's pending tool call is saved before it runs",
+         "[engine][storage][gh232][2.15.0][REQ-DELEG-002]") {
+    MockInference mock;
+    const std::string raw =
+        "<|tool_call>call:filesystem.read_file{path:<|\"|>a.txt<|\"|>}<tool_call|>";
+    mock.response_queue = {raw, "Done."};
+    mock.tool_calls_queue = {
+        R"([{"name":"filesystem.read_file","arguments":{"path":"a.txt"}}])", "[]"};
+    mock.parse_cleaned_override = "Reading the file.";
+    mock.is_complete = true;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 4;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    SessionSaves saves;
+    engine.set_storage(session_storage(saves));
+    static std::string saved_when_tool_ran;
+    saved_when_tool_ran.clear();
+    ToolExecutionInterface tex{};
+    tex.user_data = &saves;
+    tex.process_tool_calls = [](LoopContext&, const std::vector<ToolCall>&,
+                                void* ud) -> std::vector<Message> {
+        saved_when_tool_ran = static_cast<SessionSaves*>(ud)->last_json;
+        Message r;
+        r.role = "user";
+        r.content = "file text";
+        r.metadata["tool_call_id"] = "tc-1";
+        r.metadata["tool_name"] = "filesystem.read_file";
+        return {r};
+    };
+    engine.set_tool_executor(tex);
+    LoopContext ctx;
+    ctx.messages = make_messages();
+    ctx.delegation_depth = 1;
+    ctx.conversation_id = "child-1";
+    engine.run_loop(ctx);
+    INFO("at tool time: " << saved_when_tool_ran << "\nfinal: " << saves.last_json);
+    auto pending = nlohmann::json::parse(saved_when_tool_ran, nullptr, false);
+    REQUIRE(pending.is_array());
+    REQUIRE_FALSE(pending.empty());
+    const auto& last = pending.back();
+    CHECK(last.value("role", "") == "assistant");
+    REQUIRE(last.contains("tool_calls"));
+    CHECK(last["tool_calls"].dump().find("filesystem.read_file") != std::string::npos);
+    auto final_j = nlohmann::json::parse(saves.last_json, nullptr, false);
+    bool result_tagged = false;
+    for (const auto& m : final_j) {
+        result_tagged = result_tagged
+            || (m.contains("tool_results")
+                && m["tool_results"].dump().find("filesystem.read_file") != std::string::npos);
+    }
+    CHECK(result_tagged);
+}
+
+namespace gh232 {
+
+/// @brief Records POST_TOOL_CALL payloads.
+struct PostCap {
+    std::vector<std::string> post_tool;
+};
+
+/**
+ * @brief Hook interface recording POST_TOOL_CALL payloads.
+ * @param c Capture.
+ * @return Hook interface.
+ * @utility
+ * @version 2.15.0
+ */
+inline HookInterface hooks(PostCap* c) {
+    HookInterface hi{};
+    hi.registry = c;
+    hi.fire_pre = [](void*, entropic_hook_point_t, const char*, char**) -> int { return 0; };
+    hi.fire_post = [](void* r, entropic_hook_point_t p, const char* json, char**) {
+        if (p == ENTROPIC_HOOK_POST_TOOL_CALL) {
+            static_cast<PostCap*>(r)->post_tool.emplace_back(json ? json : "");
+        }
+    };
+    hi.fire_info = [](void*, entropic_hook_point_t, const char*) {};
+    return hi;
+}
+
+/**
+ * @brief Storage holding one delegation whose last turn left a call unanswered.
+ * @param status The row's status.
+ * @return The interface (static payload).
+ * @utility
+ * @version 2.15.0
+ */
+inline StorageInterface storage_with(const char* status) {
+    static std::string payload;
+    payload = nlohmann::json{
+        {"target_tier", "reader"}, {"delegation_id", "del-1"}, {"status", status},
+        {"messages", nlohmann::json::array({
+            {{"role", "user"}, {"content", "write the report"}},
+            {{"role", "assistant"}, {"content", "Writing it."},
+             {"tool_calls", nlohmann::json::array({
+                 {{"id", "c1"}, {"name", "filesystem.write_file"},
+                  {"arguments", R"({"path":"r.md"})"}}})}}})}}.dump();
+    StorageInterface si{};
+    si.load_delegation_with_messages = [](const char* id, std::string& out, void*) {
+        out = payload;
+        return std::string(id) == "del-1";
+    };
+    return si;
+}
+
+}  // namespace gh232
+
+// gh#232 (v2.15.0, maintainer design 2026-11-30): a host resumes an
+// interrupted chain from its last saved turn. A call that was in flight at
+// the crash is NOT re-run: the child is told its result is unknown, and the
+// host sees it in POST_TOOL_CALL with result_kind "interrupted".
+SCENARIO("v2.15.0: resuming an interrupted delegation reports its in-flight call as unknown",
+         "[engine][gh232][2.15.0][REQ-DELEG-002]") {
+    MockInference mock;
+    mock.response = "Checked r.md; the report is there.";
+    mock.is_complete = true;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 3;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    ChildContextInfo reader;  // the delegation's tier
+    reader.valid = true;
+    reader.system_prompt = "you read files";
+    engine.set_tier_info("reader", reader);
+    engine.set_handoff_rules({{"lead", {"reader"}}});
+    engine.set_storage(gh232::storage_with("interrupted"));
+    gh232::PostCap cap;
+    engine.set_hooks(gh232::hooks(&cap));
+    static int replays = 0;
+    replays = 0;
+    ToolExecutionInterface tex{};
+    tex.process_tool_calls = [](LoopContext&, const std::vector<ToolCall>& calls,
+                                void*) -> std::vector<Message> {
+        for (const auto& c : calls) { replays += c.name == "filesystem.write_file" ? 1 : 0; }
+        return {};
+    };
+    engine.set_tool_executor(tex);
+    nlohmann::json out;
+    REQUIRE(engine.resume_interrupted_delegation("del-1", out));
+    INFO(out.dump());
+    CHECK(out.at("unknown_tool_calls") == nlohmann::json::array({"filesystem.write_file"}));
+    CHECK(out.at("success").get<bool>());
+    CHECK(replays == 0);
+    REQUIRE(cap.post_tool.size() == 1);
+    const auto post = nlohmann::json::parse(cap.post_tool[0]);
+    CHECK(post.at("result_kind") == "interrupted");
+    CHECK(post.at("tool_name") == "filesystem.write_file");
+    CHECK(post.at("result").get<std::string>().find("not re-run") != std::string::npos);
+}
+
+SCENARIO("v2.15.0: a delegation still running elsewhere is not resumed",
+         "[engine][gh232][2.15.0][REQ-DELEG-002]") {
+    MockInference mock;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    engine.set_storage(gh232::storage_with("running"));
+    nlohmann::json out;
+    CHECK_FALSE(engine.resume_interrupted_delegation("del-1", out));
+    CHECK(out.at("error").get<std::string>().find("running") != std::string::npos);
+    CHECK(mock.generate_call_count == 0);
+}

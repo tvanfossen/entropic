@@ -297,6 +297,7 @@ entropic_interrupt = _bind("entropic_interrupt", ctypes.c_int, entropic_handle_t
 entropic_interrupt_session = _bind("entropic_interrupt_session", ctypes.c_int, entropic_handle_t, ctypes.c_char_p)
 entropic_pause_session = _bind("entropic_pause_session", ctypes.c_int, entropic_handle_t, ctypes.c_char_p)
 entropic_resume_session = _bind("entropic_resume_session", ctypes.c_int, entropic_handle_t, ctypes.c_char_p)
+entropic_resume_delegation = _bind("entropic_resume_delegation", ctypes.c_int, entropic_handle_t, ctypes.c_char_p, ctypes.POINTER(ctypes.c_char_p))
 entropic_queue_user_message = _bind("entropic_queue_user_message", ctypes.c_int, entropic_handle_t, ctypes.c_char_p)
 entropic_user_message_queue_depth = _bind("entropic_user_message_queue_depth", ctypes.c_int, entropic_handle_t, ctypes.POINTER(ctypes.c_size_t))
 entropic_clear_user_message_queue = _bind("entropic_clear_user_message_queue", ctypes.c_int, entropic_handle_t)

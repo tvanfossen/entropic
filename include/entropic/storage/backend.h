@@ -58,6 +58,18 @@ public:
     bool initialize();
 
     /**
+     * @brief Mark a dead owner's 'running' delegations 'interrupted' (gh#232, v2.15.0).
+     *
+     * Runs at initialize(). Rows owned by a live process (another handle on
+     * this database, or this process) are left alone.
+     *
+     * @return Number of rows marked.
+     * @req REQ-STOR-005
+     * @version 2.15.0
+     */
+    int sweep_interrupted_delegations();
+
+    /**
      * @brief Close storage and database connection.
      * @req REQ-STOR-001
      * @version 1.8.8
@@ -90,6 +102,22 @@ public:
      */
     bool save_messages(const std::string& conversation_id,
                        const std::string& messages_json);
+
+    /**
+     * @brief Replace a conversation's messages with these (gh#224, v2.15.0).
+     *
+     * The engine saves a conversation whole after every turn and every
+     * delegation iteration, so the save replaces; save_messages appends.
+     * One transaction: invalid JSON or a failed insert leaves the old rows.
+     *
+     * @param conversation_id Conversation ID.
+     * @param messages_json JSON array of message objects.
+     * @return true on success.
+     * @req REQ-STOR-003
+     * @version 2.15.0
+     */
+    bool replace_messages(const std::string& conversation_id,
+                          const std::string& messages_json);
 
     /**
      * @brief Load a conversation with messages.

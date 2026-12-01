@@ -805,6 +805,25 @@ inline bool test_log_contains(const std::string& test_name,
 }
 
 /**
+ * @brief The lines of the active test log that contain @p needle (v2.15.0).
+ * @param test_name The name passed to start_test_log.
+ * @param needle Substring to match.
+ * @return Matching lines, in order.
+ * @utility
+ * @version 2.15.0
+ */
+inline std::vector<std::string> test_log_lines(const std::string& test_name,
+                                               const std::string& needle) {
+    if (g_file_sink) { g_file_sink->flush(); }
+    std::ifstream in((LOG_DIR / (test_name + ".log")).string());
+    std::vector<std::string> out;
+    for (std::string line; std::getline(in, line);) {
+        if (line.find(needle) != std::string::npos) { out.push_back(line); }
+    }
+    return out;
+}
+
+/**
  * @brief How many lines of the active test log contain @p needle?
  *
  * A completion call ends the loop and need not leave a tool-result message

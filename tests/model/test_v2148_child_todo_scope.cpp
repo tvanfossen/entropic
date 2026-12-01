@@ -25,6 +25,10 @@
 
 #include "engine_test_helpers.h"
 
+#include <sstream>
+#include <set>
+#include <regex>
+#include <algorithm>
 #include <entropic/mcp/server_manager.h>
 #include <entropic/mcp/tool_executor.h>
 
@@ -106,6 +110,72 @@ inline std::string todo_anchor(const std::vector<Message>& messages) {
 }
 
 }  // namespace child_todo
+
+namespace {
+
+/**
+ * @brief Lower-cased copy.
+ * @param s Text.
+ * @return Lower case.
+ * @utility
+ * @version 2.15.0
+ */
+std::string lower(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+/**
+ * @brief The contents a tier ADDED through entropic.todo, from the tool-call log.
+ * @param log_name Test log.
+ * @param tier Tier whose calls to read.
+ * @return Lower-cased contents.
+ * @utility
+ * @version 2.15.0
+ */
+std::set<std::string> todo_add_contents(const std::string& log_name, const std::string& tier) {
+    static const std::regex kContent(R"rx("action":"add","content":"([^"]*)")rx");
+    std::set<std::string> out;
+    for (const auto& line : test_log_lines(log_name, "tier=" + tier + " tool=entropic.todo")) {
+        std::smatch m;
+        if (std::regex_search(line, m, kContent)) { out.insert(lower(m[1].str())); }
+    }
+    return out;
+}
+
+/**
+ * @brief The item texts of a [TODO STATE] anchor ("N. [status] text" lines).
+ * @param anchor Anchor text.
+ * @return Lower-cased item texts.
+ * @utility
+ * @version 2.15.0
+ */
+std::vector<std::string> todo_entries(const std::string& anchor) {
+    static const std::regex kItem(R"rx(^\s*\d+\.\s*\[[^\]]*\]\s*(.+?)\s*$)rx");
+    std::vector<std::string> out;
+    std::istringstream in(anchor);
+    for (std::string line; std::getline(in, line);) {
+        std::smatch m;
+        if (std::regex_match(line, m, kItem)) { out.push_back(lower(m[1].str())); }
+    }
+    return out;
+}
+
+/**
+ * @brief Join a set for an INFO line.
+ * @param s Set.
+ * @return "a | b".
+ * @utility
+ * @version 2.15.0
+ */
+std::string join(const std::set<std::string>& s) {
+    std::string out;
+    for (const auto& x : s) { out += (out.empty() ? "" : " | ") + x; }
+    return out;
+}
+
+}  // namespace
 
 SCENARIO("v2.14.8: a delegated child's todo list does not touch the lead's",
          "[model][engine][gh177][delegation][todo][2.14.8][REQ-DELEG-002]")
@@ -203,8 +273,18 @@ SCENARIO("v2.14.8: a delegated child's todo list does not touch the lead's",
     REQUIRE(child_todo >= 1);   // and planned under its own scope
     REQUIRE_FALSE(lead_list.empty());
     CHECK(lead_list.find("review the bridge plan") != std::string::npos);
-    CHECK(lead_list.find("inspect the cables") == std::string::npos);
-    CHECK(lead_list.find("inspect the towers") == std::string::npos);
+    // v2.15.0 (maintainer-approved 2026-12-01): assert PROVENANCE, not
+    // content. The contract is that the child's writes never land in the
+    // lead's list. The lead may copy the plan into its own list (the gate
+    // saw it do so); then the entries are its own.
+    const auto lead_adds = todo_add_contents(log_name, g_ctx.default_tier);
+    const auto child_adds = todo_add_contents(log_name, "planner");
+    INFO("lead added: " << join(lead_adds) << "\nchild added: " << join(child_adds));
+    REQUIRE_FALSE(child_adds.empty());
+    for (const auto& entry : todo_entries(lead_list)) {
+        INFO("lead list entry: " << entry);
+        CHECK(lead_adds.count(entry) == 1);  // added by the lead itself
+    }
     CHECK(engine.last_turn_failure().empty());
     end_test_log();
     fs::remove_all(project);

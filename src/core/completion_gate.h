@@ -56,22 +56,33 @@ inline std::vector<std::string> callable_concluding_tools(
 
 /**
  * @brief Why a tier can never finish a turn, or "" when it can (gh#213).
+ *
+ * v2.15.0 (maintainer decision 2026-12-01): a tier whose identity sets its
+ * own max_iterations is not refused, because the cap is its deliberate exit.
+ * That is gh#169's capped delegate, which hands its parent the last summary
+ * it wrote. The global default cap does not count: gh#213's case is a tier
+ * nobody meant to end that way.
+ *
  * @param tier Tier name.
  * @param explicit_completion Whether the tier owes a concluding call.
  * @param allowed The tier's declared allowlist; nullopt = every tool.
+ * @param identity_max_iterations The identity's own cap; -1 (or <= 0) = none.
  * @return "" when the tier can conclude; otherwise the refusal, naming it.
  * @req REQ-LOOP-004
- * @version 2.14.8
+ * @version 2.15.0
  */
 inline std::string unfinishable_completion_error(
     const std::string& tier, bool explicit_completion,
-    const std::optional<std::vector<std::string>>& allowed) {
+    const std::optional<std::vector<std::string>>& allowed,
+    int identity_max_iterations = -1) {
     std::string err;
-    if (explicit_completion && callable_concluding_tools(allowed).empty()) {
+    if (explicit_completion && identity_max_iterations <= 0
+        && callable_concluding_tools(allowed).empty()) {
         err = "tier '" + tier + "' sets explicit_completion: true but its "
               "allowed_tools excludes entropic.complete, entropic.delegate "
               "and entropic.pipeline, so no turn can ever finish; allow one "
-              "of them or set explicit_completion: false";
+              "of them, set explicit_completion: false, or give the "
+              "identity its own max_iterations if the cap is meant to end it";
     }
     return err;
 }

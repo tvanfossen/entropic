@@ -2176,7 +2176,10 @@ static entropic_error_t validate_prompt_sources(
  * @return ENTROPIC_OK, or ENTROPIC_ERROR_INVALID_CONFIG with last_error
  *         naming the tier.
  * @req REQ-LOOP-004
- * @version 2.14.8
+ *
+ * v2.15.0: passes the identity's own max_iterations (a capped tier
+ * is not refused).
+ * @version 2.15.0
  */
 static entropic_error_t validate_completion_reachable(
     entropic_handle_t h, const std::filesystem::path& data_dir) {
@@ -2189,7 +2192,8 @@ static entropic_error_t validate_completion_reachable(
             name,
             entropic::prompts::derive_explicit_completion(
                 tier, parsed.frontmatter),
-            parsed.frontmatter.allowed_tools);
+            parsed.frontmatter.allowed_tools,
+            parsed.frontmatter.max_iterations);  // v2.15.0: a cap is an exit
         if (!err.empty()) {
             h->last_error = err;
             s_log->error("configure: {}", err);

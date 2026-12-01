@@ -61,7 +61,9 @@ struct PoolGeometry {
  * @param cfg Tier model config.
  * @return The geometry `build_cparams` should apply.
  * @req REQ-INFER-019
- * @version 2.12.0
+ *
+ * v2.15.0: n_seq_max covers the batch's temp ids (an off-by-one).
+ * @version 2.15.0
  */
 inline PoolGeometry derive_pool_geometry(const ModelConfig& cfg) {
     const int sessions = std::max(1, cfg.max_sessions);
@@ -83,6 +85,12 @@ inline PoolGeometry derive_pool_geometry(const ModelConfig& cfg) {
     // exclusion already makes this unreachable; raising the base is defence
     // in depth against a future change that removes the exclusion silently.
     g.temp_seq_base = std::max(1, sessions);
+    // v2.15.0: the batch's temp ids run temp_seq_base .. temp_seq_base +
+    // parallel - 1, so n_seq_max must cover them. It was max(parallel,
+    // sessions), one short; llama.cpp f6d944f6d validates seq ids and
+    // rejected the batch ("invalid seq_id = 8 >= 8"). Unified KV: no memory
+    // cost.
+    if (parallel > 1) { g.n_seq_max = std::max(g.n_seq_max, g.temp_seq_base + parallel); }
     return g;
 }
 

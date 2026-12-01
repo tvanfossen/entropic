@@ -44,3 +44,18 @@ SCENARIO("v2.14.8: every bundled identity passes the completion gate as a tier",
     }
     CHECK(checked >= 11);  // engagement: the identities were read
 }
+
+// v2.15.0 (maintainer decision 2026-12-01): a tier that owes explicit
+// completion with no concluding tool is refused (gh#213), unless its
+// identity sets its own max_iterations. Then the cap is the deliberate exit:
+// the gh#169 consumer shape (a capped delegate handing back its last
+// summary), which the full gate found gh#213 had made unconfigurable.
+TEST_CASE("v2.15.0: an iteration-capped tier may owe completion without a concluding tool",
+          "[api][identity][gh213][gh169][2.15.0][REQ-LOOP-004]") {
+    const std::optional<std::vector<std::string>> reader_only =
+        std::vector<std::string>{"filesystem.read_file"};
+    CHECK_FALSE(entropic::unfinishable_completion_error("eng", true, reader_only).empty());
+    CHECK_FALSE(entropic::unfinishable_completion_error("eng", true, reader_only, -1).empty());
+    CHECK(entropic::unfinishable_completion_error("eng", true, reader_only, 3).empty());
+    CHECK(entropic::unfinishable_completion_error("eng", false, reader_only, -1).empty());
+}

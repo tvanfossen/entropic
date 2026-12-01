@@ -101,6 +101,20 @@ public:
     bool execute_raw(std::string_view sql);
 
     /**
+     * @brief Run statements as one transaction, holding the lock throughout (v2.15.0).
+     *
+     * BEGIN IMMEDIATE, then `body`; COMMIT when it returns true, ROLLBACK
+     * otherwise. Holding the lock keeps another thread's statements out of
+     * the transaction.
+     *
+     * @param body Statements to run; returns true to commit.
+     * @return true when committed.
+     * @req REQ-STOR-002
+     * @version 2.15.0
+     */
+    bool run_in_transaction(const std::function<bool()>& body);
+
+    /**
      * @brief Fetch a single row.
      * @param sql SQL SELECT statement.
      * @param binder Function to bind parameters.
@@ -151,7 +165,9 @@ private:
 
     std::filesystem::path db_path_; ///< Database file path
     sqlite3* db_ = nullptr;        ///< SQLite connection handle
-    mutable std::mutex mutex_;      ///< Serializes all database access
+    /// Serializes all database access. Recursive since v2.15.0 so
+    /// run_in_transaction can hold it across the statements it runs.
+    mutable std::recursive_mutex mutex_;
 };
 
 } // namespace entropic

@@ -127,7 +127,7 @@ struct StreamCapture {
 
 TEST_CASE("gh#108 (v2.10.3) MTP + grammar + streaming through "
           "orchestrator->generate_streaming",
-          "[model][gh108][mtp][streaming][grammar][combined]") {
+          "[model][gh108][mtp][streaming][grammar][combined][REQ-INFER-004]") {
     ModelTestContext ctx;
     auto tier_name = configure_mtp_tier(ctx);
     if (!init_orchestrator(ctx)) {
@@ -321,7 +321,7 @@ TEST_CASE("gh#108 (v2.10.3) CONTROL: non-streaming generate on the same tier",
 }
 
 TEST_CASE("gh#134 (v2.10.4) require_tool_call forces a tool call under MTP",
-          "[model][gh134][mtp][grammar][toolchoice]") {
+          "[model][gh134][mtp][grammar][toolchoice][REQ-INFER-008]") {
     // The two unknowns this measures, both unanswerable before P2+P3 landed
     // because the render's grammar was discarded and REQUIRED was inert:
     //
@@ -376,7 +376,7 @@ TEST_CASE("gh#134 (v2.10.4) require_tool_call forces a tool call under MTP",
 }
 
 TEST_CASE("gh#134 (v2.10.4) A/B: the knob, not the model, produces the call",
-          "[model][gh134][mtp][grammar][toolchoice][ab]") {
+          "[model][gh134][mtp][grammar][toolchoice][ab][REQ-INFER-008]") {
     // The control the single-case test above lacks.
     //
     // `calls >= 1` with require_tool_call=true proves nothing on its own: the

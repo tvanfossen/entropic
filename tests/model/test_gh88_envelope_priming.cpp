@@ -196,7 +196,7 @@ SCENARIO("gh#88: a gemma multi-turn session never accumulates a parrotable "
 
 SCENARIO("gh#88: a parroted {action:...} emission dispatches via the gemma "
          "reliable parse path",
-         "[model][gh88][gemma4][recovery]")
+         "[model][gh88][gemma4][recovery][REQ-INFER-012]")
 {
     if (!g_ctx.initialized) {
         SKIP(skip_reason_or_default("gemma4_e4b_qat"));

@@ -39,7 +39,7 @@
 #include <vector>
 
 SCENARIO("gh#134 staged tool-choice state does not leak between backends",
-         "[inference][multi-handle][gh134][gh58][cpu]")
+         "[inference][multi-handle][gh134][gh58][cpu][REQ-API-003]")
 {
     GIVEN("two independent backends, as two engine handles would own") {
         entropic::LlamaCppBackend a;

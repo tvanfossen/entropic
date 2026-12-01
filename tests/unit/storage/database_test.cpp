@@ -50,7 +50,7 @@ struct TempDb {
     ~TempDb() { fs::remove(path); }
 };
 
-SCENARIO("Database creates file and initializes", "[storage][database]") {
+SCENARIO("Database creates file and initializes", "[storage][database][REQ-STOR-001]") {
     GIVEN("A fresh database path") {
         TempDb t;
 
@@ -66,7 +66,7 @@ SCENARIO("Database creates file and initializes", "[storage][database]") {
     }
 }
 
-SCENARIO("Migrations run in order", "[storage][database]") {
+SCENARIO("Migrations run in order", "[storage][database][REQ-STOR-001]") {
     GIVEN("An initialized database") {
         TempDb t;
         REQUIRE(t.db.initialize());
@@ -84,18 +84,20 @@ SCENARIO("Migrations run in order", "[storage][database]") {
                     }
                 });
 
-            THEN("all 4 migrations are recorded") {
-                REQUIRE(names.size() == 4);
+            // v2.15.0 (gh#232, maintainer-approved 2026-11-30): + 005.
+            THEN("all 5 migrations are recorded") {
+                REQUIRE(names.size() == 5);
                 REQUIRE(names[0] == "001_initial");
                 REQUIRE(names[1] == "002_fts");
                 REQUIRE(names[2] == "003_delegations");
                 REQUIRE(names[3] == "004_compaction_snapshots");
+                REQUIRE(names[4] == "005_delegation_recovery");
             }
         }
     }
 }
 
-SCENARIO("Migrations are idempotent", "[storage][database]") {
+SCENARIO("Migrations are idempotent", "[storage][database][REQ-STOR-001]") {
     GIVEN("An already-initialized database") {
         TempDb t;
         REQUIRE(t.db.initialize());
@@ -115,13 +117,13 @@ SCENARIO("Migrations are idempotent", "[storage][database]") {
                     [&](sqlite3_stmt* s) {
                         count = sqlite3_column_int(s, 0);
                     });
-                REQUIRE(count == 4);
+                REQUIRE(count == 5);  // v2.15.0: + 005 (gh#232)
             }
         }
     }
 }
 
-SCENARIO("Basic INSERT and SELECT round-trip", "[storage][database]") {
+SCENARIO("Basic INSERT and SELECT round-trip", "[storage][database][REQ-STOR-002]") {
     GIVEN("An initialized database") {
         TempDb t;
         REQUIRE(t.db.initialize());
@@ -155,7 +157,7 @@ SCENARIO("Basic INSERT and SELECT round-trip", "[storage][database]") {
     }
 }
 
-SCENARIO("FTS5 triggers populate on INSERT", "[storage][database]") {
+SCENARIO("FTS5 triggers populate on INSERT", "[storage][database][REQ-STOR-004]") {
     GIVEN("An initialized database with a conversation") {
         TempDb t;
         REQUIRE(t.db.initialize());
@@ -186,7 +188,7 @@ SCENARIO("FTS5 triggers populate on INSERT", "[storage][database]") {
     }
 }
 
-SCENARIO("FTS5 triggers clean up on DELETE", "[storage][database]") {
+SCENARIO("FTS5 triggers clean up on DELETE", "[storage][database][REQ-STOR-004]") {
     GIVEN("A message in the FTS index") {
         TempDb t;
         REQUIRE(t.db.initialize());
@@ -220,7 +222,7 @@ SCENARIO("FTS5 triggers clean up on DELETE", "[storage][database]") {
 }
 
 SCENARIO("CASCADE delete removes messages and delegations",
-         "[storage][database]") {
+         "[storage][database][REQ-STOR-004]") {
     GIVEN("A conversation with messages and delegations") {
         TempDb t;
         REQUIRE(t.db.initialize());
@@ -271,7 +273,7 @@ SCENARIO("CASCADE delete removes messages and delegations",
     }
 }
 
-SCENARIO("Concurrent access does not corrupt", "[storage][database]") {
+SCENARIO("Concurrent access does not corrupt", "[storage][database][REQ-STOR-002]") {
     GIVEN("An initialized database") {
         TempDb t;
         REQUIRE(t.db.initialize());

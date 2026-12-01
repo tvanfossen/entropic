@@ -107,7 +107,7 @@ static int capturing_compactor(
 // ── Tests ────────────────────────────────────────────────
 
 TEST_CASE("Default compactor runs when no custom registered",
-          "[compactor_registry]") {
+          "[compactor_registry][REQ-COMPACT-001]") {
     TokenCounter tc(10000);
     CompactionConfig cfg;
     CompactionManager cm(cfg, tc);
@@ -123,7 +123,7 @@ TEST_CASE("Default compactor runs when no custom registered",
 }
 
 TEST_CASE("Per-identity compactor overrides default",
-          "[compactor_registry]") {
+          "[compactor_registry][REQ-COMPACT-001]") {
     TokenCounter tc(10000);
     CompactionConfig cfg;
     CompactionManager cm(cfg, tc);
@@ -160,7 +160,7 @@ TEST_CASE("Global custom compactor applies to unregistered identities",
 }
 
 TEST_CASE("Per-identity takes precedence over global",
-          "[compactor_registry]") {
+          "[compactor_registry][REQ-COMPACT-001]") {
     TokenCounter tc(10000);
     CompactionConfig cfg;
     CompactionManager cm(cfg, tc);
@@ -177,7 +177,7 @@ TEST_CASE("Per-identity takes precedence over global",
 }
 
 TEST_CASE("Deregistration falls back to global",
-          "[compactor_registry]") {
+          "[compactor_registry][REQ-COMPACT-001]") {
     TokenCounter tc(10000);
     CompactionConfig cfg;
     CompactionManager cm(cfg, tc);
@@ -231,7 +231,7 @@ TEST_CASE("Re-registration replaces previous",
 }
 
 TEST_CASE("Custom compactor failure falls back to default",
-          "[compactor_registry]") {
+          "[compactor_registry][REQ-COMPACT-001]") {
     TokenCounter tc(10000);
     CompactionConfig cfg;
     CompactionManager cm(cfg, tc);
@@ -292,7 +292,7 @@ TEST_CASE("has_custom_compactor sees global",
 }
 
 TEST_CASE("NULL compactor rejected",
-          "[compactor_registry]") {
+          "[compactor_registry][REQ-COMPACT-001]") {
     TokenCounter tc(10000);
     CompactionConfig cfg;
     CompactionManager cm(cfg, tc);

@@ -44,7 +44,7 @@ TEST_CASE("ContentPart IMAGE with data URI", "[content]") {
     REQUIRE(part.image_url == "data:image/png;base64,abc123");
 }
 
-TEST_CASE("ContentPart default dimensions are zero", "[content]") {
+TEST_CASE("ContentPart default dimensions are zero", "[content][REQ-TYPE-006]") {
     ContentPart part;
     part.type = ContentPartType::IMAGE;
     REQUIRE(part.width == 0);
@@ -53,7 +53,7 @@ TEST_CASE("ContentPart default dimensions are zero", "[content]") {
 
 // ── extract_text ────────────────────────────────────────────
 
-TEST_CASE("extract_text from mixed parts", "[content]") {
+TEST_CASE("extract_text from mixed parts", "[content][REQ-TYPE-006]") {
     std::vector<ContentPart> parts;
 
     ContentPart t1;
@@ -103,7 +103,7 @@ TEST_CASE("extract_text from images only", "[content]") {
 
 // ── has_images ──────────────────────────────────────────────
 
-TEST_CASE("has_images detects images", "[content]") {
+TEST_CASE("has_images detects images", "[content][REQ-TYPE-006]") {
     std::vector<ContentPart> parts;
 
     ContentPart t1;

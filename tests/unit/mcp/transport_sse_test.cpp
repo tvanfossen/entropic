@@ -128,7 +128,7 @@ private:
 } // anonymous namespace
 
 SCENARIO("SSETransport rejects URLs with no scheme",
-         "[mcp][transport_sse][parse_url][failure-mode]")
+         "[mcp][transport_sse][parse_url][failure-mode][REQ-MCP-025]")
 {
     GIVEN("an SSETransport constructed with a URL missing the scheme") {
         entropic::SSETransport t("missing-scheme/sse");
@@ -185,7 +185,7 @@ SCENARIO("SSETransport handles open against a port with no listener",
 }
 
 SCENARIO("SSETransport warns on cleartext HTTP to non-localhost host",
-         "[mcp][transport_sse][cleartext]")
+         "[mcp][transport_sse][cleartext][REQ-MCP-025]")
 {
     GIVEN("an SSETransport pointing at a remote HTTP URL") {
         // 192.0.2.0/24 is the documentation reserved block; connect
@@ -233,7 +233,7 @@ SCENARIO("SSETransport.open() against a real listening server reaches the SSE re
 }
 
 SCENARIO("SSETransport.close() is idempotent on an opened transport",
-         "[mcp][transport_sse][close]")
+         "[mcp][transport_sse][close][REQ-MCP-025]")
 {
     MockSSEServer mock;
     entropic::SSETransport t(mock.url(), 1000);

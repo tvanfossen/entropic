@@ -21,7 +21,7 @@ namespace entropic {
  * @brief Construct with SSE endpoint URL.
  * @param url SSE endpoint URL.
  * @param default_timeout_ms Default request timeout.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.7
  */
 SSETransport::SSETransport(
@@ -32,7 +32,7 @@ SSETransport::SSETransport(
 
 /**
  * @brief Destructor — ensures reader thread is stopped.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.7
  */
 SSETransport::~SSETransport() {
@@ -42,7 +42,7 @@ SSETransport::~SSETransport() {
 /**
  * @brief Parse URL into host and path components.
  * @return true if valid.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.7
  */
 bool SSETransport::parse_url() {
@@ -67,7 +67,7 @@ bool SSETransport::parse_url() {
 
 /**
  * @brief Warn if using cleartext HTTP to non-localhost host.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.8
  */
 void SSETransport::warn_if_cleartext() const {
@@ -84,7 +84,7 @@ void SSETransport::warn_if_cleartext() const {
 /**
  * @brief Connect to SSE endpoint and start reader thread.
  * @return true on success.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.8
  */
 bool SSETransport::open() {
@@ -121,7 +121,7 @@ bool SSETransport::open() {
 
 /**
  * @brief Stop SSE reader and close HTTP client.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.7
  */
 void SSETransport::close() {
@@ -148,7 +148,7 @@ void SSETransport::close() {
  * @param request_json JSON-RPC request.
  * @param[out] request_id Extracted ID.
  * @return true if parsed successfully.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.8
  */
 bool SSETransport::parse_request_id(
@@ -167,7 +167,7 @@ bool SSETransport::parse_request_id(
  * @brief POST request to message endpoint.
  * @param request_json JSON body.
  * @return true if POST succeeded with 200.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.8
  */
 bool SSETransport::post_request(const std::string& request_json) {
@@ -189,7 +189,7 @@ bool SSETransport::post_request(const std::string& request_json) {
  * @param request_id JSON-RPC request ID to match.
  * @param timeout_ms Maximum wait time.
  * @return Response string, or empty on timeout/disconnect.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.8
  */
 std::string SSETransport::await_response(
@@ -255,7 +255,7 @@ std::string SSETransport::send_request(
 /**
  * @brief Check if SSE stream is connected.
  * @return true if connected.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.7
  */
 bool SSETransport::is_connected() const {
@@ -297,7 +297,7 @@ void SSETransport::sse_reader_loop() {
 /**
  * @brief Process a single SSE line.
  * @param line Raw SSE line.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.7
  */
 void SSETransport::process_sse_line(const std::string& line) {
@@ -317,7 +317,7 @@ void SSETransport::process_sse_line(const std::string& line) {
 /**
  * @brief Process SSE data field as JSON-RPC response.
  * @param data SSE data content.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.7
  */
 void SSETransport::handle_sse_data(const std::string& data) {
@@ -344,7 +344,7 @@ void SSETransport::handle_sse_data(const std::string& data) {
 /**
  * @brief Extract POST endpoint from SSE endpoint event.
  * @param data Endpoint URL or path.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.7
  */
 void SSETransport::handle_endpoint_event(const std::string& data) {

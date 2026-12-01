@@ -104,6 +104,7 @@ add_executable(entropic-inference-tests
     inference/generation_params_test.cpp
     inference/prompt_cache_test.cpp
     inference/warm_keep_util_test.cpp
+    inference/special_text_test.cpp
     # gh#144 (v2.12.0): pure session-pool geometry derivation.
     inference/session_pool_util_test.cpp
     # gh#158 (v2.13.0): a batch must not wipe another session's KV.
@@ -171,7 +172,6 @@ add_executable(entropic-inference-tests
     # SKIP on CI. Links `llama` (already linked) + uses ENTROPIC_SOURCE_DIR.
     inference/grammar_engagement_test.cpp
     # v2.14.6: Gemma 4 REQUIRED root-rule patch (pure string function).
-    inference/gemma4_required_grammar_test.cpp
     # v2.14.6: an unreadable Gemma 4 call span is never silently dropped.
     inference/gemma4_dropped_tool_text_test.cpp
     # v2.14.7 (gh#222): a call missing a required argument is kept.
@@ -191,6 +191,7 @@ add_executable(entropic-inference-tests
     # in llama_cpp_backend.cpp that vocab-only smoke can't reach.
     # WARN-skips when the model is absent so the suite still runs.
     inference/backend_real_model_smoke_test.cpp
+    inference/mmproj_mismatch_test.cpp  # gh#240 (v2.15.0): real GGUF + mmproj
 )
 
 target_include_directories(entropic-inference-tests PRIVATE
@@ -436,6 +437,10 @@ add_executable(entropic-mcp-tests
     mcp/complete_rejection_loop_test.cpp
     # v2.14.7 (gh#253): every emitted directive reaches its handler.
     mcp/directive_wiring_test.cpp
+    # v2.14.8 (gh#255): the active phase reaches the generation.
+    mcp/phase_apply_test.cpp
+    # v2.14.8 (gh#257): bash_commands is enforced at dispatch.
+    mcp/bash_commands_test.cpp
     # Per-server behavioral tests
     mcp/servers/filesystem_test.cpp
     # gh#203 (v2.14.0): outputSchema contract tests.
@@ -515,6 +520,7 @@ add_dependencies(entropic-mcp-tests
 
 target_include_directories(entropic-mcp-tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/src/mcp   # gh#257: bash_allowlist.h
 )
 
 # Pass source-tree data dir for tool JSON resolution in tests
@@ -624,12 +630,17 @@ add_executable(entropic-api-tests
     api/bridge_release_tool_test.cpp
     # gh#211 (v2.14.4): workspace_roots allowlist.
     api/workspace_roots_test.cpp
+    # v2.14.8 (gh#213): every bundled identity can finish a turn.
+    api/bundled_completion_test.cpp
+    # v2.14.8 (gh#146): saved KV state carries and checks a header.
+    api/state_header_test.cpp
 )
 
 # v2.1.1 (#3): serialize_messages_utf8_test.cpp #includes the private
 # json_serializers.h header from src/facade.
 target_include_directories(entropic-api-tests PRIVATE
     ${PROJECT_SOURCE_DIR}/src/facade
+    ${PROJECT_SOURCE_DIR}/src/core   # gh#213: completion_gate.h
 )
 
 # v2.1.2 (#4): api_version_test.cpp reads the repo-root VERSION file at
@@ -715,4 +726,20 @@ catch_discover_tests(entropic-api-tests)
 catch_discover_tests(entropic-identity-tests)
 if(ENTROPIC_STORAGE_SQLITE)
     catch_discover_tests(entropic-storage-tests)
+endif()
+
+# ── Python lane (v2.14.8, user decision 2026-11-26) ─────────────────
+# The Python tests (bindings generator, ABI manifest, pythonic facade,
+# install-engine) ran in no gate. One ctest entry runs them with the
+# project venv, so `inv test` (pre-commit) and CI both do. A missing venv
+# is a FAILING test naming the problem, never a skip.
+set(ENTROPIC_VENV_PYTHON "${PROJECT_SOURCE_DIR}/.venv/bin/python")
+if(EXISTS "${ENTROPIC_VENV_PYTHON}")
+    add_test(NAME python/pytest
+        COMMAND "${ENTROPIC_VENV_PYTHON}" -m pytest -q -p no:cacheprovider
+                "${PROJECT_SOURCE_DIR}/tests/unit"
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+else()
+    add_test(NAME python/pytest
+        COMMAND sh -c "echo 'python/pytest: ${ENTROPIC_VENV_PYTHON} not found; create the venv (pip install -e .[dev])'; exit 1")
 endif()

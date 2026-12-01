@@ -27,6 +27,34 @@ static auto logger = entropic::log::get("core.response_generator");
 namespace entropic {
 
 /**
+ * @brief A grammar-bound run's params: its grammar, no tools (gh#231, v2.15.0).
+ *
+ * Single-shot by design: the generation is the answer, so nothing it could
+ * call is offered and no forced call is asked for.
+ *
+ * @param params_json Params built for the tier.
+ * @param ctx Loop context (metadata "run_grammar" when grammar-bound).
+ * @return Params JSON, unchanged for an ordinary run.
+ * @utility
+ * @version 2.15.0
+ */
+static std::string with_run_grammar(const std::string& params_json, const LoopContext& ctx) {
+    auto g = ctx.metadata.find("run_grammar");
+    std::string out = params_json;
+    if (g != ctx.metadata.end()) {
+        auto j = nlohmann::json::parse(params_json, nullptr, false);
+        if (j.is_object()) {
+            j.erase("tools");
+            j.erase("force_tool_call");
+            j["grammar"] = g->second;
+            out = j.dump();
+        }
+    }
+    return out;
+}
+
+
+/**
  * @brief Whether the generation in progress must stop (gh#158).
  *
  * Two independent reasons, exactly as `StdioTransport::request_cancelled`
@@ -419,11 +447,16 @@ static std::string resolve_stream_finish_reason(int rc,
 
 /**
  * @brief Inject prompts + serialize messages/params for a turn.
+ *
+ * v2.14.8 (gh#255): passes the active phase to build_params_json.
+ *
  * @param ctx Loop context.
  * @param mode Label for the log line ("stream"/"batch").
  * @return {messages_json, params_json}.
  * @req REQ-LOOP-007
- * @version 2.14.6 [reviewed]
+ *
+ * v2.15.0 (gh#231): params go through with_run_grammar.
+ * @version 2.15.0
  */
 std::pair<std::string, std::string> ResponseGenerator::prepare_prompts(
     LoopContext& ctx, const char* mode) {
@@ -441,10 +474,12 @@ std::pair<std::string, std::string> ResponseGenerator::prepare_prompts(
     const std::string mode_value =
         force != ctx.metadata.end() ? force->second : "";
     return {serialize_messages(messages),
-            build_params_json(ctx.locked_tier, ctx.session_key,
-                              !mode_value.empty(),
-                              mode_value == "complete" ? "entropic.complete"
-                                                       : "")};
+            with_run_grammar(build_params_json(ctx.locked_tier, ctx.session_key,
+                                               !mode_value.empty(),
+                                               mode_value == "complete"
+                                                   ? "entropic.complete" : "",
+                                               ctx.active_phase),
+                             ctx)};
 }
 
 /**
@@ -970,6 +1005,34 @@ static std::string restrict_tools(const std::string& tools_json,
 }
 
 /**
+ * @brief Add a phase's set fields to the params as per-call values.
+ *
+ * Per-call values take precedence over the tier's own settings
+ * (REQ-INFER-021), so a phase overrides exactly the fields it sets.
+ *
+ * @param j Params object (mutated).
+ * @param pc The active phase's settings.
+ * @return One-line summary of what was applied, for the log.
+ * @req REQ-IDEN-004
+ * @version 2.14.8
+ */
+static std::string append_phase_params(nlohmann::json& j,
+                                       const PhaseConfig& pc) {
+    std::string applied;
+    auto put = [&](const char* key, const nlohmann::json& v) {
+        j[key] = v;
+        applied += std::string(applied.empty() ? "" : " ") + key + "="
+                 + v.dump();
+    };
+    if (pc.temperature) { put("temperature", *pc.temperature); }
+    if (pc.max_output_tokens) { put("max_tokens", *pc.max_output_tokens); }
+    if (pc.enable_thinking) { put("enable_thinking", *pc.enable_thinking); }
+    if (pc.repeat_penalty) { put("repeat_penalty", *pc.repeat_penalty); }
+    return applied;
+}
+
+
+/**
  * @brief Build generation params JSON, including per-tier tool defs.
  *
  * gh#87 (v2.7.0): embeds the tier's structured tool definitions (from the
@@ -978,18 +1041,23 @@ static std::string restrict_tools(const std::string& tools_json,
  * emits the model's native tool-call format. Replaces the old system-message
  * string injection.
  *
+ * v2.14.8 (gh#255): adds the active phase's set fields, logged at INFO.
+ *
  * @param tier Locked tier name.
  * @param session_key Session key ("" omitted).
  * @param force_tool_call v2.14.6: force this generation's tool call.
  * @param only_tool v2.14.6: when non-empty, offer only this tool; a tier not
  *        offered it gets its own tools and an UNforced generation.
- * @return JSON string {tier, session?, force_tool_call?, tools?}.
+ * @param phase Active phase.
+ * @return JSON string {tier, session?, force_tool_call?, tools?, phase
+ *         fields?}.
  * @req REQ-IDEN-001
- * @version 2.14.6 [reviewed 2]
+ * @version 2.14.8
  */
 std::string ResponseGenerator::build_params_json(
     const std::string& tier, const std::string& session_key,
-    bool force_tool_call, const std::string& only_tool) {
+    bool force_tool_call, const std::string& only_tool,
+    const std::string& phase) {
     nlohmann::json j = nlohmann::json::object();
     if (!tier.empty()) { j["tier"] = tier; }
     // gh#144 (v2.12.0): only emitted when non-empty, so a handle that never
@@ -1010,6 +1078,11 @@ std::string ResponseGenerator::build_params_json(
     }
     // v2.14.6: forced only when the retry can actually conclude.
     if (force_tool_call && offered) { j["force_tool_call"] = true; }
+    auto pc = phase_resolver_ ? phase_resolver_(tier, phase) : std::nullopt;
+    if (pc) {
+        logger->info("[phase] tier '{}' phase '{}' applied: {}", tier, phase,
+                     append_phase_params(j, *pc));
+    }
     return j.dump();
 }
 

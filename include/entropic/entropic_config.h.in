@@ -18,6 +18,9 @@
 #define CONFIG_ENTROPIC_VERSION_PATCH @entropic_VERSION_PATCH@
 #define CONFIG_ENTROPIC_VERSION_STRING "@entropic_VERSION@"
 
+/** @brief Vendored llama.cpp revision; "unknown" without git (v2.14.8, gh#146). */
+#define CONFIG_ENTROPIC_LLAMA_REVISION "@CONFIG_ENTROPIC_LLAMA_REVISION@"
+
 /** @brief C API version integer. Bumped on breaking changes only.
  *  Additive changes (new functions) do not bump this value.
  *  Compare with entropic_api_version() at runtime. */

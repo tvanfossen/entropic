@@ -25,7 +25,7 @@
 using entropic::LlamaCppBackend;
 
 TEST_CASE("temp seq_id pool hands out distinct ids on an empty pool (gh#98)",
-          "[inference][seq_id][gh98]") {
+          "[inference][seq_id][gh98][REQ-INFER-018]") {
     LlamaCppBackend backend;
 
     // Allocate 8 ids back-to-back (the multi-seq batch pattern: no release

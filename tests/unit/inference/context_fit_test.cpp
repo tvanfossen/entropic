@@ -152,7 +152,7 @@ std::string big_tool_menu(std::size_t bytes) {
 // ── Pure arithmetic: the decision ───────────────────────────
 
 SCENARIO("context_fit_overflows refuses only what genuinely cannot fit",
-         "[v2.13.0][inference][context_fit]")
+         "[v2.13.0][inference][context_fit][REQ-INFER-026]")
 {
     GIVEN("the tier context the release gate ran with") {
         auto f = gate_observation();
@@ -189,7 +189,7 @@ SCENARIO("context_fit_overflows refuses only what genuinely cannot fit",
 // ── Pure arithmetic: the diagnosis ──────────────────────────
 
 SCENARIO("the refusal names every number an operator needs",
-         "[v2.13.0][inference][context_fit]")
+         "[v2.13.0][inference][context_fit][REQ-INFER-026]")
 {
     GIVEN("the release gate's overflow") {
         const auto f = gate_observation();
@@ -220,7 +220,7 @@ SCENARIO("the refusal names every number an operator needs",
 }
 
 SCENARIO("the largest contributor is attributed to the right part",
-         "[v2.13.0][inference][context_fit]")
+         "[v2.13.0][inference][context_fit][REQ-INFER-026]")
 {
     GIVEN("an overflow dominated by the system prompt") {
         entropic::ContextFit f;
@@ -263,7 +263,7 @@ SCENARIO("the largest contributor is attributed to the right part",
 
 SCENARIO("a tier whose staged tools overflow its context refuses the turn "
          "before any decode",
-         "[v2.13.0][inference][context_fit][backend]")
+         "[v2.13.0][inference][context_fit][backend][REQ-INFER-026]")
 {
     GIVEN("a 2048-token tier with a 27-tool menu staged on it") {
         HeadlessBackend backend;
@@ -326,7 +326,7 @@ SCENARIO("a tier whose staged tools overflow its context refuses the turn "
 }
 
 SCENARIO("a prompt that fits is not refused",
-         "[v2.13.0][inference][context_fit][backend]")
+         "[v2.13.0][inference][context_fit][backend][REQ-INFER-026]")
 {
     GIVEN("the same headless tier with a short prompt and no tools") {
         HeadlessBackend backend;

@@ -210,7 +210,7 @@ TEST_CASE("test_diagnose_history_limit_custom", "[diagnose]") {
     REQUIRE(result["history"].size() == 2);
 }
 
-TEST_CASE("test_diagnose_no_directives", "[diagnose]") {
+TEST_CASE("test_diagnose_no_directives", "[diagnose][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
     auto provider = make_mock_provider();
     server.set_state_provider(provider);
@@ -258,7 +258,7 @@ TEST_CASE("test_diagnose_metrics_fields", "[diagnose]") {
     REQUIRE(result["metrics"].contains("total_tool_errors"));
 }
 
-TEST_CASE("test_diagnose_no_provider_error", "[diagnose]") {
+TEST_CASE("test_diagnose_no_provider_error", "[diagnose][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
     // Don't set provider
     auto envelope = server.execute("diagnose", "{}");

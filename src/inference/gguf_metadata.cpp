@@ -11,6 +11,8 @@
 #include <gguf.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <filesystem>
 #include <regex>
 #include <string>
 #include <vector>
@@ -193,6 +195,64 @@ GgufShape read_gguf_shape(const std::string& path) {
     // per-layer cost, so it is not a usable shape even though it parsed.
     shape.known = shape.block_count > 0 && shape.block_bytes > 0;
     return shape;
+}
+
+/**
+ * @brief The metadata a GGUF identity is computed over (gh#146).
+ * @param ctx Open gguf context (metadata only).
+ * @return architecture, general.name, then each tensor's name:type:size.
+ * @utility
+ * @version 2.14.8
+ */
+static std::string gguf_canonical_metadata(const gguf_context* ctx) {
+    std::string canon;
+    for (const char* key : {"general.architecture", "general.name"}) {
+        const int64_t id = gguf_find_key(ctx, key);
+        const bool is_str = id >= 0 && gguf_get_kv_type(ctx, id) == GGUF_TYPE_STRING;
+        canon += std::string(key) + "=" + (is_str ? gguf_get_val_str(ctx, id) : "")
+               + "\n";
+    }
+    for (int64_t i = 0; gguf_get_n_tensors(ctx) > i; ++i) {
+        canon += std::string(gguf_get_tensor_name(ctx, i)) + ":"
+               + std::to_string(static_cast<int>(gguf_get_tensor_type(ctx, i)))
+               + ":" + std::to_string(gguf_get_tensor_size(ctx, i)) + "\n";
+    }
+    return canon;
+}
+
+/**
+ * @brief FNV-1a-64 of @p s as 16 hex digits (not a security hash).
+ * @param s Input.
+ * @return Lowercase hex.
+ * @utility
+ * @version 2.14.8
+ */
+static std::string fnv1a64_hex(const std::string& s) {
+    uint64_t h = 0xcbf29ce484222325ULL;
+    for (unsigned char c : s) { h = (h ^ c) * 0x100000001b3ULL; }
+    char hex[17];
+    std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(h));
+    return hex;
+}
+
+/**
+ * @brief A stable identity for a GGUF, from its metadata (gh#146).
+ * @param path GGUF path.
+ * @return "gguf:<16 hex digits>", or "" when the file cannot be read.
+ * @req REQ-INFER-024
+ * @version 2.14.8
+ */
+std::string gguf_identity_digest(const std::string& path) {
+    gguf_init_params params{};
+    params.no_alloc = true;
+    params.ctx = nullptr;
+    gguf_context* ctx = gguf_init_from_file(path.c_str(), params);
+    if (ctx == nullptr) { return ""; }
+    std::string canon = gguf_canonical_metadata(ctx);
+    gguf_free(ctx);
+    std::error_code ec;
+    canon += "bytes=" + std::to_string(std::filesystem::file_size(path, ec)) + "\n";
+    return "gguf:" + fnv1a64_hex(canon);
 }
 
 }  // namespace entropic

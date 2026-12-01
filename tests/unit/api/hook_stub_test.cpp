@@ -127,7 +127,7 @@ SCENARIO("Hook deregistration with null handle", "[api][hooks]") {
     }
 }
 
-SCENARIO("Invalid hook point rejected via C API", "[api][hooks]") {
+SCENARIO("Invalid hook point rejected via C API", "[api][hooks][REQ-TYPE-004]") {
     GIVEN("a valid handle") {
         HandleGuard h;
 
@@ -143,13 +143,14 @@ SCENARIO("Invalid hook point rejected via C API", "[api][hooks]") {
     }
 }
 
-SCENARIO("Hook count sentinel value", "[api][hooks]") {
+SCENARIO("Hook count sentinel value", "[api][hooks][REQ-TYPE-004]") {
     GIVEN("the hook enum") {
-        THEN("ENTROPIC_HOOK_COUNT_ is 24") {
+        // v2.15.0 (gh#230): ON_CONTEXT_USAGE = 24 appended, so the count is 25.
+        THEN("ENTROPIC_HOOK_COUNT_ is 25") {
             // A public-enum tripwire: every hook point added must move this
             // on purpose. 23 -> 24 in v2.14.0 for
             // ENTROPIC_HOOK_PRE_MCP_SERVER_CONNECT (gh#199).
-            REQUIRE(ENTROPIC_HOOK_COUNT_ == 24);
+            REQUIRE(ENTROPIC_HOOK_COUNT_ == 25);
             REQUIRE(ENTROPIC_HOOK_PRE_MCP_SERVER_CONNECT == 23);
         }
     }

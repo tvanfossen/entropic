@@ -37,7 +37,7 @@ std::vector<uint8_t> make_data(size_t size, uint8_t fill = 0xAB) {
 
 // ── Store and lookup ──────────────────────────────────────
 
-SCENARIO("Store and lookup", "[prompt_cache]") {
+SCENARIO("Store and lookup", "[prompt_cache][REQ-INFER-017]") {
     GIVEN("an empty cache with 1KB limit") {
         PromptCache cache(1024);
 
@@ -78,7 +78,7 @@ SCENARIO("Lookup miss", "[prompt_cache]") {
 
 // ── Content-addressed keys ────────────────────────────────
 
-SCENARIO("Content-addressed keys", "[prompt_cache]") {
+SCENARIO("Content-addressed keys", "[prompt_cache][REQ-INFER-017]") {
     GIVEN("two entries with different prompt text") {
         PromptCache cache(4096);
         CacheKey key_a = PromptCache::make_key("prompt A", "/model.gguf");
@@ -104,7 +104,7 @@ SCENARIO("Content-addressed keys", "[prompt_cache]") {
 
 // ── Same prompt, different model ──────────────────────────
 
-SCENARIO("Same prompt different model", "[prompt_cache]") {
+SCENARIO("Same prompt different model", "[prompt_cache][REQ-INFER-017]") {
     GIVEN("two entries with identical prompt but different models") {
         PromptCache cache(4096);
         CacheKey key_a = PromptCache::make_key("same prompt", "/model_a.gguf");
@@ -130,7 +130,7 @@ SCENARIO("Same prompt different model", "[prompt_cache]") {
 
 // ── LRU eviction order ────────────────────────────────────
 
-SCENARIO("LRU eviction order", "[prompt_cache]") {
+SCENARIO("LRU eviction order", "[prompt_cache][REQ-INFER-017]") {
     GIVEN("a cache with max_bytes=100") {
         PromptCache cache(100);
         CacheKey key_a = PromptCache::make_key("a", "/m");
@@ -155,7 +155,7 @@ SCENARIO("LRU eviction order", "[prompt_cache]") {
 
 // ── Lookup updates LRU ────────────────────────────────────
 
-SCENARIO("Lookup updates LRU", "[prompt_cache]") {
+SCENARIO("Lookup updates LRU", "[prompt_cache][REQ-INFER-017]") {
     GIVEN("entries A,B in a full cache (max_bytes=80)") {
         PromptCache cache(80);
         CacheKey key_a = PromptCache::make_key("a", "/m");
@@ -179,7 +179,7 @@ SCENARIO("Lookup updates LRU", "[prompt_cache]") {
 
 // ── Entry exceeds limit ───────────────────────────────────
 
-SCENARIO("Entry exceeds limit", "[prompt_cache]") {
+SCENARIO("Entry exceeds limit", "[prompt_cache][REQ-INFER-017]") {
     GIVEN("max_bytes=100") {
         PromptCache cache(100);
 
@@ -249,7 +249,7 @@ SCENARIO("Stats tracking", "[prompt_cache]") {
 
 // ── Zero max_bytes disables ───────────────────────────────
 
-SCENARIO("Zero max_bytes disables caching", "[prompt_cache]") {
+SCENARIO("Zero max_bytes disables caching", "[prompt_cache][REQ-INFER-017]") {
     GIVEN("max_bytes=0") {
         PromptCache cache(0);
 
@@ -293,7 +293,7 @@ SCENARIO("Bytes accounting", "[prompt_cache]") {
 
 // ── Concurrent access ─────────────────────────────────────
 
-SCENARIO("Concurrent access", "[prompt_cache]") {
+SCENARIO("Concurrent access", "[prompt_cache][REQ-INFER-017]") {
     GIVEN("4 threads performing interleaved operations") {
         PromptCache cache(100000);
 

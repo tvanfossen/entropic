@@ -59,7 +59,7 @@ std::vector<entropic::Message> continuation_prompt() {
 }  // namespace
 
 TEST_CASE("gh#106 MTP kernel: engaged + lossless-coherent",
-          "[model][gh106][mtp][speculative]") {
+          "[model][gh106][mtp][speculative][REQ-INFER-016]") {
     auto target = gh87verify::model_path("gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf");
     auto head = gh87verify::model_path("mtp-gemma-4-E4B-it.gguf");
     if (!std::filesystem::is_regular_file(target)) {
@@ -122,4 +122,8 @@ TEST_CASE("gh#106 MTP kernel: engaged + lossless-coherent",
     // 0.16–0.26 on this prompt), and a threshold near that band flakes (see
     // memory gpu_nondeterministic_decode). It is printed for humans only.
     REQUIRE(mtp.n_accepted > 0);
+    // gh#261 (v2.15.0): the MTP path measures time to first token too, and it
+    // fits inside the generation.
+    CHECK(mtp.ttft_ms > 0.0);
+    CHECK(mtp.ttft_ms <= mtp.generation_time_ms);
 }

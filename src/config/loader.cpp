@@ -536,7 +536,7 @@ static std::string parse_absolute_path_list(
  * @return Empty string on success, error message on failure — v2.13.0
  *         the outside-root keys can now fail, and a bad value there must
  *         reach the operator rather than fall back.
- * @utility
+ * @req REQ-MCP-021
  * @version 2.14.4
  */
 static std::string parse_filesystem_config(
@@ -577,7 +577,7 @@ static std::string parse_filesystem_config(
  *
  * @param node YAML node for the "tool_descriptions" map.
  * @param[out] config Output external MCP config.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.12.0
  */
 static void parse_tool_descriptions(
@@ -601,7 +601,7 @@ static void parse_tool_descriptions(
  * @param node YAML node for "external" section.
  * @param[out] config Output external MCP config.
  * @return Empty string on success, error message on failure.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.14.6
  */
 static std::string parse_external_mcp_config(
@@ -635,31 +635,32 @@ static std::string parse_external_mcp_config(
 }
 
 /**
- * @brief Parse `mcp.bash` (v2.13.0).
+ * @brief Parse a server section's `timeout_seconds` (mcp.bash v2.13.0,
+ *        mcp.git v2.14.8 gh#140).
  *
- * `timeout_seconds` must be a positive integer. Zero and negatives are
- * REFUSED rather than clamped or read as "no limit": the timeout is what
- * stops a runaway command holding a run thread (and every lock above it),
- * and a consumer who wrote 0 meaning "off" and silently got either reading
- * would believe a posture that is not in force. An absent key keeps 30.
+ * The value must be a positive integer. Zero and negatives are REFUSED
+ * rather than clamped or read as "no limit": the timeout is what stops a
+ * runaway command holding a run thread (and every lock above it), and a
+ * consumer who wrote 0 meaning "off" and silently got either reading would
+ * believe a posture that is not in force. An absent key keeps the default.
  *
- * @param node YAML node for the "bash" section.
- * @param[out] config Output bash config.
+ * @param node YAML node for the section.
+ * @param section "bash" or "git", for the error.
+ * @param[in,out] timeout_seconds The default in, the configured value out.
  * @return Empty string on success, error message on a non-positive value.
  * @req REQ-MCP-023
- * @version 2.13.0
+ * @version 2.14.8
  */
-static std::string parse_bash_config(
-    ryml::ConstNodeRef node,
-    BashConfig& config)
+static std::string parse_timeout_section(
+    ryml::ConstNodeRef node, const char* section, int& timeout_seconds)
 {
-    int timeout = config.timeout_seconds;
+    int timeout = timeout_seconds;
     std::string err;
     if (extract(node, "timeout_seconds", timeout) && timeout < 1) {
-        err = "mcp.bash.timeout_seconds: must be a positive number of "
-              "seconds, got " + std::to_string(timeout);
+        err = std::string("mcp.") + section + ".timeout_seconds: must be a "
+              "positive number of seconds, got " + std::to_string(timeout);
     } else {
-        config.timeout_seconds = timeout;
+        timeout_seconds = timeout;
     }
     return err;
 }
@@ -668,7 +669,7 @@ static std::string parse_bash_config(
  * @brief Parse one declared external server (v2.14.0).
  * @param node YAML node for one `mcp.external_servers.<name>` entry.
  * @return The entry; an empty command AND url means "not usable".
- * @utility
+ * @req REQ-MCP-025
  * @version 2.14.0
  */
 static ExternalServerEntry parse_external_server_entry(ryml::ConstNodeRef node) {
@@ -696,7 +697,7 @@ static ExternalServerEntry parse_external_server_entry(ryml::ConstNodeRef node) 
  * @param node YAML node for the "mcp" section.
  * @param[in,out] config MCP config to populate.
  * @return Empty on success, else the first bad entry's error.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.14.0
  */
 static std::string parse_external_servers(ryml::ConstNodeRef node,
@@ -723,7 +724,7 @@ static std::string parse_external_servers(ryml::ConstNodeRef node,
  * @brief Parse the `.mcp.json` enablement keys (v2.14.0, gh#199).
  * @param node YAML node for the "mcp" section.
  * @param[in,out] config MCP config to populate.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.14.0
  */
 static void parse_mcpjson_enablement(ryml::ConstNodeRef node,
@@ -744,7 +745,7 @@ static void parse_mcpjson_enablement(ryml::ConstNodeRef node,
  *
  * @param config Parsed MCP config.
  * @return Empty when valid, else the error.
- * @utility
+ * @req REQ-CFG-006
  * @version 2.14.0
  */
 static std::string validate_server_timeout(const MCPConfig& config) {
@@ -767,7 +768,7 @@ static std::string validate_server_timeout(const MCPConfig& config) {
  * @param[out] config Output MCP config.
  * @return Empty string on success, else the first section's error.
  * @utility
- * @version 2.14.0
+ * @version 2.14.8
  */
 static std::string parse_mcp_sections(
     ryml::ConstNodeRef node,
@@ -778,7 +779,12 @@ static std::string parse_mcp_sections(
         err = parse_filesystem_config(node["filesystem"], config.filesystem);
     }
     if (err.empty() && node.has_child("bash")) {
-        err = parse_bash_config(node["bash"], config.bash);
+        err = parse_timeout_section(node["bash"], "bash",
+                                    config.bash.timeout_seconds);
+    }
+    if (err.empty() && node.has_child("git")) {  // gh#140
+        err = parse_timeout_section(node["git"], "git",
+                                    config.git.timeout_seconds);
     }
     if (node.has_child("external")) {
         parse_external_mcp_config(node["external"], config.external);
@@ -875,7 +881,7 @@ static std::string parse_lsp_config(
  * @param node YAML node for "inference.prompt_cache" section.
  * @param[out] config Output prompt cache config.
  * @return Empty string on success, error message on failure.
- * @utility
+ * @req REQ-INFER-017
  * @version 1.8.3
  */
 static std::string parse_prompt_cache_config(

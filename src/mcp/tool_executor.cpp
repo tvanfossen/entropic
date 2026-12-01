@@ -5,7 +5,10 @@
  * @version 2.0.6-rc16
  */
 
+#include <map>
 #include <entropic/mcp/tool_executor.h>
+
+#include "bash_allowlist.h"
 #include <entropic/mcp/tool_result_classify.h>
 #include <entropic/mcp/utf8_sanitize.h>
 #include <entropic/types/logging.h>
@@ -299,6 +302,39 @@ std::optional<Message> ToolExecutor::check_tier_allowed(
 }
 
 /**
+ * @brief Check a bash.execute call against bash_commands (gh#257).
+ *
+ * The active phase's list wins when it sets one; otherwise the tier's.
+ * An identity with neither is unrestricted.
+ *
+ * @param ctx Loop context (locked tier and active phase).
+ * @param call Tool call.
+ * @return Rejection naming the tier and the command, or nullopt.
+ * @req REQ-MCP-028
+ * @version 2.14.8
+ */
+std::optional<Message> ToolExecutor::check_bash_commands(
+    const LoopContext& ctx, const ToolCall& call) const {
+    std::optional<Message> out;
+    auto allowed = (call.name == "bash.execute" && bash_commands_resolver_)
+        ? bash_commands_resolver_(ctx.locked_tier, ctx.active_phase)
+        : std::nullopt;
+    std::string reason;
+    if (allowed) {
+        auto it = call.arguments.find("command");
+        reason = bash_command_refusal(
+            it == call.arguments.end() ? std::string{} : it->second, *allowed);
+    }
+    if (!reason.empty()) {
+        logger->warn("[bash_commands] tier '{}' phase '{}': {} — rejecting",
+                     ctx.locked_tier, ctx.active_phase, reason);
+        out = create_denied_message(
+            call, "tier '" + ctx.locked_tier + "' may not run it: " + reason);
+    }
+    return out;
+}
+
+/**
  * @brief Check required fields are present.
  * @param schema Parsed JSON Schema object.
  * @param args Parsed tool arguments.
@@ -533,7 +569,9 @@ static void tag_tool_result(Message& msg, const ToolCall& call) {
  * @req REQ-MCP-020
  * @req REQ-MCP-027
  * @req REQ-LOOP-009
- * @version 2.14.6 [reviewed]
+ *
+ * v2.14.8 (gh#177): also publishes the state scope (the todo list).
+ * @version 2.14.8
  */
 std::pair<Message, std::string> ToolExecutor::execute_tool(
     LoopContext& ctx, const ToolCall& call) {
@@ -562,6 +600,7 @@ std::pair<Message, std::string> ToolExecutor::execute_tool(
     std::string result_json;
     {
         RunSessionScope session_scope(ctx.session_key);
+        RunStateScope state_scope(ctx.state_scope);  // gh#177: todo list
         result_json = mcp::sanitize_utf8(
             servers_for(ctx.session_key).execute(call.name, args_json));
     }
@@ -897,8 +936,8 @@ std::optional<Message> ToolExecutor::check_schema(
  * the engine has decided to refuse regardless of other outcomes.
  *
  * The fixed order is: anti-spiral hard block, argument-schema
- * validation, MCP key authorization, tier allowed_tools, duplicate
- * detection, operator approval. Whichever gate comes first wins when a
+ * validation, MCP key authorization, tier allowed_tools, bash_commands
+ * (v2.14.8, gh#257), duplicate detection, operator approval. Whichever gate comes first wins when a
  * call violates several.
  *
  * @param ctx Loop context.
@@ -910,7 +949,7 @@ std::optional<Message> ToolExecutor::check_schema(
  *         or rejected_duplicate — so hook consumers branch on an enum
  *         rather than on engine-authored prose.
  * @req REQ-MCP-012
- * @version 2.13.0
+ * @version 2.14.8
  */
 PreconditionCheck ToolExecutor::check_call_preconditions(
     LoopContext& ctx, const ToolCall& call) {
@@ -921,18 +960,44 @@ PreconditionCheck ToolExecutor::check_call_preconditions(
     if (auto r = check_schema(call); r.has_value()) {
         pc.rejection = std::move(r);
         pc.kind = ToolResultKind::rejected_schema;
-    } else if (auto a = check_mcp_authorization(ctx, call);
-               a.has_value()) {
-        pc.rejection = std::move(a);
-        pc.kind = ToolResultKind::rejected_precondition;
-    } else if (auto t = check_tier_allowed(ctx, call); t.has_value()) {
-        pc.rejection = std::move(t);
-        pc.kind = ToolResultKind::rejected_unauthorized;  // gh#83
+    } else if (auto g = check_authorization_gates(ctx, call);
+               g.rejection.has_value()) {
+        pc = std::move(g);
     } else if (auto dup = check_duplicate(ctx, call); !dup.empty()) {
         pc.rejection = handle_duplicate(ctx, call, dup);
         pc.kind = ToolResultKind::rejected_duplicate;
     } else {
         pc = check_approval_pc(ctx, call);
+    }
+    return pc;
+}
+
+/**
+ * @brief The authorization gates, in order: MCP keys, the tier's
+ *        allowed_tools, then bash_commands (v2.14.8, gh#257).
+ *
+ * Split from check_call_preconditions to keep it under the nesting and
+ * ABC gates.
+ *
+ * @param ctx Loop context.
+ * @param call Tool call.
+ * @return The first gate's rejection and kind; empty when all passed.
+ * @req REQ-MCP-012
+ * @req REQ-MCP-028
+ * @version 2.14.8
+ */
+PreconditionCheck ToolExecutor::check_authorization_gates(
+    const LoopContext& ctx, const ToolCall& call) const {
+    PreconditionCheck pc;
+    if (auto a = check_mcp_authorization(ctx, call); a.has_value()) {
+        pc.rejection = std::move(a);
+        pc.kind = ToolResultKind::rejected_precondition;
+    } else if (auto t = check_tier_allowed(ctx, call); t.has_value()) {
+        pc.rejection = std::move(t);
+        pc.kind = ToolResultKind::rejected_unauthorized;  // gh#83
+    } else if (auto b = check_bash_commands(ctx, call); b.has_value()) {
+        pc.rejection = std::move(b);
+        pc.kind = ToolResultKind::rejected_unauthorized;  // gh#257
     }
     return pc;
 }
@@ -978,7 +1043,10 @@ PreconditionCheck ToolExecutor::check_approval_pc(
  *         carrying its result_kind in metadata.
  * @req REQ-MCP-017
  * @req REQ-MCP-012
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#247): a rejection's POST_TOOL_CALL payload carries the text
+ * the model is given as its result, never "".
+ * @version 2.15.0
  */
 std::vector<Message> ToolExecutor::process_single_call(
     LoopContext& ctx, const ToolCall& incoming) {
@@ -995,7 +1063,8 @@ std::vector<Message> ToolExecutor::process_single_call(
         // non-progress outcome for the thinking-budget reset.
         msg.metadata["result_kind"] =
             result_kind_to_string(ToolResultKind::rejected_precondition);
-        fire_post_tool_hook(ctx, call, "", 0.0,
+        // gh#247 (v2.15.0): the payload's result is what the model is given.
+        fire_post_tool_hook(ctx, call, msg.content, 0.0,
             ToolResultKind::rejected_precondition, msg);
         return {std::move(msg)};
     }
@@ -1007,7 +1076,12 @@ std::vector<Message> ToolExecutor::process_single_call(
         // gh#84 (v2.5.1): stamp kind for the engine's budget decision.
         pc.rejection->metadata["result_kind"] =
             result_kind_to_string(pc.kind);
-        fire_post_tool_hook(ctx, call, "", 0.0, pc.kind, *pc.rejection);
+        // gh#247 (v2.15.0): a rejection's hook payload carried result "",
+        // so a host read a rejected duplicate (which repeats the earlier
+        // result to the model) as an empty failure. Give the hook the text
+        // the model is given.
+        const std::string delivered = pc.rejection->content;
+        fire_post_tool_hook(ctx, call, delivered, 0.0, pc.kind, *pc.rejection);
         return {std::move(*pc.rejection)};
     }
 
@@ -1078,6 +1152,71 @@ void ToolExecutor::log_tool_call(LoopContext& ctx, const ToolCall& call,
 }
 
 /**
+ * @brief The read identity of a read_file call: path plus range args (gh#254).
+ *
+ * Two reads supersede each other only when they read the same thing, so
+ * a different line range of one path is a different read.
+ *
+ * @param call Tool call.
+ * @param[out] path The path read.
+ * @return The key, or "" when the call is not a read_file with a path.
+ * @utility
+ * @version 2.15.0
+ */
+static std::string read_key_of(const ToolCall& call, std::string& path) {
+    const std::string suffix = "read_file";
+    const bool is_read = call.name.size() >= suffix.size()
+        && call.name.compare(call.name.size() - suffix.size(), suffix.size(), suffix) == 0;
+    auto p = call.arguments.find("path");
+    std::string key;
+    if (is_read && p != call.arguments.end() && !p->second.empty()) {
+        path = p->second;
+        std::map<std::string, std::string> sorted(call.arguments.begin(),
+                                                  call.arguments.end());
+        key = call.name;
+        for (const auto& [k, v] : sorted) { key += "\x1f" + k + "=" + v; }
+    }
+    return key;
+}
+
+/**
+ * @brief Stub earlier results of the same read (gh#254). See header.
+ *
+ * Maintainer design (2026-11-29): when read_file returns a path already in
+ * context, the earlier results for it become "[superseded: ...]" stubs; the
+ * originals stay in metadata["original_content"] for the validator. Only
+ * a successful read supersedes, so a failed re-read never hides the text.
+ *
+ * @param ctx Loop context (its messages are rewritten).
+ * @param call This call.
+ * @param[in,out] msg This call's result (tagged read_path / read_key).
+ * @param kind This result's kind.
+ * @utility
+ * @version 2.15.0
+ */
+void ToolExecutor::supersede_earlier_reads(LoopContext& ctx, const ToolCall& call,
+                                           Message& msg, ToolResultKind kind) const {
+    std::string path;
+    const std::string key = read_key_of(call, path);
+    if (key.empty() || kind != ToolResultKind::ok) { return; }
+    msg.metadata["read_path"] = path;
+    msg.metadata["read_key"] = key;
+    int superseded = 0;
+    for (auto& m : ctx.messages) {
+        auto k = m.metadata.find("read_key");
+        if (k == m.metadata.end() || k->second != key
+            || m.content.rfind("[superseded:", 0) == 0) { continue; }
+        m.metadata["original_content"] = m.content;
+        m.content = "[superseded: " + path + " was re-read later]";
+        ++superseded;
+    }
+    if (superseded > 0) {
+        logger->info("gh#254: re-read of {} superseded {} earlier result(s)",
+                     path, superseded);
+    }
+}
+
+/**
  * @brief Post-execution processing for a tool call.
  * @param ctx Loop context.
  * @param call The tool call.
@@ -1095,7 +1234,9 @@ void ToolExecutor::log_tool_call(LoopContext& ctx, const ToolCall& call,
  * @req REQ-MCP-019
  * @req REQ-MCP-017
  * @req REQ-MCP-015
- * @version 2.5.1
+ *
+ * v2.15.0 (gh#254): a re-read of a path supersedes its earlier results.
+ * @version 2.15.0
  */
 void ToolExecutor::finalize_tool_call(LoopContext& ctx, const ToolCall& call,
                                       Message& msg,
@@ -1117,6 +1258,7 @@ void ToolExecutor::finalize_tool_call(LoopContext& ctx, const ToolCall& call,
     // engine can tell genuine progress (ok / ok_empty) from rejections
     // and errors when deciding whether to reset the thinking budget.
     msg.metadata["result_kind"] = result_kind_to_string(kind);
+    supersede_earlier_reads(ctx, call, msg, kind);  // gh#254
     fire_post_tool_hook(ctx, call, raw_result, exec_ms, kind, msg);
 
     // Demo ask #5 (v2.1.0): anti-spiral primitive. Track consecutive
@@ -1676,7 +1818,10 @@ void ToolExecutor::fire_tool_complete_callback(
  *         typed kind being what lets consumers branch on an enum rather
  *         than grep engine-authored prose.
  * @req REQ-MCP-017
- * @version 2.0.6-rc19
+ *
+ * v2.15.0 (gh#227): passes an external result's content and
+ * structuredContent through.
+ * @version 2.15.0
  */
 std::string ToolExecutor::build_post_tool_json(
     const ToolCall& call,
@@ -1697,6 +1842,11 @@ std::string ToolExecutor::build_post_tool_json(
         ctx["result"] = sr.value("result", raw_result);
         ctx["directives"] = sr.value(
             "directives", nlohmann::json::array());
+        // gh#227 (v2.15.0): an external result's original items, for hosts.
+        if (sr.contains("content")) { ctx["content"] = sr["content"]; }
+        if (sr.contains("structuredContent")) {
+            ctx["structuredContent"] = sr["structuredContent"];
+        }
     } catch (...) {
         ctx["result"] = raw_result;
         ctx["directives"] = nlohmann::json::array();

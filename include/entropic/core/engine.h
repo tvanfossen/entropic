@@ -23,11 +23,13 @@
 
 #pragma once
 
+#include <condition_variable>
 #include <entropic/entropic.h>  // for ent_decision_t and ent_delegation_* (gh#29, v2.1.5)
 #include <entropic/core/compaction.h>
 #include <entropic/core/context_manager.h>
 #include <entropic/core/directives.h>
 #include <entropic/core/conversation_state.h>
+#include <entropic/core/delegation.h>  // TodoCallbacks (gh#177)
 #include <entropic/core/engine_types.h>
 #include <entropic/core/response_generator.h>
 #include <entropic/core/sandbox.h>  // gh#33 (v2.1.6): engine-owned session sandbox
@@ -197,6 +199,20 @@ public:
      * @version 2.13.0
      */
     void set_dir_swap(ScopedSandbox::SwapDirFn swap_fn, void* user_data);
+
+    /**
+     * @brief Install the todo callbacks handed to every DelegationManager
+     *        (gh#177, v2.14.8).
+     *
+     * `DelegationManager::set_todo_callbacks` had no production caller. The
+     * facade now wires `release_scope`, so a finished child's own todo list
+     * is released. Configure-time only, like set_dir_swap.
+     *
+     * @param callbacks Todo callbacks (default-constructed clears them).
+     * @req REQ-DELEG-002
+     * @version 2.14.8
+     */
+    void set_todo_callbacks(const TodoCallbacks& callbacks);
 
     /**
      * @brief Resolve the root a session's tools operate in (gh#160).
@@ -531,6 +547,23 @@ public:
      * @version 2.0.2
      */
     std::vector<Message> run_turn(const std::string& input);
+
+    /**
+     * @brief Run one turn whose single generation is bound to a grammar (gh#231, v2.15.0).
+     *
+     * Single-shot (maintainer design): the generation is sent the grammar and
+     * no tools, and its output is the answer. No tool parsing, no explicit
+     * completion owed. Hooks, session history and persistence apply as for
+     * run_turn.
+     *
+     * @param input User input.
+     * @param gbnf GBNF grammar the generation must match.
+     * @return The conversation after the turn.
+     * @req REQ-INFER-008
+     * @version 2.15.0
+     */
+    std::vector<Message> run_turn_with_grammar(const std::string& input,
+                                               const std::string& gbnf);
 
     /**
      * @brief Run a single turn under a named tier's grammar/identity (gh#99).
@@ -908,6 +941,59 @@ public:
     bool interrupt_session(const std::string& key);
 
     /**
+     * @brief Resume a delegation a crash interrupted (gh#232, v2.15.0).
+     *
+     * Loads the child's saved conversation (saved after every iteration and
+     * before tool calls run) and continues it on its tier. A call in the
+     * last saved turn with no result was in flight at the crash: it is NOT
+     * re-run. The child gets a result saying it is unknown, and the host
+     * sees it in POST_TOOL_CALL with result_kind "interrupted". A row still
+     * 'running' (live in another process) is refused.
+     *
+     * @param delegation_id Delegation to resume.
+     * @param[out] out {delegation_id, target, success, summary,
+     *                 unknown_tool_calls}, or {delegation_id, error, error_kind}
+     *                 with error_kind "running" | "not_found".
+     * @return true when the child ran.
+     * @req REQ-DELEG-002
+     * @version 2.15.0
+     */
+    bool resume_interrupted_delegation(const std::string& delegation_id,
+                                       nlohmann::json& out);
+
+    /**
+     * @brief Pause one session at its next generation boundary (gh#233).
+     *
+     * v2.15.0, maintainer design: pause only, no preemption. The session's
+     * run (now, or the next one) waits before its next generation until
+     * resume_session, or until it is interrupted. A paused session's KV may
+     * be evicted meanwhile, so resuming can cost a cold prefill.
+     *
+     * @param key Session key ("" = default).
+     * @req REQ-LOOP-009
+     * @version 2.15.0
+     */
+    void pause_session(const std::string& key);
+
+    /**
+     * @brief Resume a paused session (gh#233).
+     * @param key Session key.
+     * @return true when the session was paused.
+     * @req REQ-LOOP-009
+     * @version 2.15.0
+     */
+    bool resume_session(const std::string& key);
+
+    /**
+     * @brief Whether a session is paused (gh#233).
+     * @param key Session key.
+     * @return true while paused.
+     * @utility
+     * @version 2.15.0
+     */
+    bool is_session_paused(const std::string& key) const;
+
+    /**
      * @brief Whether a named session's in-flight run carries an interrupt.
      * @param key Session key.
      * @return true when that run exists and is flagged.
@@ -1218,6 +1304,40 @@ public:
      * @version 2.14.7
      */
     std::string tier_system_prompt(const std::string& name) const;
+
+    /**
+     * @brief A tier's settings for one phase (v2.14.8, gh#255).
+     * @param tier Tier name.
+     * @param phase Phase name.
+     * @return The phase, or nullopt when the tier does not declare it.
+     * @req REQ-IDEN-004
+     * @version 2.14.8
+     */
+    std::optional<PhaseConfig> resolve_phase(const std::string& tier,
+                                             const std::string& phase) const;
+
+    /**
+     * @brief The phases a tier declares, sorted (v2.14.8, gh#255).
+     * @param tier Tier name.
+     * @return Phase names; empty for an unknown tier or one with none.
+     * @req REQ-IDEN-004
+     * @version 2.14.8
+     */
+    std::vector<std::string> declared_phases(const std::string& tier) const;
+
+    /**
+     * @brief The bash_commands in force for (tier, phase) (v2.14.8, gh#257).
+     *
+     * The phase's list wins when the phase sets one; otherwise the tier's.
+     *
+     * @param tier Tier name.
+     * @param phase Active phase.
+     * @return The list, or nullopt when neither declares one (unrestricted).
+     * @req REQ-MCP-028
+     * @version 2.14.8
+     */
+    std::optional<std::vector<std::string>> resolve_bash_commands(
+        const std::string& tier, const std::string& phase) const;
 
     /**
      * @brief Mark a tier as relay-on-single-delegate.
@@ -1687,6 +1807,21 @@ private:
     void dir_prune(LoopContext&, const Directive&, DirectiveResult&);        ///< @utility
     void dir_anchor(LoopContext&, const Directive&, DirectiveResult&);       ///< @utility
     void dir_phase(LoopContext&, const Directive&, DirectiveResult&);        ///< @utility
+
+    /**
+     * @brief Refuse a phase the locked tier does not declare (gh#255).
+     *
+     * The active phase is unchanged and the model is told which phases
+     * exist.
+     *
+     * @param ctx Loop context.
+     * @param phase Requested phase.
+     * @param result Directive result (receives the message).
+     * @req REQ-IDEN-004
+     * @version 2.14.8
+     */
+    void refuse_phase_change(const LoopContext& ctx, const std::string& phase,
+                             DirectiveResult& result) const;
     void dir_notify(LoopContext&, const Directive&, DirectiveResult&);       ///< @utility
 
     /**
@@ -1969,6 +2104,31 @@ private:
                                 int depth);                         ///< @utility
 
     /**
+     * @brief Stage-hook trampoline: ON_DELEGATE for a pipeline stage (gh#246).
+     * @param target Stage tier.
+     * @param task Stage task.
+     * @param depth Delegation depth.
+     * @param ud AgentEngine pointer.
+     * @return true when the hook cancelled the stage.
+     * @callback
+     * @version 2.15.0
+     */
+    static bool stage_start_hook(const std::string& target,
+                                 const std::string& task, int depth, void* ud);
+
+    /**
+     * @brief Stage-hook trampoline: ON_DELEGATE_COMPLETE for a stage (gh#246).
+     * @param target Stage tier.
+     * @param success Whether the stage succeeded.
+     * @param summary Stage summary.
+     * @param ud AgentEngine pointer.
+     * @callback
+     * @version 2.15.0
+     */
+    static void stage_complete_hook(const std::string& target, bool success,
+                                    const std::string& summary, void* ud);
+
+    /**
      * @brief Fire ON_DELEGATE_COMPLETE post-hook.
      *
      * Issue #7 (v2.1.4): JSON now includes typed `result_kind` and
@@ -2064,6 +2224,59 @@ private:
      * @version 2.13.0
      */
     std::pair<ScopedSandbox::SwapDirFn, void*> dir_swap_snapshot() const;
+    /**
+     * @brief Hand a DelegationManager this engine's per-delegation wiring
+     *        (dir swap, storage, delegation and todo callbacks; gh#177).
+     * @param mgr Manager to configure.
+     * @req REQ-DELEG-002
+     * @version 2.14.8
+     */
+    void configure_delegation_manager(DelegationManager& mgr) const;
+
+    /**
+     * @brief Fire ON_CONTEXT_USAGE with the session's numbers (gh#230).
+     * @param ctx Loop context.
+     * @req REQ-HOOK-002
+     * @version 2.15.0
+     */
+    void fire_context_usage_hook(const LoopContext& ctx) const;
+
+    /**
+     * @brief Wait while this run's session is paused (gh#233).
+     * @param ctx Loop context.
+     * @return true when the wait ended by an interrupt (the caller stops).
+     * @utility
+     * @version 2.15.0
+     */
+    bool wait_while_session_paused(LoopContext& ctx);
+
+    /**
+     * @brief Close out a top-level run: metrics, then persistence (v2.15.0).
+     * @param ctx Finished loop context.
+     * @utility
+     * @version 2.15.0
+     */
+    void finish_run(LoopContext& ctx);
+
+    /**
+     * @brief End a grammar-bound run at its generation (gh#231, v2.15.0).
+     * @param ctx Loop context.
+     * @param result The generation.
+     * @return true when the run was grammar-bound.
+     * @utility
+     * @version 2.15.0
+     */
+    bool finish_single_shot(LoopContext& ctx, GenerateResult& result);
+
+    /**
+     * @brief Refresh, prune and compact the context before a generation.
+     * @param ctx Loop context.
+     * @req REQ-LOOP-003
+     * @version 2.15.0
+     */
+    void prepare_iteration_context(LoopContext& ctx);
+    /// @brief gh#177: handed to every DelegationManager this engine builds.
+    TodoCallbacks todo_callbacks_;
 
     /**
      * @brief Resolve a resume_delegation pending request against storage.
@@ -2092,6 +2305,25 @@ private:
      */
     bool resolve_latest_for_target(LoopContext& ctx,
                                    PendingDelegation& pending);
+
+    /**
+     * @brief Mark a resumed history's unanswered calls unknown (gh#232).
+     * @param[in,out] history Loaded child history; results are appended.
+     * @return Names of the calls marked.
+     * @utility
+     * @version 2.15.0
+     */
+    std::vector<std::string> mark_unknown_tool_calls(std::vector<Message>& history) const;
+
+    /**
+     * @brief Why a delegation cannot be resumed, or "" (gh#232).
+     * @param delegation_id Delegation id.
+     * @param[out] kind "running" | "not_found" when refused.
+     * @return The reason, or "".
+     * @utility
+     * @version 2.15.0
+     */
+    std::string resume_refusal(const std::string& delegation_id, std::string& kind);
 
     bool resolve_resume_delegation(
         LoopContext& ctx,
@@ -2170,6 +2402,10 @@ private:
     LoopConfig loop_config_;                             ///< Loop config
     EngineCallbacks callbacks_;                          ///< Event callbacks
     std::atomic<bool> interrupt_flag_{false};             ///< Hard interrupt
+    /// @brief gh#233: sessions paused at their generation boundary.
+    std::unordered_set<std::string> paused_sessions_;
+    mutable std::mutex pause_mutex_;          ///< Guards paused_sessions_
+    std::condition_variable pause_cv_;        ///< Wakes a waiting run
     /// @brief Pause signal — handle-wide by design (gh#158, decision #66).
     ///
     /// The interrupt went per-run; this did not, and the asymmetry is the
@@ -2410,6 +2646,22 @@ private:
      * @version 2.0.6-rc16
      */
     void apply_identity_overrides(LoopContext& ctx);
+
+    /**
+     * @brief Bring the identity loop limits in line with the locked tier
+     *        (v2.14.8, gh#185).
+     *
+     * A routed lead locks its tier inside the first generation, after the
+     * preamble, and a tier_change switches it mid-run. Whenever locked_tier
+     * differs from the tier whose overrides are in force, the limits reset
+     * to the run's baseline and the new tier's overrides apply. So a tier
+     * that sets none reverts to the operator's values.
+     *
+     * @param ctx Loop context.
+     * @req REQ-IDEN-001
+     * @version 2.14.8
+     */
+    void sync_identity_overrides(LoopContext& ctx);
 
     /**
      * @brief The setup both loop entry points share (gh#183).

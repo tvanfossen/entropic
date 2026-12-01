@@ -11,7 +11,7 @@
 #include <cstring>
 #include <set>
 
-SCENARIO("ENTROPIC_OK is zero", "[api][error]") {
+SCENARIO("ENTROPIC_OK is zero", "[api][error][REQ-API-007][REQ-TYPE-002]") {
     GIVEN("the entropic_error_t enum") {
         WHEN("ENTROPIC_OK is evaluated") {
             THEN("it equals 0") {
@@ -21,7 +21,7 @@ SCENARIO("ENTROPIC_OK is zero", "[api][error]") {
     }
 }
 
-SCENARIO("All error codes have distinct values", "[api][error]") {
+SCENARIO("All error codes have distinct values", "[api][error][REQ-API-007][REQ-TYPE-002]") {
     GIVEN("the entropic_error_t enum") {
         WHEN("all values are collected") {
             std::set<int> values;
@@ -66,7 +66,7 @@ SCENARIO("All error codes have distinct values", "[api][error]") {
     }
 }
 
-SCENARIO("Error names are non-null for all codes", "[api][error]") {
+SCENARIO("Error names are non-null for all codes", "[api][error][REQ-API-007][REQ-TYPE-003]") {
     GIVEN("the entropic_error_t enum") {
         WHEN("entropic_error_name is called for each code") {
             THEN("it returns a non-null, non-empty string") {
@@ -81,7 +81,7 @@ SCENARIO("Error names are non-null for all codes", "[api][error]") {
     }
 }
 
-SCENARIO("Unknown error code returns UNKNOWN", "[api][error]") {
+SCENARIO("Unknown error code returns UNKNOWN", "[api][error][REQ-API-007][REQ-TYPE-003]") {
     GIVEN("an out-of-range error code") {
         WHEN("entropic_error_name is called with 9999") {
             const char* name = entropic_error_name(

@@ -31,7 +31,7 @@
 #include <string>
 
 TEST_CASE("Residency snapshot on a default-constructed orchestrator",
-          "[residency][orchestrator][gh57]") {
+          "[residency][orchestrator][gh57][REQ-INFER-019]") {
     entropic::ModelOrchestrator orch;
     auto j = nlohmann::json::parse(orch.residency_snapshot_json());
 
@@ -46,7 +46,7 @@ TEST_CASE("Residency snapshot on a default-constructed orchestrator",
 }
 
 TEST_CASE("Residency observer slot accepts and clears callables",
-          "[residency][orchestrator][gh57]") {
+          "[residency][orchestrator][gh57][REQ-INFER-019]") {
     entropic::ModelOrchestrator orch;
 
     int fired = 0;
@@ -64,7 +64,7 @@ TEST_CASE("Residency observer slot accepts and clears callables",
 }
 
 TEST_CASE("Last residency error defaults to OK and clears on demand",
-          "[residency][orchestrator][gh57]") {
+          "[residency][orchestrator][gh57][REQ-INFER-019]") {
     entropic::ModelOrchestrator orch;
     REQUIRE(orch.last_residency_error() == ENTROPIC_OK);
 
@@ -73,7 +73,7 @@ TEST_CASE("Last residency error defaults to OK and clears on demand",
 }
 
 TEST_CASE("ENTROPIC_ERROR_TIER_MODEL_TOO_LARGE has a stable name",
-          "[residency][error][gh57]") {
+          "[residency][error][gh57][REQ-INFER-019]") {
     // Pins the C ABI enum-to-name mapping so future error-table additions
     // do not silently shift this slot.
     REQUIRE(std::string(entropic_error_name(
@@ -82,7 +82,7 @@ TEST_CASE("ENTROPIC_ERROR_TIER_MODEL_TOO_LARGE has a stable name",
 }
 
 TEST_CASE("Residency event enum matches the public C ABI",
-          "[residency][abi][gh57]") {
+          "[residency][abi][gh57][REQ-INFER-019]") {
     // The C++ ResidencyEvent enum is cast directly to
     // entropic_residency_event_t in the facade. Pin the integer values
     // so a future reordering would surface here, not as a silent ABI

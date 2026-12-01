@@ -83,7 +83,7 @@ TEST_CASE("IgnoreMatcher: filename glob matches at any depth",
 }
 
 TEST_CASE("IgnoreMatcher: directory pattern matches dir + descendants",
-          "[mcp][ignore_matcher][2.1.4][issue-15]") {
+          "[mcp][ignore_matcher][2.1.4][issue-15][REQ-MCP-022]") {
     IgnoreMatcher m;
     m.add_pattern("build/");
     CHECK(m.is_ignored("build", true));
@@ -137,7 +137,7 @@ TEST_CASE("IgnoreMatcher: negation re-includes after broader exclude",
 }
 
 TEST_CASE("IgnoreMatcher: negation order matters (last-match-wins)",
-          "[mcp][ignore_matcher][2.1.4][issue-15]") {
+          "[mcp][ignore_matcher][2.1.4][issue-15][REQ-MCP-022]") {
     IgnoreMatcher m;
     // First !keep.log (no-op since nothing excluded yet),
     // then *.log (which DOES exclude keep.log because *.log fires
@@ -312,7 +312,7 @@ void build_nested_ignore_tree(const fs::path& root, int tops, int subs,
 
 TEST_CASE("IgnoreMatcher evaluates only the rules on a path's own "
           "ancestry",
-          "[mcp][ignore_matcher][2.13.0][gh-161]") {
+          "[mcp][ignore_matcher][2.13.0][gh-161][REQ-MCP-022]") {
     // gh#161: a repo vendoring boost/opencv/pcl loaded 5,061 rules and
     // is_ignored ran TWO regexes against EVERY one of them for EVERY
     // path — 87 s for a single glob. A rule anchored at
@@ -357,7 +357,7 @@ TEST_CASE("IgnoreMatcher evaluates only the rules on a path's own "
 
 TEST_CASE("IgnoreMatcher discovery prunes skip-list and ignored "
           "directories",
-          "[mcp][ignore_matcher][2.13.0][gh-161]") {
+          "[mcp][ignore_matcher][2.13.0][gh-161][REQ-MCP-022]") {
     // gh#161: load_nested_gitignores claimed in its own comment to skip
     // excluded directories and did not — it walked the ENTIRE tree,
     // .git included, loading ~200 vendored .gitignore files at startup.
@@ -390,7 +390,7 @@ TEST_CASE("IgnoreMatcher discovery prunes skip-list and ignored "
 }
 
 TEST_CASE("IgnoreMatcher preserves last-match-wins ACROSS anchor bases",
-          "[mcp][ignore_matcher][2.13.0][gh-161]") {
+          "[mcp][ignore_matcher][2.13.0][gh-161][REQ-MCP-022]") {
     // The semantic guard on gh#161's bucketing: consulting only the
     // buckets on a path's ancestry must not reorder the rule set. A
     // naive "deepest base first" bucketing passes every other test in
@@ -414,7 +414,7 @@ TEST_CASE("IgnoreMatcher preserves last-match-wins ACROSS anchor bases",
 }
 
 TEST_CASE("IgnoreMatcher tolerates a malformed character class",
-          "[mcp][ignore_matcher][v2.3.10][coverage][failure-mode]") {
+          "[mcp][ignore_matcher][v2.3.10][coverage][failure-mode][REQ-MCP-022]") {
     TempDir tmp;
     // An unclosed character class `[abc` would produce a regex syntax
     // error if not handled defensively. compile_or_never's catch path

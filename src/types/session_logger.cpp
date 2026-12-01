@@ -72,6 +72,22 @@ void SessionLogger::end_turn() {
 }
 
 /**
+ * @brief Log one non-streaming generation's raw output (gh#260).
+ * @param tier Tier that generated it.
+ * @param raw Raw model output.
+ * @utility
+ * @version 2.15.0
+ */
+void SessionLogger::log_generation(const std::string& tier,
+                                   const std::string& raw) {
+    if (fp_ == nullptr) { return; }
+    const std::string block =
+        "\n[generation tier=" + tier + "]\n" + raw + "\n";
+    std::fwrite(block.data(), 1, block.size(), fp_);
+    std::fflush(fp_);
+}
+
+/**
  * @brief Check if the logger is open and writable.
  * @return true if FILE* is valid.
  * @utility

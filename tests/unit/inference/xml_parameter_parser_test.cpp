@@ -157,7 +157,7 @@ SCENARIO("empty parameter value (after trim) is skipped",
 }
 
 SCENARIO("parameter with no closing tag is skipped without aborting scan",
-         "[v2.4.1][adapters][xml_param][unterminated]") {
+         "[v2.4.1][adapters][xml_param][unterminated][REQ-INFER-012]") {
     GIVEN("an unterminated first param followed by a well-formed second") {
         std::string body =
             "<parameter=lost>some text that never closes"

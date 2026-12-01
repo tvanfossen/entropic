@@ -523,7 +523,7 @@ static ServerManager make_enum_manager() {
 }
 
 SCENARIO("Schema validation rejects invalid enum value",
-         "[tool_executor][v2.0.6][schema]")
+         "[tool_executor][v2.0.6][schema][REQ-MCP-012][REQ-MCP-013]")
 {
     GIVEN("a tool executor with an enum-constrained tool") {
         auto mgr = make_enum_manager();
@@ -640,7 +640,7 @@ SCENARIO("v2.14.0: schema validation enforces declared minimum and maximum",
 }
 
 SCENARIO("Schema validation rejects missing required field",
-         "[tool_executor][v2.0.6][schema]")
+         "[tool_executor][v2.0.6][schema][REQ-MCP-012][REQ-MCP-013]")
 {
     GIVEN("a tool executor with a required-field tool") {
         auto mgr = make_enum_manager();
@@ -711,7 +711,7 @@ TEST_CASE("Tool call history records successful executions",
 // ── P2-17: consolidated [tool_call] log path (2.0.6-rc16) ────────
 
 SCENARIO("process_single_call completes with locked_tier set",
-         "[tool_executor][P2-17][2.0.6-rc16]")
+         "[tool_executor][P2-17][2.0.6-rc16][REQ-MCP-014]")
 {
     GIVEN("an executor with a locked tier in context") {
         auto mgr = make_manager();
@@ -761,7 +761,7 @@ SCENARIO("process_single_call completes with locked_tier set",
 // ── P3-18: per-identity max_tool_calls_per_turn override ─────────
 
 SCENARIO("effective_max_tool_calls_per_turn overrides global limit",
-         "[tool_executor][P3-18][2.0.6-rc16]")
+         "[tool_executor][P3-18][2.0.6-rc16][REQ-MCP-012]")
 {
     GIVEN("an executor with global limit=10 and ctx override=1") {
         auto mgr = make_manager();
@@ -886,7 +886,7 @@ static void attach_registry(ToolExecutor& executor, HookRegistry& reg) {
 } // namespace
 
 SCENARIO("PRE/POST_TOOL_CALL fire for successful calls",
-         "[tool_executor][E9][2.0.6-rc19]") {
+         "[tool_executor][E9][2.0.6-rc19][REQ-MCP-017]") {
     GIVEN("a ToolExecutor with PRE and POST hooks registered") {
         auto mgr = make_manager();
         LoopConfig lc;
@@ -933,7 +933,7 @@ SCENARIO("PRE/POST_TOOL_CALL fire for successful calls",
 }
 
 SCENARIO("POST_TOOL_CALL fires on duplicate rejection with kind",
-         "[tool_executor][E9][E10][2.0.6-rc19]") {
+         "[tool_executor][E9][E10][2.0.6-rc19][REQ-MCP-012]") {
     GIVEN("an executor with POST hook, after a first call") {
         auto mgr = make_manager();
         LoopConfig lc;
@@ -966,8 +966,41 @@ SCENARIO("POST_TOOL_CALL fires on duplicate rejection with kind",
     }
 }
 
+// gh#247 (v2.15.0, user decision 2026-11-29): a rejected duplicate's hook
+// payload carried result "", while the model was given the earlier result.
+// A host reading the hook saw an empty result and took it for a failure
+// (and rewrote the message to compensate). The payload's result is now the
+// text the model is given: the earlier result with the repeat notice.
+SCENARIO("v2.15.0: a rejected duplicate's hook payload carries the result the model sees",
+         "[tool_executor][gh247][2.15.0][REQ-MCP-015]") {
+    auto mgr = make_manager();
+    LoopConfig lc;
+    lc.auto_approve_tools = true;
+    EngineCallbacks cb;
+    ToolExecutor executor(mgr, lc, cb);
+    HookRegistry reg;
+    std::vector<HookEvent> events;
+    reg.register_hook(ENTROPIC_HOOK_POST_TOOL_CALL, record_hook_cb, &events, 0);
+    attach_registry(executor, reg);
+    LoopContext ctx;
+    auto first = executor.process_tool_calls(ctx, {make_call("ok.do_thing")});
+    REQUIRE(events.size() == 1);
+    const std::string first_result =
+        nlohmann::json::parse(events[0].context_json).at("result").get<std::string>();
+    REQUIRE_FALSE(first_result.empty());
+    events.clear();
+    auto again = executor.process_tool_calls(ctx, {make_call("ok.do_thing")});
+    REQUIRE(events.size() == 1);
+    REQUIRE(again.size() == 1);
+    const auto post = nlohmann::json::parse(events[0].context_json);
+    CHECK(post.at("result_kind").get<std::string>() == "rejected_duplicate");
+    const std::string result = post.at("result").get<std::string>();
+    CHECK(result == again[0].content);  // exactly what the model was given
+    CHECK(result.find(first_result) != std::string::npos);  // the earlier result
+}
+
 SCENARIO("POST_TOOL_CALL fires on schema rejection with kind",
-         "[tool_executor][E9][E10][2.0.6-rc19]") {
+         "[tool_executor][E9][E10][2.0.6-rc19][REQ-MCP-012]") {
     GIVEN("an executor with an enum-constrained tool and POST hook") {
         auto mgr = make_enum_manager();
         LoopConfig lc;
@@ -999,7 +1032,7 @@ SCENARIO("POST_TOOL_CALL fires on schema rejection with kind",
 }
 
 SCENARIO("PRE_TOOL_CALL cancel short-circuits dispatch and still fires POST",
-         "[tool_executor][E9][2.0.6-rc19]") {
+         "[tool_executor][E9][2.0.6-rc19][REQ-MCP-017]") {
     GIVEN("an executor with a cancelling PRE hook and a POST recorder") {
         auto mgr = make_manager();
         LoopConfig lc;
@@ -1147,7 +1180,7 @@ static int malformed_utf8_post_cb(
 } // namespace
 
 SCENARIO("POST_TOOL_CALL hook transforms successful tool result content",
-         "[tool_executor][hooks][regression][2.1.1]") {
+         "[tool_executor][hooks][regression][2.1.1][REQ-MCP-017]") {
     GIVEN("an executor with a transforming POST_TOOL_CALL hook") {
         auto mgr = make_manager();
         LoopConfig lc;
@@ -1212,7 +1245,7 @@ SCENARIO("gh#111: POST_TOOL_CALL hook returning malformed UTF-8 is "
 }
 
 SCENARIO("POST_TOOL_CALL hook transforms duplicate-rejection content",
-         "[tool_executor][hooks][regression][2.1.1]") {
+         "[tool_executor][hooks][regression][2.1.1][REQ-MCP-017]") {
     GIVEN("an executor with a transforming POST hook, after one call") {
         auto mgr = make_manager();
         LoopConfig lc;
@@ -1242,7 +1275,7 @@ SCENARIO("POST_TOOL_CALL hook transforms duplicate-rejection content",
 }
 
 SCENARIO("POST_TOOL_CALL hook transforms schema-rejection content",
-         "[tool_executor][hooks][regression][2.1.1]") {
+         "[tool_executor][hooks][regression][2.1.1][REQ-MCP-017]") {
     GIVEN("an enum-tool executor with a transforming POST hook") {
         auto mgr = make_enum_manager();
         LoopConfig lc;
@@ -1272,7 +1305,7 @@ SCENARIO("POST_TOOL_CALL hook transforms schema-rejection content",
 }
 
 SCENARIO("POST_TOOL_CALL with *modified_json == NULL leaves content untouched",
-         "[tool_executor][hooks][regression][2.1.1]") {
+         "[tool_executor][hooks][regression][2.1.1][REQ-MCP-017]") {
     GIVEN("an executor with a no-op POST hook (does not write *mod)") {
         auto mgr = make_manager();
         LoopConfig lc;
@@ -1305,7 +1338,7 @@ SCENARIO("POST_TOOL_CALL with *modified_json == NULL leaves content untouched",
 }
 
 SCENARIO("Chained POST_TOOL_CALL hooks: last write wins",
-         "[tool_executor][hooks][regression][2.1.1]") {
+         "[tool_executor][hooks][regression][2.1.1][REQ-MCP-017]") {
     GIVEN("two POST hooks: a transforming hook then a fixed-marker hook") {
         auto mgr = make_manager();
         LoopConfig lc;
@@ -1462,7 +1495,7 @@ SCENARIO("Tool emits directives → ToolExecutor extracts + dispatches them",
 }
 
 SCENARIO("Anti-spiral hard block uses derived default when sentinel set",
-         "[tool_executor][anti-spiral][2.1.4][issue-14]") {
+         "[tool_executor][anti-spiral][2.1.4][issue-14][REQ-MCP-016]") {
     GIVEN("a config with soft=2 and hard threshold = -1 (sentinel)") {
         auto mgr = make_manager();
         LoopConfig lc;
@@ -1702,7 +1735,7 @@ static ServerManager make_optional_args_manager() {
 
 SCENARIO("gh#143: an argument-free call to a no-required-fields tool "
          "does not kill the run",
-         "[tool_executor][gh143][regression][2.12.0]") {
+         "[tool_executor][gh143][regression][2.12.0][REQ-MCP-013]") {
     GIVEN("a tool whose schema has only optional properties") {
         auto mgr = make_optional_args_manager();
         LoopConfig lc;
@@ -1738,7 +1771,7 @@ SCENARIO("gh#143: an argument-free call to a no-required-fields tool "
 }
 
 SCENARIO("gh#143: dispatch converts a throwing tool into a tool error",
-         "[tool_executor][gh143][regression][2.12.0]") {
+         "[tool_executor][gh143][regression][2.12.0][REQ-MCP-013]") {
     GIVEN("a tool whose execute throws") {
         auto mgr = make_optional_args_manager();
         LoopConfig lc;
@@ -1771,7 +1804,7 @@ SCENARIO("gh#143: dispatch converts a throwing tool into a tool error",
 
 SCENARIO("gh#143: an argument-free call serialises as an object "
          "everywhere it is observable",
-         "[tool_executor][gh143][regression][2.12.0]") {
+         "[tool_executor][gh143][regression][2.12.0][REQ-MCP-013]") {
     GIVEN("an executor with a PRE_TOOL_CALL hook") {
         auto mgr = make_optional_args_manager();
         LoopConfig lc;
@@ -1878,7 +1911,7 @@ static std::string run_with_pre_mod(PreModSpec& spec) {
 } // namespace
 
 SCENARIO("gh#168: a PRE_TOOL_CALL hook's modified args reach the tool",
-         "[tool_executor][gh168][regression][2.13.0]") {
+         "[tool_executor][gh168][regression][2.13.0][REQ-MCP-017]") {
     GIVEN("a PRE hook that returns 0 and rewrites args") {
         PreModSpec spec{
             R"({"tool_name":"git.diff","args":{"staged":true}})", 0};
@@ -1894,7 +1927,7 @@ SCENARIO("gh#168: a PRE_TOOL_CALL hook's modified args reach the tool",
 }
 
 SCENARIO("gh#168: the rewrite is visible to the dup cache and POST hook",
-         "[tool_executor][gh168][regression][2.13.0]") {
+         "[tool_executor][gh168][regression][2.13.0][REQ-MCP-017]") {
     GIVEN("an executor with a rewriting PRE hook and a POST recorder") {
         auto mgr = make_optional_args_manager();
         LoopConfig lc;
@@ -1930,7 +1963,7 @@ SCENARIO("gh#168: the rewrite is visible to the dup cache and POST hook",
 }
 
 SCENARIO("gh#168: a modification that renames the tool is refused",
-         "[tool_executor][gh168][guard][2.13.0]") {
+         "[tool_executor][gh168][guard][2.13.0][REQ-MCP-017]") {
     GIVEN("a PRE hook that returns 0 but names a different tool") {
         PreModSpec spec{
             R"({"tool_name":"git.boom","args":{"staged":true}})", 0};
@@ -1951,7 +1984,7 @@ SCENARIO("gh#168: a modification that renames the tool is refused",
 }
 
 SCENARIO("gh#168: a malformed modification is refused, not half-applied",
-         "[tool_executor][gh168][guard][2.13.0]") {
+         "[tool_executor][gh168][guard][2.13.0][REQ-MCP-017]") {
     GIVEN("PRE hooks returning payloads the contract does not allow") {
         WHEN("the payload is not JSON at all") {
             PreModSpec spec{"not json at all", 0};
@@ -1982,7 +2015,7 @@ SCENARIO("gh#168: a malformed modification is refused, not half-applied",
 
 SCENARIO("gh#168: a rewritten payload carrying bad UTF-8 is sanitized, "
          "not rejected",
-         "[tool_executor][gh168][utf8][2.13.0]") {
+         "[tool_executor][gh168][utf8][2.13.0][REQ-MCP-017]") {
     GIVEN("a PRE hook whose args contain an ill-formed byte") {
         auto mgr = make_optional_args_manager();
         LoopConfig lc;
@@ -2027,7 +2060,7 @@ SCENARIO("gh#168: a rewritten payload carrying bad UTF-8 is sanitized, "
 }
 
 SCENARIO("gh#168: a non-zero return still cancels, modification or not",
-         "[tool_executor][gh168][regression][2.13.0]") {
+         "[tool_executor][gh168][regression][2.13.0][REQ-MCP-017]") {
     GIVEN("a PRE hook that writes args AND returns non-zero") {
         PreModSpec spec{R"({"args":{"staged":true}})", 1};
 
@@ -2132,4 +2165,93 @@ SCENARIO("A call that fails identically is refused rather than retried "
             }
         }
     }
+}
+
+/**
+ * @brief gh#254: a read_file tool returning a fixed text per path.
+ * @version 2.15.0
+ */
+class FixtureReadTool : public ToolBase {
+public:
+    /**
+     * @brief Construct with a path schema.
+     * @version 2.15.0
+     */
+    FixtureReadTool() : ToolBase(ToolDefinition{
+        "read_file", "Read a file",
+        R"({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})"
+    }) {}
+
+    /**
+     * @brief Return the "file" text for args.path.
+     * @param args_json Arguments.
+     * @return ServerResponse.
+     * @version 2.15.0
+     */
+    ServerResponse execute(const std::string& args_json) override {
+        const auto path = nlohmann::json::parse(args_json).value("path", "");
+        return ServerResponse{"line one of " + path + "\nline two\nline three\n", {}};
+    }
+};
+
+/**
+ * @brief gh#254: server "fs" exposing read_file.
+ * @version 2.15.0
+ */
+class FixtureReadServer : public MCPServerBase {
+public:
+    /**
+     * @brief Construct and register tool.
+     * @version 2.15.0
+     */
+    FixtureReadServer() : MCPServerBase("fs") { register_tool(&tool_); }
+private:
+    FixtureReadTool tool_; ///< The tool
+};
+
+/**
+ * @brief A read_file call for one path.
+ * @param path Path argument.
+ * @return ToolCall.
+ * @internal
+ * @version 2.15.0
+ */
+static ToolCall read_call(const std::string& path) {
+    ToolCall call;
+    call.id = "read-" + path;
+    call.name = "fs.read_file";
+    call.arguments["path"] = path;
+    return call;
+}
+
+// gh#254 (v2.15.0, maintainer design 2026-11-29): when read_file returns a
+// path already in context, the earlier results for it are stubbed. The
+// original stays in metadata (the validator's evidence, as for pruning).
+SCENARIO("v2.15.0: re-reading a path supersedes its earlier result in context",
+         "[tool_executor][gh254][2.15.0][REQ-MCP-015]") {
+    PermissionsConfig perms;
+    ServerManager mgr(perms, "/tmp/test");
+    mgr.register_server(std::make_unique<FixtureReadServer>());
+    mgr.initialize();
+    LoopConfig lc;
+    lc.auto_approve_tools = true;
+    EngineCallbacks cb;
+    ToolExecutor executor(mgr, lc, cb);
+    LoopContext ctx;
+    auto turn = [&](const std::string& path) {
+        ctx.recent_tool_calls.clear();  // a new turn: the duplicate cache resets
+        for (auto& m : executor.process_tool_calls(ctx, {read_call(path)})) {
+            ctx.messages.push_back(m);
+        }
+    };
+    turn("a.txt");
+    turn("b.txt");
+    turn("a.txt");  // the re-read
+    REQUIRE(ctx.messages.size() == 3);
+    const auto& first_a = ctx.messages[0];
+    CHECK(first_a.content == "[superseded: a.txt was re-read later]");
+    CHECK(first_a.metadata.at("original_content").find("line one of a.txt")
+          != std::string::npos);
+    CHECK(ctx.messages[1].content.find("line one of b.txt") != std::string::npos);
+    CHECK(ctx.messages[2].content.find("line one of a.txt") != std::string::npos);
 }

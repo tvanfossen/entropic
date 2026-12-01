@@ -46,7 +46,7 @@ std::string read_canonical_version() {
 
 } // namespace
 
-SCENARIO("API version is queryable at runtime", "[api][version]") {
+SCENARIO("API version is queryable at runtime", "[api][version][REQ-ABI-001][REQ-CFG-008]") {
     GIVEN("the entropic library is loaded") {
         WHEN("entropic_api_version() is called") {
             int version = entropic_api_version();
@@ -59,7 +59,7 @@ SCENARIO("API version is queryable at runtime", "[api][version]") {
 }
 
 SCENARIO("Library version matches the canonical VERSION file",
-         "[api][version]") {
+         "[api][version][REQ-ABI-001]") {
     GIVEN("the entropic library is loaded") {
         WHEN("entropic_version() is called") {
             const char* ver = entropic_version();
@@ -79,7 +79,7 @@ SCENARIO("Library version matches the canonical VERSION file",
     }
 }
 
-SCENARIO("Compile-time API version matches runtime", "[api][version]") {
+SCENARIO("Compile-time API version matches runtime", "[api][version][REQ-ABI-001]") {
     GIVEN("ENTROPIC_API_VERSION is defined in entropic_config.h") {
         WHEN("compared to entropic_api_version()") {
             THEN("they are equal") {

@@ -895,7 +895,7 @@ public:
      *
      * @param b Bridge owning the queue.
      * @param session_key Session the turn runs under (v2.14.0).
-     * @utility
+     * @req REQ-BRIDGE-001
      * @version 2.14.0
      */
     TurnTicket(ExternalBridge* b, std::string session_key)
@@ -907,7 +907,7 @@ public:
 
     /**
      * @brief Hand the turn on, if this ticket held it.
-     * @utility
+     * @req REQ-BRIDGE-001
      * @version 2.14.0
      */
     ~TurnTicket() { if (held_) { bridge_->end_turn_wait(session_); } }
@@ -1795,7 +1795,7 @@ void ExternalBridge::accept_loop() {
  * @brief Read one newline-delimited line from a socket fd.
  * @param fd Socket file descriptor.
  * @return Line content, or empty on error/disconnect.
- * @utility
+ * @req REQ-BRIDGE-001
  * @version 2.0.8
  */
 static std::string read_line(int fd) {

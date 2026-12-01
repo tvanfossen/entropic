@@ -83,7 +83,29 @@ struct TodoCallbacks {
     void (*install_fresh)(void* user_data) = nullptr;
     /// @brief Restore a previously saved todo list state.
     void (*restore)(const std::string& saved, void* user_data) = nullptr;
+    /// @brief gh#177 (v2.14.8): release a finished child's state scope
+    ///        (its todo list). Called once per child, after it ends.
+    void (*release_scope)(const std::string& scope, void* user_data) = nullptr;
     void* user_data = nullptr; ///< Opaque pointer (facade context)
+};
+
+/**
+ * @brief Per-stage delegation hooks for a pipeline (gh#246, v2.15.0).
+ *
+ * The engine fires ON_DELEGATE / ON_DELEGATE_COMPLETE for entropic.delegate
+ * itself. A pipeline's stages run inside DelegationManager, so it calls
+ * these around each stage, and the engine binds them to the same hooks.
+ *
+ * @version 2.15.0
+ */
+struct StageHooks {
+    /// @brief Before a stage. Return true to cancel the stage (and the rest).
+    bool (*on_start)(const std::string& target, const std::string& task,
+                     int depth, void* user_data) = nullptr;
+    /// @brief After a stage, with its outcome.
+    void (*on_complete)(const std::string& target, bool success,
+                        const std::string& summary, void* user_data) = nullptr;
+    void* user_data = nullptr;  ///< Forwarded to both
 };
 
 /**
@@ -133,6 +155,14 @@ public:
      * @version 1.8.6
      */
     void set_todo_callbacks(const TodoCallbacks& callbacks);
+
+    /**
+     * @brief Install the per-stage pipeline hooks (gh#246).
+     * @param hooks Stage hooks (default-constructed clears them).
+     * @req REQ-DELEG-004
+     * @version 2.15.0
+     */
+    void set_stage_hooks(const StageHooks& hooks);
 
     /**
      * @brief Set directory swap callback for ScopedSandbox.
@@ -433,7 +463,16 @@ private:
     RunChildLoopFn run_child_fn_;                      ///< Engine loop callback
     void* run_child_data_;                             ///< Engine instance
     TierResolutionInterface tier_res_;                 ///< Tier lookup callbacks
+    /**
+     * @brief Release a finished child's state scope (gh#177).
+     * @param scope The child's state scope.
+     * @utility
+     * @version 2.14.8
+     */
+    void release_child_scope(const std::string& scope) const;
+
     TodoCallbacks todo_callbacks_;                     ///< Todo save/restore
+    StageHooks stage_hooks_;                           ///< gh#246: per-stage hooks
     ScopedSandbox::SwapDirFn swap_dir_fn_ = nullptr;   ///< Dir swap callback
     void* swap_dir_data_ = nullptr;                    ///< Dir swap user data
     SandboxManager* sandbox_mgr_ = nullptr;            ///< gh#33 (v2.1.6): non-owning, engine-scoped
@@ -522,6 +561,22 @@ private:
         const SandboxInfo& sb_info,
         const SandboxResult& sandbox_result,
         const char* reason);
+
+    /**
+     * @brief Run one pipeline stage's child, in the shared sandbox if any.
+     * @param parent_ctx Parent context.
+     * @param child_ctx Stage child context.
+     * @param tier_name Stage tier.
+     * @param stage_task Stage task.
+     * @param shared_sb Shared sandbox (optional).
+     * @return The stage's result.
+     * @utility
+     * @version 2.15.0
+     */
+    DelegationResult run_stage_child(
+        LoopContext& parent_ctx, LoopContext& child_ctx,
+        const std::string& tier_name, const std::string& stage_task,
+        const std::optional<SandboxInfo>& shared_sb);
 
     /**
      * @brief Run one pipeline stage; returns false to stop pipeline.

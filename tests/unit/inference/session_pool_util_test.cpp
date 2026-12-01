@@ -84,7 +84,12 @@ SCENARIO("gh#144: gh#98 batch fan-out keeps its unified buffer",
             // regress while adding the pool.
             auto g = derive_pool_geometry(cfg);
             CHECK(g.kv_unified);
-            CHECK(g.n_seq_max == 4);
+            // v2.15.0 (maintainer-approved 2026-12-01): 4 arms on temp ids
+            // 1..4 beside the prefix's seq 0 need ids 0..4, so n_seq_max is
+            // 5. It was 4, an off-by-one the old llama.cpp pin never checked;
+            // f6d944f6d rejects the batch ("invalid seq_id = 4 >= 4").
+            CHECK(g.n_seq_max == 5);
+            CHECK(g.n_seq_max >= g.temp_seq_base + cfg.n_parallel);
             CHECK(g.n_ctx == 32768);
         }
     }

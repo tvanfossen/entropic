@@ -21,7 +21,7 @@ static std::filesystem::path test_data()
     return std::filesystem::path(TEST_DATA_DIR);
 }
 
-SCENARIO("BundledModels loads registry from YAML", "[config][bundled_models]") {
+SCENARIO("BundledModels loads registry from YAML", "[config][bundled_models][REQ-CFG-003]") {
     GIVEN("The test bundled_models.yaml file") {
         entropic::config::BundledModels registry;
 
@@ -50,7 +50,7 @@ SCENARIO("BundledModels loads registry from YAML", "[config][bundled_models]") {
 }
 
 SCENARIO("BundledModels find_by (family, size, quant) (gh#62)",
-         "[config][bundled_models][gh62]") {
+         "[config][bundled_models][gh62][REQ-CFG-003][REQ-PROD-001]") {
     GIVEN("a registry with at least one structured-selector entry") {
         entropic::config::BundledModels registry;
         REQUIRE(registry.load(test_data() / "bundled_models.yaml").empty());
@@ -86,7 +86,7 @@ SCENARIO("BundledModels find_by (family, size, quant) (gh#62)",
     }
 }
 
-SCENARIO("BundledModels resolves keys to paths", "[config][bundled_models]") {
+SCENARIO("BundledModels resolves keys to paths", "[config][bundled_models][REQ-CFG-003][REQ-PROD-001]") {
     GIVEN("A loaded registry") {
         entropic::config::BundledModels registry;
         auto err = registry.load(test_data() / "bundled_models.yaml");

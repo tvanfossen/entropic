@@ -99,6 +99,12 @@ mcp:
     # The bash tool does NOT filter commands: gate them with
     # permissions.allow / permissions.deny and tool approval.
     timeout_seconds: 30
+  git:
+    # v2.14.8: wall-clock limit on one git command. git runs in its own
+    # process group with stdin on /dev/null; at the limit the group is
+    # killed and the model told so. A git waiting on a hook, a lock, a
+    # credential prompt or the network used to hold the turn forever.
+    timeout_seconds: 60
   filesystem:
     # Paths OUTSIDE the project root (mcp.working_dir, else the cwd):
     #   false    — refuse every one ("Path escapes project root: ...")

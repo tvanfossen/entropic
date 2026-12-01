@@ -7,9 +7,12 @@
  * The emergent multi-turn test. One session, three asks through the MCP
  * bridge's `ask` tool:
  *   1. under a free tier, the model answers (and is told a word);
- *   2. under a tier that owes explicit completion but may call NO tool
- *      (`allowed_tools: []`), the turn cannot complete — the engine fails
- *      it deterministically, whatever the model writes;
+ *   2. under a tier that owes explicit completion, the turn fails
+ *      deterministically. v2.14.8 (gh#213): `allowed_tools: []` with
+ *      explicit completion is now refused at configure, so the tier allows
+ *      only entropic.pipeline, which a prose question gives no reason to
+ *      call, with `max_consecutive_empty_turns: 0`. Its first tool-less
+ *      reply fails the turn;
  *   3. back under the free tier, the session recalls the word.
  * Before v2.14.5 ask 2 came back as an ordinary answer: turn 1's text
  * (gh#209) or a completion call written as text (gh#212), with no error.
@@ -17,7 +20,7 @@
  * Requires: GPU, gemma-4-E4B QAT GGUF on disk.
  * Run: inv test --model --model-only --filter v2145
  *
- * @version 2.14.5
+ * @version 2.14.8
  */
 
 #include "facade_model_helpers.h"
@@ -93,10 +96,9 @@ SCENARIO("v2.14.5: a failed turn is an error carrying only its own text",
         entropic::test::facade::TierSpec strict = lead;
         strict.name = "strict";
         strict.identity_body = "You are a terse assistant. Answer in plain prose.";
-        strict.allowed_tools = {};
-        strict.no_tools = true;
+        strict.allowed_tools = {"entropic.pipeline"};  // gh#213, see header
         strict.explicit_completion = true;
-        strict.max_consecutive_empty_turns = 1;
+        strict.max_consecutive_empty_turns = 0;
         auto* h = project.setup({lead, strict});
         INFO("setup: " << project.setup_failure());
         REQUIRE(h != nullptr);

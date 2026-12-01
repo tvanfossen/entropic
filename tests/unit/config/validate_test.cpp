@@ -17,7 +17,7 @@
 using namespace entropic;
 using namespace entropic::config;
 
-SCENARIO("ModelConfig validation", "[config][validate]") {
+SCENARIO("ModelConfig validation", "[config][validate][REQ-CFG-006]") {
     GIVEN("A valid ModelConfig") {
         ModelConfig cfg;
         cfg.path = "/tmp/model.gguf";
@@ -76,7 +76,7 @@ SCENARIO("ModelConfig validation", "[config][validate]") {
     }
 }
 
-SCENARIO("Allowed tools validation", "[config][validate]") {
+SCENARIO("Allowed tools validation", "[config][validate][REQ-CFG-006]") {
     GIVEN("Tools with proper server.tool format") {
         std::vector<std::string> tools = {"filesystem.read_file",
                                           "git.status"};
@@ -102,7 +102,7 @@ SCENARIO("Allowed tools validation", "[config][validate]") {
     }
 }
 
-SCENARIO("ModelsConfig validation", "[config][validate]") {
+SCENARIO("ModelsConfig validation", "[config][validate][REQ-CFG-006]") {
     GIVEN("Default tier not in tiers") {
         ModelsConfig cfg;
         TierConfig tier;
@@ -136,7 +136,7 @@ SCENARIO("ModelsConfig validation", "[config][validate]") {
     }
 }
 
-SCENARIO("RoutingConfig validation", "[config][validate]") {
+SCENARIO("RoutingConfig validation", "[config][validate][REQ-CFG-006]") {
     ModelsConfig models;
     TierConfig tier;
     tier.path = "/tmp/model.gguf";
@@ -243,7 +243,7 @@ SCENARIO("RoutingConfig validation", "[config][validate]") {
     }
 }
 
-SCENARIO("CompactionConfig validation", "[config][validate]") {
+SCENARIO("CompactionConfig validation", "[config][validate][REQ-CFG-006]") {
     GIVEN("Warning threshold >= compaction threshold") {
         CompactionConfig cfg;
         cfg.threshold_percent = 0.75f;
@@ -320,7 +320,7 @@ SCENARIO("CompactionConfig validation", "[config][validate]") {
 // ── v2.3.10: cover remaining ModelConfig + ModelsConfig branches ──
 
 SCENARIO("ModelConfig validation — failure modes",
-         "[config][validate][v2.3.10][failure-mode]") {
+         "[config][validate][v2.3.10][failure-mode][REQ-CFG-006]") {
     GIVEN("context_length below the 512 floor") {
         ModelConfig cfg;
         cfg.context_length = 256;
@@ -374,7 +374,7 @@ SCENARIO("ModelConfig validation — failure modes",
 }
 
 SCENARIO("ModelsConfig validation — default tier must exist",
-         "[config][validate][v2.3.10]") {
+         "[config][validate][v2.3.10][REQ-CFG-006]") {
     GIVEN("a ModelsConfig whose default points at a missing tier") {
         ModelsConfig cfg;
         cfg.default_tier = "missing";
@@ -460,7 +460,7 @@ ParsedConfig gh154_config(const std::string& grammar) {
 
 SCENARIO("gh#154 an unresolved tier grammar stem is warned about, not "
          "refused",
-         "[config][validate][gh154][cpu]") {
+         "[config][validate][gh154][cpu][REQ-INFER-007]") {
     GIVEN("a tier naming a stem that is present") {
         auto dir = gh154_grammar_dir("present", {"compactor"});
         auto warning =
@@ -556,7 +556,7 @@ SCENARIO("gh#154 an unresolved tier grammar stem is warned about, not "
 }
 
 SCENARIO("gh#154 grammar search paths mirror the runtime lookup",
-         "[config][validate][gh154][cpu]") {
+         "[config][validate][gh154][cpu][REQ-INFER-007]") {
     GIVEN("a config_dir whose grammars/ holds a .gbnf") {
         auto dir = gh154_grammar_dir("paths-populated", {"compactor"});
         auto config = gh154_config("compactor");
@@ -611,7 +611,7 @@ SCENARIO("gh#154 grammar search paths mirror the runtime lookup",
 // next dead key fails here instead of in a consumer's measurements.
 
 SCENARIO("gh#154 every bundled identity grammar stem resolves",
-         "[config][validate][gh154][cpu]") {
+         "[config][validate][gh154][cpu][REQ-INFER-007]") {
     // TEST_DATA_DIR arrives unnormalized ("<repo>/tests/unit/../data"), so
     // walking up from it verbatim lands inside tests/ instead of the repo.
     const auto data_dir =
@@ -651,7 +651,7 @@ SCENARIO("gh#154 every bundled identity grammar stem resolves",
 
 SCENARIO("gh#153 #42(iii): cpu_moe_layers is refused at configure time when "
          "it cannot mean what it says",
-         "[config][validate][expert_offload][gh153][2.13.0]") {
+         "[config][validate][expert_offload][gh153][2.13.0][REQ-INFER-027]") {
     GIVEN("a tier that never mentions cpu_moe_layers") {
         ModelConfig cfg;
         cfg.path = "/tmp/model.gguf";

@@ -173,7 +173,7 @@ TEST_CASE("Multiple tool calls in batch",
 }
 
 TEST_CASE("Permission denied returns feedback",
-          "[tool_calling_loop]") {
+          "[tool_calling_loop][REQ-MCP-015]") {
     PermissionsConfig perms;
     perms.deny.push_back("greet.*");
     ServerManager mgr(perms, "/tmp");
@@ -198,7 +198,7 @@ TEST_CASE("Permission denied returns feedback",
 }
 
 TEST_CASE("Error result not cached for dedup",
-          "[tool_calling_loop]") {
+          "[tool_calling_loop][REQ-MCP-015]") {
     PermissionsConfig perms;
     ServerManager mgr(perms, "/tmp");
     mgr.register_server(std::make_unique<FailServer>());

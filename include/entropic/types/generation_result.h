@@ -68,6 +68,9 @@ struct GenerationResult {
     std::string finish_reason = "stop";    ///< Finish reason: "stop", "length", "error"
     int token_count = 0;                   ///< Generated token count
     double generation_time_ms = 0.0;       ///< Wall-clock generation time
+    /// @brief Time to first token in ms: prefill plus the first sampled
+    ///        token (gh#261, v2.15.0). 0 when the path does not measure it.
+    double ttft_ms = 0.0;
 
     /// @brief Prompt tokens actually pushed through llama_decode during this
     ///        run's prefill (gh#144, v2.12.0).
@@ -155,6 +158,9 @@ struct GenerationResult {
  */
 struct GenerationRecord {
     std::string finish_reason;        ///< "stop", "length", "error"
+    double ttft_ms = 0.0;             ///< gh#261: time to first token (0 = not measured)
+    std::string tier;                 ///< gh#261: tier that generated
+    std::string session_key;          ///< gh#261: session it ran under
     int token_count = 0;              ///< Tokens generated
     int prefill_tokens = 0;           ///< Prompt tokens actually decoded (gh#144)
     double throughput_tok_s = 0.0;    ///< Measured decode throughput
@@ -168,7 +174,9 @@ struct GenerationRecord {
  * @param r Completed generation result.
  * @return The metric fields, without content or tool calls.
  * @utility
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#261): also carries ttft_ms.
+ * @version 2.15.0
  */
 inline GenerationRecord make_generation_record(const GenerationResult& r) {
     GenerationRecord rec;
@@ -179,7 +187,47 @@ inline GenerationRecord make_generation_record(const GenerationResult& r) {
     rec.n_drafted = r.n_drafted;
     rec.n_accepted = r.n_accepted;
     rec.grammar = r.grammar;
+    rec.ttft_ms = r.ttft_ms;  // gh#261 (tier / session set by the orchestrator)
     return rec;
 }
+
+/**
+ * @brief Time-to-first-token aggregate: first, mean, max (gh#261, v2.15.0).
+ *
+ * Kept per run (session) and per tier by the orchestrator, reported by
+ * entropic_metrics_json. A generation that did not measure TTFT (0) is
+ * not counted.
+ *
+ * @version 2.15.0
+ */
+struct TtftStats {
+    int count = 0;          ///< Generations counted
+    double first_ms = 0.0;  ///< The first one's TTFT
+    double sum_ms = 0.0;    ///< Sum, for the mean
+    double max_ms = 0.0;    ///< Slowest
+
+    /**
+     * @brief Count one generation's TTFT.
+     * @param ttft_ms TTFT in ms; 0 = not measured, ignored.
+     * @utility
+     * @version 2.15.0
+     */
+    void add(double ttft_ms) {
+        if (ttft_ms > 0.0) {
+            if (count == 0) { first_ms = ttft_ms; }
+            ++count;
+            sum_ms += ttft_ms;
+            if (ttft_ms > max_ms) { max_ms = ttft_ms; }
+        }
+    }
+
+    /**
+     * @brief Mean TTFT.
+     * @return sum / count, or 0 when nothing was counted.
+     * @utility
+     * @version 2.15.0
+     */
+    double mean_ms() const { return count > 0 ? sum_ms / count : 0.0; }
+};
 
 } // namespace entropic

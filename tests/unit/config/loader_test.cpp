@@ -42,7 +42,7 @@ static entropic::config::BundledModels load_test_registry()
     return registry;
 }
 
-SCENARIO("Parse minimal config", "[config][loader]") {
+SCENARIO("Parse minimal config", "[config][loader][REQ-CFG-001]") {
     GIVEN("YAML with only log_level") {
         auto registry = load_test_registry();
         entropic::ParsedConfig config;
@@ -69,7 +69,7 @@ SCENARIO("Parse minimal config", "[config][loader]") {
     }
 }
 
-SCENARIO("Parse config with tiers", "[config][loader]") {
+SCENARIO("Parse config with tiers", "[config][loader][REQ-CFG-001][REQ-CFG-005]") {
     GIVEN("Config with lead and eng tiers") {
         auto registry = load_test_registry();
         entropic::ParsedConfig config;
@@ -115,7 +115,7 @@ SCENARIO("Parse config with tiers", "[config][loader]") {
     }
 }
 
-SCENARIO("Layered merge — project overlays global", "[config][loader]") {
+SCENARIO("Layered merge — project overlays global", "[config][loader][REQ-CFG-001][REQ-CFG-002]") {
     GIVEN("Global config with lead.gpu_layers=40") {
         auto registry = load_test_registry();
         entropic::ParsedConfig config;
@@ -151,7 +151,7 @@ SCENARIO("Layered merge — project overlays global", "[config][loader]") {
 // ── v2.0.6: Consumer models block replace semantics ──────
 
 SCENARIO("Consumer models block replaces global tiers",
-         "[config][loader][v2.0.6]")
+         "[config][loader][v2.0.6][REQ-CFG-002]")
 {
     GIVEN("a global config with eng tier and a consumer with lead+researcher") {
         auto registry = load_test_registry();
@@ -189,7 +189,7 @@ SCENARIO("Consumer models block replaces global tiers",
 // ── v2.3.10: comprehensive parse coverage ─────────────────────
 
 SCENARIO("Comprehensive config exercises every parse_* helper",
-         "[config][loader][v2.3.10][coverage]")
+         "[config][loader][v2.3.10][coverage][REQ-CFG-005][REQ-TYPE-005]")
 {
     GIVEN("a YAML config touching every loader section") {
         auto registry = load_test_registry();
@@ -365,7 +365,7 @@ SCENARIO("Comprehensive config exercises every parse_* helper",
 }
 
 SCENARIO("gh#148: gpu_layers accepts a count or the word auto",
-         "[config][loader][gh148][2.13.0]")
+         "[config][loader][gh148][2.13.0][REQ-INFER-019]")
 {
     GIVEN("a tier asking the engine to derive the split") {
         auto registry = load_test_registry();
@@ -447,7 +447,7 @@ SCENARIO("gh#148: gpu_layers accepts a count or the word auto",
 }
 
 SCENARIO("gh#153 #42(iii): cpu_moe_layers parses, and is absent by default",
-         "[config][loader][expert_offload][gh153][2.13.0]")
+         "[config][loader][expert_offload][gh153][2.13.0][REQ-INFER-027]")
 {
     GIVEN("a tier asking for expert-tensor offload on an explicit split") {
         auto registry = load_test_registry();
@@ -573,7 +573,7 @@ SCENARIO("gh#157: models.defer_load parses and is not mistaken for a tier",
 }
 
 SCENARIO("load_config_from_string drives parse_config_string + validate",
-         "[config][loader][v2.3.10][coverage]")
+         "[config][loader][v2.3.10][coverage][REQ-CFG-001]")
 {
     GIVEN("a minimal in-memory YAML string") {
         auto registry = load_test_registry();
@@ -632,7 +632,7 @@ SCENARIO("load_config_from_string drives parse_config_string + validate",
 
 SCENARIO("gh#108 (v2.10.0): speculative.mtp and static grammar can coexist "
          "(to_common_sampling now propagates grammar to the MTP sampler)",
-         "[config][loader][gh108][mtp]")
+         "[config][loader][gh108][mtp][REQ-CFG-005]")
 {
     GIVEN("a tier with speculative.mtp=true and a static grammar") {
         auto registry = load_test_registry();
@@ -752,7 +752,7 @@ SCENARIO("gh#108 (v2.10.0): speculative.mtp and static grammar can coexist "
 }
 
 SCENARIO("parse_config_file rejects missing file with read error",
-         "[config][loader][v2.3.10][coverage][failure-mode]")
+         "[config][loader][v2.3.10][coverage][failure-mode][REQ-CFG-006]")
 {
     auto registry = load_test_registry();
     entropic::ParsedConfig config;
@@ -770,7 +770,7 @@ SCENARIO("parse_config_file rejects missing file with read error",
 }
 
 SCENARIO("load_config_from_file forwards file errors through the chain",
-         "[config][loader][v2.3.10][coverage][failure-mode]")
+         "[config][loader][v2.3.10][coverage][failure-mode][REQ-CFG-006]")
 {
     auto registry = load_test_registry();
     entropic::ParsedConfig config;
@@ -796,7 +796,7 @@ SCENARIO("load_config_from_file forwards file errors through the chain",
 }
 
 SCENARIO("load_layered overlays a project config.local.yaml when present",
-         "[config][loader][v2.3.10][coverage][layered]")
+         "[config][loader][v2.3.10][coverage][layered][REQ-CFG-001][REQ-CFG-007]")
 {
     auto registry = load_test_registry();
 
@@ -839,7 +839,7 @@ SCENARIO("load_layered overlays a project config.local.yaml when present",
 }
 
 SCENARIO("load_config drives global + project + env + validate chain",
-         "[config][loader][v2.3.10][coverage][load_config]")
+         "[config][loader][v2.3.10][coverage][load_config][REQ-CFG-001][REQ-CFG-007]")
 {
     auto registry = load_test_registry();
     auto tmp = std::filesystem::temp_directory_path() / "v2.3.10-load_config";
@@ -903,7 +903,7 @@ SCENARIO("load_config drives global + project + env + validate chain",
 }
 
 SCENARIO("load_config_from_file is the single-file public entry",
-         "[config][loader][v2.3.10][coverage][load_config_from_file]")
+         "[config][loader][v2.3.10][coverage][load_config_from_file][REQ-CFG-001]")
 {
     auto registry = load_test_registry();
 
@@ -930,7 +930,7 @@ SCENARIO("load_config_from_file is the single-file public entry",
 }
 
 SCENARIO("load_layered's consumer-defaults layer overlays before project",
-         "[config][loader][v2.3.10][coverage][layered]")
+         "[config][loader][v2.3.10][coverage][layered][REQ-CFG-001]")
 {
     auto registry = load_test_registry();
 
@@ -973,7 +973,7 @@ SCENARIO("load_layered's consumer-defaults layer overlays before project",
 }
 
 SCENARIO("gh#94: per-tier sampler knobs parse from YAML into TierConfig",
-         "[config][loader][gh94][v2.7.3]")
+         "[config][loader][gh94][v2.7.3][REQ-CFG-005][REQ-TYPE-005]")
 {
     GIVEN("a tier YAML node declaring sampler overrides") {
         auto registry = load_test_registry();
@@ -1053,7 +1053,7 @@ SCENARIO("gh#94: per-tier sampler knobs parse from YAML into TierConfig",
 
 // ── gh#62 (v2.8.0): family/size/quant model selector ──────────
 SCENARIO("A tier selects a bundled model by family/size/quant",
-         "[config][loader][gh62]")
+         "[config][loader][gh62][REQ-CFG-003]")
 {
     GIVEN("a tier with family/size/quant and no explicit path") {
         auto registry = load_test_registry();
@@ -1158,7 +1158,7 @@ SCENARIO("A tier selects a bundled model by family/size/quant",
 }
 
 SCENARIO("gh#133 mcp.plugins parses into MCPConfig::plugins",
-         "[config][loader][gh133][mcp][plugin]")
+         "[config][loader][gh133][mcp][plugin][REQ-CFG-005]")
 {
     auto registry = load_test_registry();
 
@@ -1279,7 +1279,7 @@ SCENARIO("gh#133 fallout: the bundled default must not clobber explicit layers",
 // ── gh#160 (v2.13.0): delegation.isolation ─────────────────────────────
 
 SCENARIO("gh#160 delegation.isolation parses, and a bad mode is refused",
-         "[config][gh160][v2.13.0]")
+         "[config][gh160][v2.13.0][REQ-DELEG-005]")
 {
     auto registry = load_test_registry();
     auto dir = std::filesystem::temp_directory_path()
@@ -1357,7 +1357,7 @@ static std::string parse_yaml_body(const std::string& name,
 }
 
 SCENARIO("mcp.filesystem.allow_outside_root is tri-state and defaults to "
-         "optional", "[config][loader][outside_root][v2.13.0]")
+         "optional", "[config][loader][outside_root][v2.13.0][REQ-MCP-021]")
 {
     GIVEN("a config that never mentions allow_outside_root") {
         // Repo rule: every optional key gets a test where it is ABSENT.
@@ -1417,7 +1417,7 @@ SCENARIO("mcp.filesystem.allow_outside_root is tri-state and defaults to "
 }
 
 SCENARIO("mcp.filesystem outside_root_allow / outside_root_deny parse as "
-         "absolute paths", "[config][loader][outside_root][v2.13.0]")
+         "absolute paths", "[config][loader][outside_root][v2.13.0][REQ-MCP-021]")
 {
     GIVEN("absolute and ~ entries in both lists") {
         entropic::ParsedConfig config;
@@ -1455,7 +1455,7 @@ SCENARIO("mcp.filesystem outside_root_allow / outside_root_deny parse as "
 // ── v2.13.0: mcp.bash.timeout_seconds ──────────────────────────────────
 
 SCENARIO("mcp.bash.timeout_seconds parses, defaults to 30, and refuses a "
-         "non-positive value", "[config][loader][bash][v2.13.0]")
+         "non-positive value", "[config][loader][bash][v2.13.0][REQ-MCP-023]")
 {
     GIVEN("a config with no mcp.bash section") {
         // Repo rule: every optional key gets a test where it is ABSENT.

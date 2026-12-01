@@ -13,6 +13,7 @@
 #pragma once
 
 #include <entropic/core/directives.h>
+#include <entropic/types/config.h>
 #include <entropic/types/enums.h>
 #include <entropic/types/message.h>
 #include <entropic/types/tool_call.h>
@@ -249,7 +250,7 @@ struct PendingPipeline {
  * feeds `AgentEngine::tri_get_tier_param`, `get_tier_allowed_tools` and
  * gh#160's `isolation_unsafe_tools` readOnlyHint refusal.
  *
- * @version 2.13.0
+ * @version 2.14.8
  */
 struct ChildContextInfo {
     std::string system_prompt;              ///< Built for target tier
@@ -260,6 +261,12 @@ struct ChildContextInfo {
     int max_iterations_override = -1;              ///< Per-tier max_iterations (-1 = global, P3-18)
     int max_tool_calls_per_turn_override = -1;     ///< Per-tier tool cap (-1 = global, P3-18)
     int max_consecutive_empty_turns_override = -1; ///< Per-tier empty-turn allowance (-1 = global default, gh#123)
+    /// @brief The identity's named phases (v2.14.8, gh#255). Empty when it
+    ///        declares none; phase_change then accepts only "default".
+    std::unordered_map<std::string, PhaseConfig> phases;
+    /// @brief The identity's bash_commands (v2.14.8, gh#257). nullopt =
+    ///        unrestricted; an empty list = no commands.
+    std::optional<std::vector<std::string>> bash_commands;
 };
 
 /**
@@ -390,6 +397,11 @@ struct LoopContext {
     std::string base_system;                               ///< Base system prompt (pre-tier formatting)
     std::unordered_map<std::string, std::string> metadata; ///< Runtime metadata
     int delegation_depth = 0;                              ///< 0 = root, 1+ = child
+    /// @brief gh#177 (v2.14.8): the key a loop's OWN state lives under
+    ///        (todo list, context anchors). "" at the root, which means
+    ///        session_key; a delegated child gets its own, under the
+    ///        session's, while still sharing session_key (gh#158).
+    std::string state_scope;
     std::vector<std::string> delegation_ancestor_tiers;    ///< Tier stack from root to this loop (P1-9, 2.0.6-rc16)
     std::string parent_conversation_id;                    ///< Parent conv ID (delegation)
     std::vector<std::string> child_conversation_ids;       ///< Spawned child IDs
@@ -409,6 +421,14 @@ struct LoopContext {
     std::optional<PendingPipeline> pending_pipeline;      ///< Stored by dir_pipeline (v1.8.6)
     int effective_max_iterations = -1;           ///< Per-identity override (-1 = LoopConfig, P3-18)
     int effective_max_tool_calls_per_turn = -1;  ///< Per-identity override (-1 = LoopConfig, P3-18)
+    /// @brief gh#185 (v2.14.8): the tier whose identity overrides are in
+    ///        force; re-applied when locked_tier differs.
+    std::string overrides_tier;
+    /// @brief gh#185: effective_max_iterations before any tier override;
+    ///        a tier that sets none reverts to it.
+    int baseline_max_iterations = -1;
+    /// @brief gh#185: effective_max_tool_calls_per_turn's baseline.
+    int baseline_max_tool_calls_per_turn = -1;
     /// @brief gh#182 (v2.13.0): the `max_turns` the MODEL asked for when it
     /// issued this child's `entropic.delegate` call. -1 (or any value < 1)
     /// means the argument was omitted, which leaves the bound exactly where

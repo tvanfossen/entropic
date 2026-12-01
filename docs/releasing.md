@@ -59,6 +59,21 @@ Before tagging:
    Check `"version"` in the artifact against `VERSION` before attaching it,
    or run one un-filtered `inv test --model` (no `--model-only`) so the
    assertion runs against the same build directory the model tests used.
+
+   **Which model tests (v2.14.8, gh#250):**
+   - A minor release, a llama.cpp pin bump or a model-set change runs the
+     full model gate. v2.14.6's gate-found bugs were all outside what a
+     diff selects.
+   - A patch release runs at least
+     `inv test --model --impact vPREV..HEAD`, plus the targeted multi-turn
+     tests for what changed.
+   - `--impact` reads the pinned clew's `guard impact` report and adds
+     every covering test of each changed requirement, plus the tests of
+     each changed test file.
+   - It falls back to the full suite, and prints why, when a changed
+     `src/` or `include/` function reaches no requirement, or a non-doc,
+     non-test file changed (CMake, YAML, VERSION). Never select by hand.
+   - Run `--dry-run` first to see the selection.
 7. **Verify the pip wrapper covers every ENTROPIC_EXPORT** added since
    the last minor. As of v2.2.1 this is mechanical: `inv gen-bindings
    --check` runs in pre-commit and fails loud on drift. The check is

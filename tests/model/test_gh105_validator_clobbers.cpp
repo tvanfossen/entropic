@@ -42,7 +42,7 @@ CATCH_REGISTER_LISTENER(V219FamilyListener<K_GEMMA4_E4B>)
 
 SCENARIO("gh#105: constitutional validator's toolless render must NOT clobber "
          "the main generation's tool-call extraction (engine loop, gemma4)",
-         "[model][gh105]")
+         "[model][gh105][REQ-INFER-009]")
 {
     if (!g_ctx.initialized) {
         SKIP(skip_reason_or_default("gemma4_e4b_qat"));

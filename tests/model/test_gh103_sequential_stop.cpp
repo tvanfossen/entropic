@@ -163,7 +163,7 @@ SCENARIO("gh#103: sequential tool_call_mode hard-stops at the first tool call "
 
 // ── Batch contrast (documents the baseline; NOT asserted — model-dependent) ──
 SCENARIO("gh#103 contrast: batch mode may generate past the tool call",
-         "[model][gh103][sequential]")
+         "[model][gh103][sequential][REQ-INFER-013]")
 {
     if (!g_ctx.initialized) { SKIP(skip_reason_or_default("nemotron3_nano_4b")); }
     GIVEN("the same prompt in batch (default) tool_call_mode") {

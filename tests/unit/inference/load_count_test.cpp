@@ -63,7 +63,7 @@ entropic::ModelConfig cpu_config(const std::filesystem::path& path) {
 }  // namespace
 
 SCENARIO("gh#148: one cold activation reads the model file once",
-         "[inference][gh148][realmodel][2.13.0]") {
+         "[inference][gh148][realmodel][2.13.0][REQ-INFER-002]") {
     auto path = small_model();
     if (path.empty() || !std::filesystem::exists(path)) {
         SUCCEED("Qwen3.5-0.8B-Q8_0.gguf absent — skipping load-count smoke");
@@ -97,7 +97,7 @@ SCENARIO("gh#148: one cold activation reads the model file once",
 }
 
 SCENARIO("gh#148: the WARM path deliberately keeps its reload",
-         "[inference][gh148][realmodel][2.13.0]") {
+         "[inference][gh148][realmodel][2.13.0][REQ-INFER-002]") {
     auto path = small_model();
     if (path.empty() || !std::filesystem::exists(path)) {
         SUCCEED("Qwen3.5-0.8B-Q8_0.gguf absent — skipping WARM-path smoke");

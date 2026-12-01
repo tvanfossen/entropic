@@ -67,7 +67,7 @@ struct CStorage {
     }
 };
 
-SCENARIO("C API handle lifecycle", "[storage][c_interface]") {
+SCENARIO("C API handle lifecycle", "[storage][c_interface][REQ-ABI-001]") {
     GIVEN("A storage handle") {
         auto path = temp_c_db_path();
 
@@ -87,7 +87,7 @@ SCENARIO("C API handle lifecycle", "[storage][c_interface]") {
 }
 
 SCENARIO("C API NULL handle returns error",
-         "[storage][c_interface]") {
+         "[storage][c_interface][REQ-ABI-001]") {
     GIVEN("A NULL storage handle") {
         WHEN("any operation is attempted") {
             THEN("it returns ENTROPIC_ERROR_INVALID_ARGUMENT") {
@@ -244,7 +244,7 @@ SCENARIO("C API search", "[storage][c_interface]") {
 // paths actually count toward librentropic-storage coverage.
 
 SCENARIO("Storage handle round-trips a conversation through the C ABI",
-         "[storage][c_interface][v2.3.10][coverage]") {
+         "[storage][c_interface][v2.3.10][coverage][REQ-ABI-001]") {
     GIVEN("An initialized storage handle") {
         CStorage cs;
 
@@ -330,7 +330,7 @@ SCENARIO("Storage handle lists and deletes conversations through the C ABI",
 }
 
 SCENARIO("Storage handle exercises delegation create/complete/get through the C ABI",
-         "[storage][c_interface][v2.3.10][coverage]") {
+         "[storage][c_interface][v2.3.10][coverage][REQ-ABI-001]") {
     GIVEN("a parent conversation") {
         CStorage cs;
         char* parent = entropic_storage_create_conversation(
@@ -380,7 +380,7 @@ SCENARIO("Storage handle exercises delegation create/complete/get through the C 
 }
 
 SCENARIO("Storage handle saves snapshot + queries stats through the C ABI",
-         "[storage][c_interface][v2.3.10][coverage]") {
+         "[storage][c_interface][v2.3.10][coverage][REQ-ABI-001]") {
     GIVEN("a conversation with a token-counted message") {
         CStorage cs;
         char* conv_id = entropic_storage_create_conversation(
@@ -440,7 +440,7 @@ SCENARIO("Storage handle searches conversations through the C ABI",
 }
 
 SCENARIO("Storage C ABI rejects every NULL-handle entry-point",
-         "[storage][c_interface][v2.3.10][coverage][failure-mode]") {
+         "[storage][c_interface][v2.3.10][coverage][failure-mode][REQ-ABI-001]") {
     char* out = nullptr;
     WHEN("each NULL-handle path is invoked") {
         THEN("each returns INVALID_ARGUMENT (no crash, no segfault)") {
@@ -480,7 +480,7 @@ SCENARIO("Storage C ABI rejects every NULL-handle entry-point",
 }
 
 SCENARIO("Storage C ABI safely returns nullptr on create with NULL db_path",
-         "[storage][c_interface][v2.3.10][coverage][failure-mode]") {
+         "[storage][c_interface][v2.3.10][coverage][failure-mode][REQ-ABI-001]") {
     THEN("create with NULL path returns nullptr (no exception)") {
         REQUIRE(entropic_storage_create(nullptr) == nullptr);
     }

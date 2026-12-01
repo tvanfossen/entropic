@@ -10,7 +10,7 @@
 #include <entropic/types/error.h>
 #include <cstring>
 
-SCENARIO("Error codes have human-readable names", "[error][types]") {
+SCENARIO("Error codes have human-readable names", "[error][types][REQ-TYPE-003]") {
     GIVEN("Each defined error code") {
         auto code = GENERATE(
             ENTROPIC_OK,
@@ -46,7 +46,7 @@ SCENARIO("Error codes have human-readable names", "[error][types]") {
     }
 }
 
-SCENARIO("ENTROPIC_OK is zero", "[error][types]") {
+SCENARIO("ENTROPIC_OK is zero", "[error][types][REQ-TYPE-002]") {
     GIVEN("The success code") {
         THEN("it evaluates to false in boolean context") {
             REQUIRE(ENTROPIC_OK == 0);

@@ -115,4 +115,20 @@ struct GgufShape {
  */
 GgufShape read_gguf_shape(const std::string& path);
 
+/**
+ * @brief A stable identity for a GGUF, from its metadata (v2.14.8, gh#146).
+ *
+ * FNV-1a-64 over the architecture, general.name, block count, every tensor's
+ * name, type and byte size, and the file size. It is computed from a
+ * metadata-only read, so it takes milliseconds rather than hashing gigabytes.
+ * It changes when the file is replaced, re-quantized or reshaped. It is not a
+ * security hash.
+ *
+ * @param path GGUF path.
+ * @return "gguf:<16 hex digits>", or "" when the file cannot be read.
+ * @req REQ-INFER-024
+ * @version 2.14.8
+ */
+std::string gguf_identity_digest(const std::string& path);
+
 }  // namespace entropic

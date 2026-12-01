@@ -14,6 +14,10 @@
  */
 
 #include <entropic/core/delegation.h>
+#include <entropic/types/run_scope.h>  // kStateScopeSep (gh#177)
+
+#include <atomic>
+#include <cstdint>
 #include <entropic/core/engine_types.h>
 #include <entropic/mcp/utf8_sanitize.h>
 #include <entropic/types/logging.h>
@@ -62,6 +66,16 @@ DelegationManager::DelegationManager(
  */
 void DelegationManager::set_todo_callbacks(const TodoCallbacks& callbacks) {
     todo_callbacks_ = callbacks;
+}
+
+/**
+ * @brief Install the per-stage pipeline hooks (gh#246).
+ * @param hooks Stage hooks.
+ * @req REQ-DELEG-004
+ * @version 2.15.0
+ */
+void DelegationManager::set_stage_hooks(const StageHooks& hooks) {
+    stage_hooks_ = hooks;
 }
 
 /**
@@ -666,6 +680,31 @@ DelegationResult DelegationManager::execute_pipeline(
 }
 
 /**
+ * @brief Run one pipeline stage's child, inside the shared sandbox if any.
+ * @param parent_ctx Parent context (for the restore root).
+ * @param child_ctx Stage's child context.
+ * @param tier_name Stage tier.
+ * @param stage_task Stage task.
+ * @param shared_sb Shared pipeline sandbox (optional).
+ * @return The stage's result.
+ * @utility
+ * @version 2.15.0
+ */
+DelegationResult DelegationManager::run_stage_child(
+    LoopContext& parent_ctx, LoopContext& child_ctx,
+    const std::string& tier_name, const std::string& stage_task,
+    const std::optional<SandboxInfo>& shared_sb) {
+    if (shared_sb && swap_dir_fn_ != nullptr) {
+        child_ctx.active_root = shared_sb->path.string();
+        ScopedSandbox scope(swap_dir_fn_, swap_dir_data_,
+                            parent_ctx.session_key, shared_sb->path,
+                            restore_root_for(parent_ctx));
+        return run_child(child_ctx, tier_name, stage_task, std::nullopt);
+    }
+    return run_child(child_ctx, tier_name, stage_task, std::nullopt);
+}
+
+/**
  * @brief Run one stage of an `execute_pipeline` loop.
  *
  * Extracted to keep `execute_pipeline` under the SLOC gate. Returns
@@ -682,7 +721,9 @@ DelegationResult DelegationManager::execute_pipeline(
  *                    this stage's result on return.
  * @return true to continue to the next stage, false to break.
  * @req REQ-DELEG-004
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#246): fires the stage hooks around the stage.
+ * @version 2.15.0
  */
 bool DelegationManager::run_pipeline_stage(
     LoopContext& parent_ctx,
@@ -710,19 +751,24 @@ bool DelegationManager::run_pipeline_stage(
         return false;
     }
 
+    // gh#246 (v2.15.0): ON_DELEGATE for this stage; a cancel stops here.
+    if (stage_hooks_.on_start != nullptr
+        && stage_hooks_.on_start(tier_name, stage_task,
+                                 parent_ctx.delegation_depth + 1,
+                                 stage_hooks_.user_data)) {
+        logger->info("Pipeline stage {} ({}) cancelled by ON_DELEGATE",
+                     stage_idx, tier_name);
+        last_result.success = false;
+        last_result.summary = "Pipeline stage cancelled by hook: " + tier_name;
+        return false;
+    }
     auto child_ctx = build_child_context(parent_ctx, info, stage_task);
     child_ctx.locked_tier = tier_name;
-
-    if (shared_sb && swap_dir_fn_ != nullptr) {
-        child_ctx.active_root = shared_sb->path.string();
-        ScopedSandbox scope(swap_dir_fn_, swap_dir_data_,
-                            parent_ctx.session_key, shared_sb->path,
-                            restore_root_for(parent_ctx));
-        last_result = run_child(child_ctx, tier_name, stage_task,
-                                std::nullopt);
-    } else {
-        last_result = run_child(child_ctx, tier_name, stage_task,
-                                std::nullopt);
+    last_result = run_stage_child(parent_ctx, child_ctx, tier_name,
+                                  stage_task, shared_sb);
+    if (stage_hooks_.on_complete != nullptr) {  // gh#246
+        stage_hooks_.on_complete(tier_name, last_result.success,
+                                 last_result.summary, stage_hooks_.user_data);
     }
 
     stage_log.push_back(last_result);
@@ -937,6 +983,51 @@ void DelegationManager::complete_storage_record(
 }
 
 /**
+ * @brief A process-wide unique number for a child's state scope (gh#177).
+ *
+ * Uniqueness is all it carries, so one counter for the process is safe
+ * across handles (it holds no handle's state).
+ *
+ * @return The next id, starting at 1.
+ * @utility
+ * @version 2.14.8
+ */
+static uint64_t next_child_scope_id() {
+    static std::atomic<uint64_t> next{0};
+    return ++next;
+}
+
+/**
+ * @brief A child's own state scope (gh#177, v2.14.8, user decision).
+ *
+ * The child keeps its parent's session key (sandbox, KV slot, read
+ * tracker), but its todo list and anchors live under this key. The id is
+ * process-wide: the engine builds a DelegationManager per delegation, and
+ * a grandchild's manager must not reuse its parent's id.
+ *
+ * @param session_key The shared session key.
+ * @return session_key + kStateScopeSep + "d" + a unique id.
+ * @utility
+ * @version 2.14.8
+ */
+static std::string child_state_scope(const std::string& session_key) {
+    return session_key + kStateScopeSep + "d"
+        + std::to_string(next_child_scope_id());
+}
+
+/**
+ * @brief Release a finished child's state scope through the facade (gh#177).
+ * @param scope The child's state scope.
+ * @utility
+ * @version 2.14.8
+ */
+void DelegationManager::release_child_scope(const std::string& scope) const {
+    if (todo_callbacks_.release_scope != nullptr) {
+        todo_callbacks_.release_scope(scope, todo_callbacks_.user_data);
+    }
+}
+
+/**
  * @brief Run child loop with todo save/restore and storage records.
  * @param child_ctx Child context to execute.
  * @param target_tier Tier name.
@@ -947,13 +1038,17 @@ void DelegationManager::complete_storage_record(
  *        operator's limit and keeps the stricter of the two.
  * @return DelegationResult.
  * @req REQ-DELEG-002
- * @version 2.14.7
+ *
+ * gh#177 (v2.14.8): gives the child its own state scope and releases it.
+ * @version 2.14.8
  */
 DelegationResult DelegationManager::run_child(
     LoopContext& child_ctx,
     const std::string& target_tier,
     const std::string& task,
     std::optional<int> max_turns) {
+
+    child_ctx.state_scope = child_state_scope(child_ctx.session_key);
 
     // Save parent todo list
     std::string saved_todo;
@@ -998,6 +1093,7 @@ DelegationResult DelegationManager::run_child(
     if (todo_callbacks_.restore != nullptr && !saved_todo.empty()) {
         todo_callbacks_.restore(saved_todo, todo_callbacks_.user_data);
     }
+    release_child_scope(child_ctx.state_scope);  // gh#177
 
     auto result = build_child_result(
         target_tier, task, child_ctx);

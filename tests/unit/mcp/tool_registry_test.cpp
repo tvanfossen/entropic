@@ -47,7 +47,7 @@ public:
 
 // ── Tests ────────────────────────────────────────────────
 
-TEST_CASE("Register and dispatch tool", "[tool_registry]") {
+TEST_CASE("Register and dispatch tool", "[tool_registry][REQ-MCP-003]") {
     ToolRegistry registry;
     EchoTool tool("greet");
     registry.register_tool(&tool);
@@ -57,12 +57,12 @@ TEST_CASE("Register and dispatch tool", "[tool_registry]") {
     REQUIRE(resp.result.find("echo:") != std::string::npos);
 }
 
-TEST_CASE("has_tool returns false for unknown", "[tool_registry]") {
+TEST_CASE("has_tool returns false for unknown", "[tool_registry][REQ-MCP-003]") {
     ToolRegistry registry;
     REQUIRE_FALSE(registry.has_tool("nonexistent"));
 }
 
-TEST_CASE("get_tools_json returns definitions", "[tool_registry]") {
+TEST_CASE("get_tools_json returns definitions", "[tool_registry][REQ-MCP-003]") {
     ToolRegistry registry;
     EchoTool t1("alpha");
     EchoTool t2("beta");
@@ -74,14 +74,14 @@ TEST_CASE("get_tools_json returns definitions", "[tool_registry]") {
     REQUIRE(json.find("beta") != std::string::npos);
 }
 
-TEST_CASE("Dispatch unknown returns error", "[tool_registry]") {
+TEST_CASE("Dispatch unknown returns error", "[tool_registry][REQ-MCP-003]") {
     ToolRegistry registry;
     auto resp = registry.dispatch("missing", "{}");
     REQUIRE(resp.result.find("Error") != std::string::npos);
     REQUIRE(resp.result.find("missing") != std::string::npos);
 }
 
-TEST_CASE("Duplicate registration warns", "[tool_registry]") {
+TEST_CASE("Duplicate registration warns", "[tool_registry][REQ-MCP-003]") {
     ToolRegistry registry;
     EchoTool t1("dupe");
     EchoTool t2("dupe");
@@ -93,14 +93,14 @@ TEST_CASE("Duplicate registration warns", "[tool_registry]") {
 // ── v2.3.10: coverage for null-tool path + get_definitions ──
 
 TEST_CASE("register_tool with nullptr is a logged no-op",
-          "[tool_registry][v2.3.10][coverage][failure-mode]") {
+          "[tool_registry][v2.3.10][coverage][failure-mode][REQ-MCP-003]") {
     ToolRegistry registry;
     registry.register_tool(nullptr);  // hits the null-guard warn branch
     REQUIRE_FALSE(registry.has_tool(""));
 }
 
 TEST_CASE("get_definitions returns one pointer per registered tool",
-          "[tool_registry][v2.3.10][coverage]") {
+          "[tool_registry][v2.3.10][coverage][REQ-MCP-003]") {
     ToolRegistry registry;
     EchoTool a("alpha-2310");
     EchoTool b("beta-2310");
@@ -114,7 +114,7 @@ TEST_CASE("get_definitions returns one pointer per registered tool",
 }
 
 TEST_CASE("get_definitions on an empty registry returns an empty vector",
-          "[tool_registry][v2.3.10][coverage]") {
+          "[tool_registry][v2.3.10][coverage][REQ-MCP-003]") {
     ToolRegistry registry;
     REQUIRE(registry.get_definitions().empty());
 }

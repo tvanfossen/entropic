@@ -4,7 +4,8 @@
  * @brief Processes tool calls from model output.
  *
  * Handles approval flow, duplicate detection, circuit breaker,
- * tier allowlist enforcement, and bash_commands restriction.
+ * tier allowlist enforcement, and bash_commands restriction (enforced
+ * since v2.14.8, gh#257).
  * Subsystem of AgentEngine — receives shared dependencies by reference.
  *
  * @version 1.9.4
@@ -19,6 +20,7 @@
 #include <entropic/mcp/tool_call_history.h>
 #include <entropic/types/tool_result.h>
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -47,7 +49,8 @@ struct PreconditionCheck {
  * @brief Processes tool calls from model output.
  *
  * Handles approval flow, duplicate detection, circuit breaker,
- * tier allowlist enforcement, and bash_commands restriction.
+ * tier allowlist enforcement, and bash_commands restriction (enforced
+ * since v2.14.8, gh#257).
  * Subsystem of AgentEngine.
  *
  * @version 1.8.5
@@ -113,6 +116,29 @@ public:
     }
 
     /**
+     * @brief Resolves (tier, phase) to the effective bash_commands (gh#257).
+     *
+     * nullopt means the identity declares no list, so bash is unrestricted.
+     */
+    using BashCommandsResolver =
+        std::function<std::optional<std::vector<std::string>>(
+            const std::string& tier, const std::string& phase)>;
+
+    /**
+     * @brief Install the bash_commands resolver (v2.14.8, gh#257).
+     *
+     * The facade installs one that reads the engine's tier info. Without
+     * one, bash commands are not restricted.
+     *
+     * @param resolver Resolver (may be empty).
+     * @req REQ-MCP-028
+     * @version 2.14.8
+     */
+    void set_bash_commands_resolver(BashCommandsResolver resolver) {
+        bash_commands_resolver_ = std::move(resolver);
+    }
+
+    /**
      * @brief Process a batch of tool calls.
      * @param ctx Mutable loop context.
      * @param tool_calls Tool calls from model output.
@@ -173,13 +199,39 @@ private:
     bool check_approval(const ToolCall& call);
 
     /**
-     * @brief Check tier allowed_tools + bash_commands restrictions.
+     * @brief Check the locked tier's allowed_tools.
+     *
+     * v2.14.8: bash_commands is checked by check_bash_commands; the
+     * earlier brief claimed this did both, and nothing did (gh#257).
+     *
      * @param ctx Loop context.
      * @param call Tool call to check.
      * @return Rejection message if blocked, nullopt if allowed.
-     * @version 1.8.5
+     * @version 2.14.8
      */
     std::optional<Message> check_tier_allowed(
+        const LoopContext& ctx, const ToolCall& call) const;
+
+    /**
+     * @brief Check a bash.execute call against bash_commands (gh#257).
+     * @param ctx Loop context (locked tier and active phase).
+     * @param call Tool call to check.
+     * @return Rejection naming the tier and the command, or nullopt.
+     * @req REQ-MCP-028
+     * @version 2.14.8
+     */
+    std::optional<Message> check_bash_commands(
+        const LoopContext& ctx, const ToolCall& call) const;
+
+    /**
+     * @brief MCP keys, then allowed_tools, then bash_commands (gh#257).
+     * @param ctx Loop context.
+     * @param call Tool call.
+     * @return The first gate's rejection and kind; empty when all passed.
+     * @req REQ-MCP-012
+     * @version 2.14.8
+     */
+    PreconditionCheck check_authorization_gates(
         const LoopContext& ctx, const ToolCall& call) const;
 
     /**
@@ -209,6 +261,25 @@ private:
                              const std::string& args_json,
                              const std::string& result_text,
                              long long ms, int iteration);
+
+    /**
+     * @brief Stub earlier results of the same file read (gh#254).
+     *
+     * When read_file returns a path (and range) already in context, the
+     * earlier results for it become "[superseded: ...]" stubs; originals
+     * stay in metadata["original_content"]. Only a successful read
+     * supersedes. Tags this result read_path / read_key for pruning's
+     * digest.
+     *
+     * @param ctx Loop context.
+     * @param call This call.
+     * @param[in,out] msg This call's result.
+     * @param kind This result's kind.
+     * @utility
+     * @version 2.15.0
+     */
+    void supersede_earlier_reads(LoopContext& ctx, const ToolCall& call,
+                                 Message& msg, ToolResultKind kind) const;
 
     /**
      * @brief Post-execution processing for a tool call.
@@ -691,6 +762,7 @@ private:
     /// enforcement disabled (pre-v2.5.2 pass-through).
     const std::unordered_map<std::string, std::vector<std::string>>*
         tier_allowed_tools_ = nullptr;
+    BashCommandsResolver bash_commands_resolver_;  ///< gh#257
     HookInterface hook_iface_;            ///< Hook dispatch (v1.9.1)
     ToolCallHistory history_{100};        ///< Recent tool calls (P1-11, 2.0.6-rc16)
     std::atomic<size_t> history_seq_{0};  ///< Monotonic sequence for records

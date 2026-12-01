@@ -127,11 +127,34 @@ static void parse_logit_bias_into(
 }
 
 /**
+ * @brief Record which tier-overridable keys the caller set (gh#255).
+ *
+ * The tier's sampler settings skip these, so a per-call value equal to the
+ * struct default (a phase's temperature 0.7) still wins.
+ *
+ * @param j Parsed params object.
+ * @param[out] p Params whose caller_set is filled.
+ * @req REQ-INFER-021
+ * @version 2.14.8
+ */
+static void mark_caller_set(const nlohmann::json& j, GenerationParams& p) {
+    static const char* const kKeys[] = {
+        "temperature", "max_tokens", "top_p", "top_k", "min_p",
+        "presence_penalty", "frequency_penalty", "repeat_penalty",
+        "enable_thinking", "tool_call_mode"};
+    for (const char* key : kKeys) {
+        if (j.contains(key)) { p.caller_set.emplace_back(key); }
+    }
+}
+
+/**
  * @brief Parse generation params from JSON string.
  * @param json_str JSON params (may be null).
  * @return GenerationParams with parsed overrides.
  * @utility
- * @version 2.14.6
+ *
+ * v2.15.0 (gh#231): reads a run's raw GBNF "grammar".
+ * @version 2.15.0
  */
 static GenerationParams parse_params(const char* json_str) {
     GenerationParams p;
@@ -142,6 +165,7 @@ static GenerationParams parse_params(const char* json_str) {
     assign_if_present(j, "force_tool_call",  p.force_tool_call);  // v2.14.6
     assign_if_present(j, "temperature",      p.temperature);
     assign_if_present(j, "grammar_key",      p.grammar_key);
+    assign_if_present(j, "grammar",          p.grammar);  // gh#231 (v2.15.0)
     // gh#144 (v2.12.0): caller-scoped session; absent means the default.
     assign_if_present(j, "session",          p.session_key);
     assign_if_present(j, "enable_thinking",  p.enable_thinking);
@@ -154,6 +178,7 @@ static GenerationParams parse_params(const char* json_str) {
     assign_if_present(j, "seed",             p.seed);
     assign_if_present(j, "tools",            p.tools);   // gh#87 3b
     parse_logit_bias_into(j, p.logit_bias);
+    mark_caller_set(j, p);  // gh#255
     return p;
 }
 

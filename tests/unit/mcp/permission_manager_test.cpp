@@ -12,7 +12,7 @@ using namespace entropic;
 
 // ── Tests ────────────────────────────────────────────────
 
-TEST_CASE("Deny takes precedence", "[permission_manager]") {
+TEST_CASE("Deny takes precedence", "[permission_manager][REQ-MCP-009]") {
     PermissionManager pm(
         {"filesystem.*"},           // allow
         {"filesystem.write_file"}   // deny
@@ -23,7 +23,7 @@ TEST_CASE("Deny takes precedence", "[permission_manager]") {
         "filesystem.read_file", "filesystem.read_file:test.txt"));
 }
 
-TEST_CASE("Glob pattern matching", "[permission_manager]") {
+TEST_CASE("Glob pattern matching", "[permission_manager][REQ-MCP-009]") {
     PermissionManager pm({"filesystem.*"}, {});
     REQUIRE(pm.is_allowed(
         "filesystem.read_file", "filesystem.read_file:x"));
@@ -33,7 +33,7 @@ TEST_CASE("Glob pattern matching", "[permission_manager]") {
         "bash.execute", "bash.execute:ls"));
 }
 
-TEST_CASE("Tool level pattern", "[permission_manager]") {
+TEST_CASE("Tool level pattern", "[permission_manager][REQ-MCP-009]") {
     PermissionManager pm({"filesystem.read_file"}, {});
     REQUIRE(pm.is_allowed(
         "filesystem.read_file", "filesystem.read_file:any"));
@@ -41,7 +41,7 @@ TEST_CASE("Tool level pattern", "[permission_manager]") {
         "filesystem.write_file", "filesystem.write_file:any"));
 }
 
-TEST_CASE("Argument level pattern", "[permission_manager]") {
+TEST_CASE("Argument level pattern", "[permission_manager][REQ-MCP-009]") {
     PermissionManager pm({"bash.execute:python*"}, {});
     REQUIRE(pm.is_allowed(
         "bash.execute", "bash.execute:python3 script.py"));
@@ -49,7 +49,7 @@ TEST_CASE("Argument level pattern", "[permission_manager]") {
         "bash.execute", "bash.execute:rm -rf /"));
 }
 
-TEST_CASE("Add permission runtime", "[permission_manager]") {
+TEST_CASE("Add permission runtime", "[permission_manager][REQ-MCP-009]") {
     PermissionManager pm;
     REQUIRE_FALSE(pm.is_allowed(
         "git.commit", "git.commit:*"));
@@ -58,7 +58,7 @@ TEST_CASE("Add permission runtime", "[permission_manager]") {
         "git.commit", "git.commit:*"));
 }
 
-TEST_CASE("Empty lists — nothing denied", "[permission_manager]") {
+TEST_CASE("Empty lists — nothing denied", "[permission_manager][REQ-MCP-009]") {
     PermissionManager pm;
     REQUIRE_FALSE(pm.is_denied(
         "anything.tool", "anything.tool:arg"));

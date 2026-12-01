@@ -88,7 +88,7 @@ struct EngineLoopRig {
     /**
      * @brief Build the engine and executor and wire them together.
      * @utility
-     * @version 2.14.7
+     * @version 2.14.8
      */
     void wire() {
         mgr.initialize();
@@ -101,6 +101,11 @@ struct EngineLoopRig {
             mgr, eng->loop_config(), eng->callbacks(),
             eng->build_directive_hooks());
         exec->set_hooks(hooks);
+        // gh#257: as the facade wires it.
+        exec->set_bash_commands_resolver(
+            [this](const std::string& tier, const std::string& phase) {
+                return eng->resolve_bash_commands(tier, phase);
+            });
         ToolExecutionInterface tei;
         tei.process_tool_calls = [](LoopContext& ctx,
                                     const std::vector<ToolCall>& calls,

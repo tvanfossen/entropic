@@ -250,7 +250,7 @@ entropic_inference_backend_t as_handle(ApiMockBackend& mock) {
 // ── Plugin metadata ─────────────────────────────────────────
 
 TEST_CASE("entropic_plugin_api_version returns the wire version",
-          "[inference_c_api][v2.3.10]")
+          "[inference_c_api][v2.3.10][REQ-ABI-001]")
 {
     REQUIRE(entropic_plugin_api_version() == 1);
 }
@@ -386,7 +386,7 @@ TEST_CASE("entropic_inference_load returns LOAD_FAILED on backend failure",
 }
 
 TEST_CASE("entropic_inference_load catches exceptions and returns LOAD_FAILED",
-          "[inference_c_api][v2.3.10][failure-mode]")
+          "[inference_c_api][v2.3.10][failure-mode][REQ-ABI-001]")
 {
     ApiMockBackend mock;
     mock.throw_on_load = true;
@@ -553,7 +553,7 @@ TEST_CASE("entropic_inference_generate returns error_code on backend failure",
 }
 
 TEST_CASE("entropic_inference_generate catches backend exceptions",
-          "[inference_c_api][v2.3.10][failure-mode]")
+          "[inference_c_api][v2.3.10][failure-mode][REQ-ABI-001]")
 {
     ApiMockBackend mock;
     mock.throw_on_generate = true;
@@ -589,7 +589,7 @@ TEST_CASE("entropic_inference_generate_with_cancel rejects NULL handle / result"
 }
 
 TEST_CASE("entropic_inference_generate_with_cancel completes when not cancelled",
-          "[inference_c_api][v2.4.2][gh81]")
+          "[inference_c_api][v2.4.2][gh81][REQ-INFER-005]")
 {
     ApiMockBackend mock;
     mock.generate_content = "uninterrupted result";
@@ -628,7 +628,7 @@ TEST_CASE("entropic_inference_generate_with_cancel honors a NULL cancel pointer"
 }
 
 TEST_CASE("entropic_inference_generate_with_cancel aborts mid-decode when flag set",
-          "[inference_c_api][v2.4.2][gh81]")
+          "[inference_c_api][v2.4.2][gh81][REQ-INFER-005]")
 {
     ApiMockBackend mock;
     mock.wait_for_cancel = true;  // backend spins polling the cancel flag
@@ -686,7 +686,7 @@ TEST_CASE("entropic_inference_generate_streaming fires the token callback",
 }
 
 TEST_CASE("entropic_inference_generate_streaming respects cancel flag",
-          "[inference_c_api][v2.3.10]")
+          "[inference_c_api][v2.3.10][REQ-INFER-005]")
 {
     ApiMockBackend mock;
     auto h = as_handle(mock);
@@ -723,7 +723,7 @@ TEST_CASE("entropic_inference_complete returns serialized result",
 // ── Memory ──────────────────────────────────────────────────
 
 TEST_CASE("entropic_inference_free tolerates nullptr",
-          "[inference_c_api][v2.3.10][failure-mode]")
+          "[inference_c_api][v2.3.10][failure-mode][REQ-ABI-001]")
 {
     // std::free(nullptr) is defined; no crash.
     entropic_inference_free(nullptr);
@@ -731,7 +731,7 @@ TEST_CASE("entropic_inference_free tolerates nullptr",
 }
 
 TEST_CASE("entropic_inference_destroy with nullptr is a no-op",
-          "[inference_c_api][v2.3.10][failure-mode]")
+          "[inference_c_api][v2.3.10][failure-mode][REQ-ABI-001]")
 {
     // delete nullptr is defined; no crash.
     entropic_inference_destroy(nullptr);
@@ -746,7 +746,7 @@ TEST_CASE("entropic_inference_destroy with nullptr is a no-op",
 // SECTION sweep covers the rest plus parse_params_json field branches.
 
 TEST_CASE("inference C ABI: exception paths + parse_params field sweep",
-          "[v2.3.10][inference][topup][failure-mode]")
+          "[v2.3.10][inference][topup][failure-mode][REQ-ABI-001]")
 {
     SECTION("deactivate catches backend exception → INTERNAL") {
         ApiMockBackend mock; mock.throw_on_deactivate = true;

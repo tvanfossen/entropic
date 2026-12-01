@@ -120,7 +120,7 @@ TEST_CASE("context_inspect entries have required fields",
 }
 
 TEST_CASE("context_inspect returns no directives",
-          "[context_inspect][P2-16]") {
+          "[context_inspect][P2-16][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
     auto prov = make_ctx_provider();
     server.set_state_provider(prov);
@@ -132,7 +132,7 @@ TEST_CASE("context_inspect returns no directives",
 }
 
 TEST_CASE("context_inspect without provider returns error",
-          "[context_inspect][P2-16]") {
+          "[context_inspect][P2-16][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
     // No set_state_provider call
     auto r = get_result(
@@ -143,7 +143,7 @@ TEST_CASE("context_inspect without provider returns error",
 // ── gh#143: argument-free / non-object arguments ────────────────
 
 TEST_CASE("gh#143: context_inspect survives non-object arguments",
-          "[context_inspect][gh143][regression][2.12.0]") {
+          "[context_inspect][gh143][regression][2.12.0][REQ-MCP-013]") {
     /**
      * @brief The gh#33 coercion guard reached InspectTool but never its
      *        sibling ContextInspectTool, so an argument-free call threw

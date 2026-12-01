@@ -29,7 +29,7 @@ using facade_text::final_text_or_reason;
 using facade_text::no_response_reason;
 
 SCENARIO("gh#130 a trailing empty assistant turn does not hide the answer",
-         "[facade][external_bridge][gh130]")
+         "[facade][external_bridge][gh130][REQ-API-012]")
 {
     GIVEN("prose, then a terminal empty assistant turn from an anti-spiral stop") {
         // Exactly the reported shape: the lead answers, its next tool call is
@@ -109,7 +109,7 @@ SCENARIO("gh#130 a trailing empty assistant turn does not hide the answer",
 }
 
 SCENARIO("gh#130 a user message is never mistaken for the answer",
-         "[facade][external_bridge][gh130]")
+         "[facade][external_bridge][gh130][REQ-API-012]")
 {
     // Tool AND delegation results are injected as role:"user"
     // (tool_executor.cpp), and serialize_messages emits only {role, content},
@@ -133,7 +133,7 @@ SCENARIO("gh#130 a user message is never mistaken for the answer",
 }
 
 SCENARIO("gh#130 the empty-answer case explains itself",
-         "[facade][external_bridge][gh130]")
+         "[facade][external_bridge][gh130][REQ-API-012]")
 {
     GIVEN("a conversation with assistant turns that are all empty") {
         const char* convo = R"JSON([

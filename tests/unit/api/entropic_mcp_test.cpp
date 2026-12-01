@@ -137,7 +137,7 @@ SCENARIO("entropic_list_mcp_servers on a NULL handle returns NULL",
 }
 
 SCENARIO("entropic_list_mcp_servers on an unconfigured handle returns NULL",
-         "[entropic_mcp][facade][v2.3.8]") {
+         "[entropic_mcp][facade][v2.3.8][REQ-API-005]") {
     GIVEN("a fresh handle that has not had entropic_configure() called") {
         UnconfiguredHandle h;
         WHEN("list_mcp_servers is called") {

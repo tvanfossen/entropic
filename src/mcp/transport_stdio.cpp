@@ -23,7 +23,7 @@
 namespace {
 /**
  * @brief Ignore SIGPIPE globally (write to dead pipe returns EPIPE).
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.7
  */
 struct IgnoreSigpipe {
@@ -79,7 +79,7 @@ static std::string sanitize_display_name(const std::string& raw) {
  * @param args Command-line arguments.
  * @param env Environment variable overrides.
  * @param default_timeout_ms Default request timeout.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.1.5-hard
  */
 StdioTransport::StdioTransport(
@@ -105,7 +105,7 @@ StdioTransport::StdioTransport(
  * @param args Command-line arguments.
  * @param env Environment variable overrides.
  * @param default_timeout_ms Default request timeout.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.1.5-hard
  */
 StdioTransport::StdioTransport(
@@ -123,7 +123,7 @@ StdioTransport::StdioTransport(
 
 /**
  * @brief Destructor — ensures child is cleaned up.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.7
  */
 StdioTransport::~StdioTransport() {
@@ -134,7 +134,7 @@ StdioTransport::~StdioTransport() {
  * @brief Create all three pipe pairs for child communication.
  * @param[out] fds Array of 6 fds: stdin_r, stdin_w, stdout_r, stdout_w, stderr_r, stderr_w.
  * @return true if all pipes created successfully.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.8
  */
 bool StdioTransport::create_all_pipes(int (&fds)[6]) {
@@ -151,7 +151,7 @@ bool StdioTransport::create_all_pipes(int (&fds)[6]) {
 /**
  * @brief Spawn child process and open pipes.
  * @return true on success.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.12.1
  */
 bool StdioTransport::open() {
@@ -181,7 +181,7 @@ bool StdioTransport::open() {
 /**
  * @brief Spawn child process with pipes (open helper).
  * @return true on success (stdin_fd_, stdout_fd_, stderr_fd_ set).
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.7
  */
 bool StdioTransport::open_child_process() {
@@ -213,7 +213,7 @@ bool StdioTransport::open_child_process() {
 
 /**
  * @brief Send SIGTERM, reap the child, join the stderr pump, close pipes.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.13.0
  */
 void StdioTransport::close() {
@@ -297,7 +297,7 @@ std::string StdioTransport::send_request(
  * @brief Discard replies left over from an abandoned request — see header.
  * @return Number of orphaned lines discarded.
  * @req REQ-MCP-026
- * @utility
+ * @req REQ-MCP-025
  * @version 2.13.0
  */
 int StdioTransport::drain_orphaned_responses() {
@@ -319,7 +319,7 @@ int StdioTransport::drain_orphaned_responses() {
 /**
  * @brief Check if child process is alive via kill(pid, 0).
  * @return true if connected.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.7
  */
 bool StdioTransport::is_connected() const {
@@ -402,7 +402,7 @@ bool StdioTransport::is_interrupted() const {
  * sees no token and is governed by the latch alone, exactly as before.
  *
  * @return true when this request must stop.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.13.0
  */
 bool StdioTransport::request_cancelled() const {
@@ -415,7 +415,7 @@ bool StdioTransport::request_cancelled() const {
  * @param command Executable.
  * @param args Argument list.
  * @return char* vector (pointers into command/args; must outlive use).
- * @utility
+ * @req REQ-MCP-025
  * @version 2.3.7
  */
 static std::vector<char*> build_argv(const std::string& command,
@@ -433,7 +433,7 @@ static std::vector<char*> build_argv(const std::string& command,
  * @brief Build a NULL-terminated envp from env strings.
  * @param env_strs "KEY=VALUE" strings.
  * @return char* vector (pointers into env_strs; must outlive use).
- * @utility
+ * @req REQ-MCP-025
  * @version 2.3.7
  */
 static std::vector<char*> build_envp(
@@ -459,7 +459,7 @@ static std::vector<char*> build_envp(
  * @param stderr_w Child stderr write end (dup2'd to STDERR_FILENO).
  * @param env_strs Merged environment strings.
  * @return true on success, child_pid_ set.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.14.1
  */
 bool StdioTransport::spawn_child(
@@ -537,7 +537,7 @@ std::vector<std::string> StdioTransport::build_env() const {
  * @param[out] read_fd Read end.
  * @param[out] write_fd Write end.
  * @return true on success.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.7
  */
 bool StdioTransport::create_pipe(int& read_fd, int& write_fd) {
@@ -557,7 +557,7 @@ bool StdioTransport::create_pipe(int& read_fd, int& write_fd) {
  * @param fd File descriptor.
  * @param deadline Absolute deadline.
  * @return 1 if ready, 0 on timeout, -1 on error, -2 if slice expired.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.0.6-rc16
  */
 int StdioTransport::poll_until_ready(
@@ -599,7 +599,7 @@ int StdioTransport::poll_until_ready(
  * @param fd File descriptor.
  * @param timeout_ms Timeout.
  * @return Line without newline, or empty on error/timeout/cancel.
- * @utility
+ * @req REQ-MCP-025
  * @version 2.13.0
  */
 std::string StdioTransport::read_line(int fd, uint32_t timeout_ms) {
@@ -653,7 +653,7 @@ void StdioTransport::stderr_reader_loop() {
 
 /**
  * @brief Terminate and reap child process.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.7
  */
 void StdioTransport::terminate_child() {
@@ -689,7 +689,7 @@ void StdioTransport::terminate_child() {
 /**
  * @brief Close a file descriptor if open, set to -1.
  * @param fd File descriptor reference.
- * @utility
+ * @req REQ-MCP-025
  * @version 1.8.7
  */
 void StdioTransport::close_fd(int& fd) {

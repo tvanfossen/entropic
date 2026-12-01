@@ -17,6 +17,8 @@
 #include <entropic/interfaces/i_inference_callbacks.h>
 
 #include <atomic>
+#include <functional>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -186,14 +188,18 @@ private:
      * @param force_tool_call v2.14.6: force this generation's tool call.
      * @param only_tool v2.14.6: when non-empty, offer only this tool (the
      *        forced retry after a prose answer may only conclude).
-     * @return JSON string {tier, session?, force_tool_call?, tools?}.
+     * @param phase v2.14.8 (gh#255): the active phase; its set fields are
+     *        added as per-call sampler values.
+     * @return JSON string {tier, session?, force_tool_call?, tools?,
+     *         phase fields?}.
      * @req REQ-IDEN-001
-     * @version 2.14.6 [reviewed]
+     * @version 2.14.8
      */
     std::string build_params_json(const std::string& tier,
                                   const std::string& session_key = "",
                                   bool force_tool_call = false,
-                                  const std::string& only_tool = "");
+                                  const std::string& only_tool = "",
+                                  const std::string& phase = "default");
 
     /**
      * @brief Append an "[engine] iteration N/MAX..." reminder to the
@@ -302,6 +308,32 @@ public:
      * @version 2.0.6-rc16
      */
     void* stream_observer_data() const { return stream_observer_data_; }
+
+    /**
+     * @brief Resolves (tier, phase) to the phase's settings (gh#255).
+     *
+     * nullopt means the tier declares no such phase, so nothing overrides
+     * the tier's own sampler settings.
+     */
+    using PhaseResolver = std::function<std::optional<PhaseConfig>(
+        const std::string& tier, const std::string& phase)>;
+
+    /**
+     * @brief Install the phase resolver (v2.14.8, gh#255).
+     *
+     * The engine installs one that reads its tier info. Without one, no
+     * phase reaches a generation.
+     *
+     * @param resolver Resolver (may be empty).
+     * @req REQ-IDEN-004
+     * @version 2.14.8
+     */
+    void set_phase_resolver(PhaseResolver resolver) {
+        phase_resolver_ = std::move(resolver);
+    }
+
+private:
+    PhaseResolver phase_resolver_;  ///< gh#255: (tier, phase) → settings
 };
 
 } // namespace entropic

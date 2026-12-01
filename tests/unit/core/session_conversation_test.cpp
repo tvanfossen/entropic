@@ -199,7 +199,7 @@ SCENARIO("gh#144: a tier switch seeds the new session's own system prompt",
 // ── gh#165: restoring a session's conversation (v2.13.0) ──────────────
 
 SCENARIO("gh#165: a conversation can be replaced wholesale",
-         "[engine][gh165][session][2.13.0]") {
+         "[engine][gh165][session][2.13.0][REQ-LOOP-010]") {
     GIVEN("a session with history") {
         MockInference mock;
         auto iface = make_mock_interface(mock);
@@ -240,7 +240,7 @@ SCENARIO("gh#165: a conversation can be replaced wholesale",
 }
 
 SCENARIO("gh#165: the RUNNING session refuses replacement, others do not",
-         "[engine][gh165][session][2.13.0]") {
+         "[engine][gh165][session][2.13.0][REQ-LOOP-010]") {
     GIVEN("a run in flight on session A, with concurrency enabled") {
         MockInference mock;
         auto iface = make_mock_interface(mock);

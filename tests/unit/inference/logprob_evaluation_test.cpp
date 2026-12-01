@@ -134,7 +134,7 @@ void activate_backend(LogprobMockBackend& backend) {
 // ── Basic evaluation ──────────────────────────────────────────
 
 SCENARIO("Basic logprob evaluation returns correct structure",
-         "[logprob][evaluation]")
+         "[logprob][evaluation][REQ-INFER-024]")
 {
     GIVEN("an ACTIVE model and a 10-token sequence") {
         LogprobMockBackend backend;
@@ -167,7 +167,7 @@ SCENARIO("Basic logprob evaluation returns correct structure",
 // ── Perplexity computation ────────────────────────────────────
 
 SCENARIO("Perplexity matches manual computation",
-         "[logprob][perplexity]")
+         "[logprob][perplexity][REQ-INFER-024]")
 {
     GIVEN("logprob result from a 10-token evaluation") {
         LogprobMockBackend backend;
@@ -196,7 +196,7 @@ SCENARIO("Perplexity matches manual computation",
 // ── total_logprob ─────────────────────────────────────────────
 
 SCENARIO("total_logprob equals sum of logprobs",
-         "[logprob][total]")
+         "[logprob][total][REQ-INFER-024]")
 {
     GIVEN("a logprob result") {
         LogprobMockBackend backend;
@@ -223,7 +223,7 @@ SCENARIO("total_logprob equals sum of logprobs",
 // ── Minimum sequence ──────────────────────────────────────────
 
 SCENARIO("Minimum sequence (2 tokens) succeeds",
-         "[logprob][minimum]")
+         "[logprob][minimum][REQ-INFER-024]")
 {
     GIVEN("an ACTIVE model") {
         LogprobMockBackend backend;
@@ -245,7 +245,7 @@ SCENARIO("Minimum sequence (2 tokens) succeeds",
 // ── Input validation ──────────────────────────────────────────
 
 SCENARIO("Single token is rejected",
-         "[logprob][validation]")
+         "[logprob][validation][REQ-INFER-024]")
 {
     GIVEN("an ACTIVE model") {
         LogprobMockBackend backend;
@@ -263,7 +263,7 @@ SCENARIO("Single token is rejected",
 }
 
 SCENARIO("Zero tokens is rejected",
-         "[logprob][validation]")
+         "[logprob][validation][REQ-INFER-024]")
 {
     GIVEN("an ACTIVE model") {
         LogprobMockBackend backend;
@@ -282,7 +282,7 @@ SCENARIO("Zero tokens is rejected",
 // ── State validation ──────────────────────────────────────────
 
 SCENARIO("Non-ACTIVE model is rejected",
-         "[logprob][state]")
+         "[logprob][state][REQ-INFER-024]")
 {
     GIVEN("a WARM model") {
         LogprobMockBackend backend;
@@ -348,7 +348,7 @@ SCENARIO("compute_perplexity returns perplexity only",
 // ── Deterministic results ─────────────────────────────────────
 
 SCENARIO("Deterministic results across calls",
-         "[logprob][determinism]")
+         "[logprob][determinism][REQ-INFER-024]")
 {
     GIVEN("an ACTIVE model and a token sequence") {
         LogprobMockBackend backend;

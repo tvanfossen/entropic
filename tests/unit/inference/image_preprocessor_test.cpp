@@ -27,7 +27,7 @@ static std::filesystem::path test_image() {
 
 // ── Valid image processing ──────────────────────────────────
 
-TEST_CASE("Preprocess valid small image", "[preprocessor]") {
+TEST_CASE("Preprocess valid small image", "[preprocessor][REQ-INFER-025]") {
     entropic::ImagePreprocessConfig config;
     entropic::ImagePreprocessor pp(config);
 
@@ -40,7 +40,7 @@ TEST_CASE("Preprocess valid small image", "[preprocessor]") {
     REQUIRE(img.source_path == test_image().string());
 }
 
-TEST_CASE("Image within bounds is not resized", "[preprocessor]") {
+TEST_CASE("Image within bounds is not resized", "[preprocessor][REQ-INFER-025]") {
     entropic::ImagePreprocessConfig config;
     config.max_width = 1280;
     config.max_height = 1280;
@@ -54,7 +54,7 @@ TEST_CASE("Image within bounds is not resized", "[preprocessor]") {
 
 // ── File validation ─────────────────────────────────────────
 
-TEST_CASE("Reject non-existent file", "[preprocessor]") {
+TEST_CASE("Reject non-existent file", "[preprocessor][REQ-INFER-025]") {
     entropic::ImagePreprocessConfig config;
     entropic::ImagePreprocessor pp(config);
 
@@ -63,7 +63,7 @@ TEST_CASE("Reject non-existent file", "[preprocessor]") {
         std::runtime_error);
 }
 
-TEST_CASE("Reject file exceeding max size", "[preprocessor]") {
+TEST_CASE("Reject file exceeding max size", "[preprocessor][REQ-INFER-025]") {
     entropic::ImagePreprocessConfig config;
     config.max_file_size = 1; // 1 byte — any real file exceeds this
     entropic::ImagePreprocessor pp(config);
@@ -73,7 +73,7 @@ TEST_CASE("Reject file exceeding max size", "[preprocessor]") {
         std::runtime_error);
 }
 
-TEST_CASE("Reject non-image file", "[preprocessor]") {
+TEST_CASE("Reject non-image file", "[preprocessor][REQ-INFER-025]") {
     entropic::ImagePreprocessConfig config;
     entropic::ImagePreprocessor pp(config);
 
@@ -90,7 +90,7 @@ TEST_CASE("Reject non-image file", "[preprocessor]") {
 
 // ── Buffer processing ───────────────────────────────────────
 
-TEST_CASE("Preprocess from memory buffer", "[preprocessor]") {
+TEST_CASE("Preprocess from memory buffer", "[preprocessor][REQ-INFER-025]") {
     entropic::ImagePreprocessConfig config;
     entropic::ImagePreprocessor pp(config);
 
@@ -113,7 +113,7 @@ TEST_CASE("Preprocess from memory buffer", "[preprocessor]") {
 // ── Resize ──────────────────────────────────────────────────
 
 TEST_CASE("Resize triggers when image exceeds max dims",
-          "[preprocessor]") {
+          "[preprocessor][REQ-INFER-025]") {
     entropic::ImagePreprocessConfig config;
     config.max_width = 50;
     config.max_height = 50;
@@ -126,7 +126,7 @@ TEST_CASE("Resize triggers when image exceeds max dims",
     REQUIRE_FALSE(img.pixel_data.empty());
 }
 
-TEST_CASE("Resize preserves aspect ratio", "[preprocessor]") {
+TEST_CASE("Resize preserves aspect ratio", "[preprocessor][REQ-INFER-025]") {
     entropic::ImagePreprocessConfig config;
     config.max_width = 50;
     config.max_height = 80;

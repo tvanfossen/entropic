@@ -20,7 +20,7 @@ using entropic::any_message_has_images;
 using entropic::ContentPartType;
 using entropic::parse_messages_json;
 
-SCENARIO("parse_messages_json: text-only string content", "[v2.1.8][messages_json]") {
+SCENARIO("parse_messages_json: text-only string content", "[v2.1.8][messages_json][REQ-TYPE-006]") {
     GIVEN("a JSON array with a single string-content message") {
         const char* j = R"([{"role":"user","content":"hello"}])";
         WHEN("parsed") {
@@ -112,7 +112,7 @@ SCENARIO("parse_messages_json: NULL input returns empty", "[v2.1.8][messages_jso
     }
 }
 
-SCENARIO("any_message_has_images: detects across multiple messages", "[v2.1.8][messages_json]") {
+SCENARIO("any_message_has_images: detects across multiple messages", "[v2.1.8][messages_json][REQ-TYPE-006]") {
     GIVEN("two text-only messages and one with an image") {
         const char* j = R"([
             {"role":"system","content":"be helpful"},

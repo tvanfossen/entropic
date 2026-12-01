@@ -102,7 +102,7 @@ fs::path make_repo(const std::string& tag) {
 }  // namespace
 
 SCENARIO("gh#166: two workspaces resolve one relative path to two roots",
-         "[api][workspace][gh166][v2.13.0]") {
+         "[api][workspace][gh166][v2.13.0][REQ-MCP-027]") {
     // Configured the way the pre-2.13 SHIPPED default configured a handle:
     // `mcp.filesystem.allow_outside_root: true`. The first cut of this
     // scenario used a bare `{"log_level":"WARN"}` handle, where the flag
@@ -280,7 +280,7 @@ SCENARIO("gh#166: two bound sessions dispatching AT THE SAME TIME each "
 }
 
 SCENARIO("gh#166: rebinding a session that already has messages is refused",
-         "[api][workspace][gh166][v2.13.0]") {
+         "[api][workspace][gh166][v2.13.0][REQ-MCP-027]") {
     WsHandle h;
     REQUIRE(h.ok);
     auto repo_a = make_repo("rebind_a");
@@ -332,7 +332,7 @@ SCENARIO("gh#166: rebinding a session that already has messages is refused",
 }
 
 SCENARIO("gh#166: workspace API guards are typed",
-         "[api][workspace][gh166][v2.13.0]") {
+         "[api][workspace][gh166][v2.13.0][REQ-MCP-027]") {
     GIVEN("a null handle") {
         CHECK(entropic_workspace_create(nullptr, "w", "/tmp")
               == ENTROPIC_ERROR_INVALID_HANDLE);

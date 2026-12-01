@@ -181,6 +181,72 @@ private:
     std::string previous_;  ///< Key restored on destruction
 };
 
+/// @brief gh#177: separates a session key from a child's part of a scope.
+inline constexpr char kStateScopeSep = '\x1f';
+
+/**
+ * @brief Whether `scope` is `key` itself or a scope nested under it.
+ * @param scope A state scope.
+ * @param key A session key (or a parent scope).
+ * @return True for `key` and for `key` + kStateScopeSep + anything.
+ * @req REQ-LOOP-009
+ * @version 2.14.8
+ */
+inline bool scope_is_under(const std::string& scope, const std::string& key) {
+    return scope == key
+        || (scope.size() > key.size() && scope.compare(0, key.size(), key) == 0
+            && scope[key.size()] == kStateScopeSep);
+}
+
+/**
+ * @brief The state scope of the call on this thread (gh#177, v2.14.8).
+ *
+ * The key a loop's own state lives under: the session key at the root, a
+ * per-child key inside a delegation (LoopContext::state_scope). The todo
+ * list keys by this; the filesystem read tracker keeps the session key,
+ * so a child's read still satisfies its parent's write.
+ *
+ * @return The published state scope, else current_run_session().
+ * @req REQ-LOOP-009
+ * @version 2.14.8
+ */
+ENTROPIC_EXPORT std::string current_state_scope();
+
+/**
+ * @brief RAII publication of a call's state scope to its own thread.
+ *
+ * Restores the previous value on destruction, like RunSessionScope.
+ *
+ * @return An RAII guard binding this thread to `scope`.
+ * @req REQ-LOOP-009
+ * @version 2.14.8
+ */
+class ENTROPIC_EXPORT RunStateScope {
+public:
+    /**
+     * @brief Publish `scope` as this thread's state scope.
+     * @param scope State scope ("" = the session key).
+     * @return n/a (constructor).
+     * @req REQ-LOOP-009
+     * @version 2.14.8
+     */
+    explicit RunStateScope(std::string scope);
+
+    /**
+     * @brief Restore the previously published scope.
+     * @return n/a (destructor).
+     * @req REQ-LOOP-009
+     * @version 2.14.8
+     */
+    ~RunStateScope();
+
+    RunStateScope(const RunStateScope&) = delete;
+    RunStateScope& operator=(const RunStateScope&) = delete;
+
+private:
+    std::string previous_;  ///< Scope restored on destruction
+};
+
 /// @brief Signature of a run's stream-chunk sink (gh#208, v2.14.2).
 using RunStreamFn = void (*)(const char* chunk, size_t len, void* user_data);
 

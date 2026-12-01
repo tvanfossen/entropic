@@ -60,7 +60,7 @@ void cleanup_dir(const std::filesystem::path& dir_path) {
 } // anonymous namespace
 
 SCENARIO("Register grammar from in-memory string",
-         "[grammar][registry][register]")
+         "[grammar][registry][register][REQ-INFER-007]")
 {
     GIVEN("an empty registry") {
         entropic::GrammarRegistry reg;
@@ -87,7 +87,7 @@ SCENARIO("Register grammar from in-memory string",
 }
 
 SCENARIO("Duplicate key registration fails",
-         "[grammar][registry][register]")
+         "[grammar][registry][register][REQ-INFER-007]")
 {
     GIVEN("a registry with 'test' registered") {
         entropic::GrammarRegistry reg;
@@ -108,7 +108,7 @@ SCENARIO("Duplicate key registration fails",
 }
 
 SCENARIO("Invalid grammar registered with error metadata",
-         "[grammar][registry][validate]")
+         "[grammar][registry][validate][REQ-INFER-007]")
 {
     GIVEN("an empty registry") {
         entropic::GrammarRegistry reg;
@@ -185,7 +185,7 @@ SCENARIO("Get nonexistent key returns empty string",
 }
 
 SCENARIO("Validate accepts well-formed GBNF",
-         "[grammar][validate]")
+         "[grammar][validate][REQ-INFER-007]")
 {
     THEN("valid grammar returns empty string") {
         REQUIRE(entropic::GrammarRegistry::validate(VALID_GBNF).empty());
@@ -193,7 +193,7 @@ SCENARIO("Validate accepts well-formed GBNF",
 }
 
 SCENARIO("Validate rejects malformed GBNF",
-         "[grammar][validate]")
+         "[grammar][validate][REQ-INFER-007]")
 {
     THEN("invalid grammar returns non-empty error") {
         auto err = entropic::GrammarRegistry::validate(INVALID_GBNF);
@@ -256,7 +256,7 @@ SCENARIO("Clear removes all grammars",
 }
 
 SCENARIO("Load bundled grammars from directory",
-         "[grammar][registry][bundled]")
+         "[grammar][registry][bundled][REQ-INFER-007]")
 {
     auto test_dir = std::filesystem::temp_directory_path()
                     / "entropic_grammar_test";
@@ -317,7 +317,7 @@ SCENARIO("Load bundled from nonexistent directory",
 }
 
 SCENARIO("Register grammar from file",
-         "[grammar][registry][file]")
+         "[grammar][registry][file][REQ-INFER-007]")
 {
     auto test_dir = std::filesystem::temp_directory_path()
                     / "entropic_grammar_file_test";
@@ -368,7 +368,7 @@ SCENARIO("Register from nonexistent file fails",
 }
 
 SCENARIO("Concurrent register and get are thread-safe",
-         "[grammar][registry][thread]")
+         "[grammar][registry][thread][REQ-INFER-007]")
 {
     GIVEN("an empty registry") {
         entropic::GrammarRegistry reg;

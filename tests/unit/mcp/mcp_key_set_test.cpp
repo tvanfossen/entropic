@@ -11,7 +11,7 @@
 
 using namespace entropic;
 
-TEST_CASE("MCPKeySet empty denies all", "[mcp][key_set]") {
+TEST_CASE("MCPKeySet empty denies all", "[mcp][key_set][REQ-MCP-010]") {
     MCPKeySet ks;
     REQUIRE_FALSE(ks.has_access("filesystem.read_file",
                                 MCPAccessLevel::READ));
@@ -35,7 +35,7 @@ TEST_CASE("MCPKeySet exact match WRITE", "[mcp][key_set]") {
 }
 
 TEST_CASE("MCPKeySet READ does not authorize WRITE",
-          "[mcp][key_set]") {
+          "[mcp][key_set][REQ-MCP-010]") {
     MCPKeySet ks;
     ks.grant("filesystem.*", MCPAccessLevel::READ);
     REQUIRE(ks.has_access("filesystem.read_file",
@@ -44,7 +44,7 @@ TEST_CASE("MCPKeySet READ does not authorize WRITE",
                                 MCPAccessLevel::WRITE));
 }
 
-TEST_CASE("MCPKeySet WRITE implies READ", "[mcp][key_set]") {
+TEST_CASE("MCPKeySet WRITE implies READ", "[mcp][key_set][REQ-MCP-010]") {
     MCPKeySet ks;
     ks.grant("filesystem.*", MCPAccessLevel::WRITE);
     REQUIRE(ks.has_access("filesystem.read_file",
@@ -73,7 +73,7 @@ TEST_CASE("MCPKeySet full wildcard match", "[mcp][key_set]") {
 }
 
 TEST_CASE("MCPKeySet most specific wins: exact over wildcard",
-          "[mcp][key_set]") {
+          "[mcp][key_set][REQ-MCP-010]") {
     MCPKeySet ks;
     ks.grant("filesystem.*", MCPAccessLevel::READ);
     ks.grant("filesystem.write_file", MCPAccessLevel::WRITE);
@@ -84,7 +84,7 @@ TEST_CASE("MCPKeySet most specific wins: exact over wildcard",
 }
 
 TEST_CASE("MCPKeySet most specific wins: server over full",
-          "[mcp][key_set]") {
+          "[mcp][key_set][REQ-MCP-010]") {
     MCPKeySet ks;
     ks.grant("*", MCPAccessLevel::READ);
     ks.grant("filesystem.*", MCPAccessLevel::WRITE);
@@ -154,7 +154,7 @@ TEST_CASE("MCPKeySet clear removes all", "[mcp][key_set]") {
     REQUIRE(ks.size() == 0);
 }
 
-TEST_CASE("MCPKeySet serialize roundtrip", "[mcp][key_set]") {
+TEST_CASE("MCPKeySet serialize roundtrip", "[mcp][key_set][REQ-MCP-010]") {
     MCPKeySet ks;
     ks.grant("filesystem.*", MCPAccessLevel::WRITE);
     ks.grant("git.status", MCPAccessLevel::READ);
@@ -187,7 +187,7 @@ TEST_CASE("MCPKeySet deserialize invalid JSON",
 }
 
 TEST_CASE("MCPKeySet deserialize skips invalid entries",
-          "[mcp][key_set]") {
+          "[mcp][key_set][REQ-MCP-010]") {
     auto json = R"([
         {"pattern": "filesystem.*", "level": "WRITE"},
         {"pattern": "bad_entry"},

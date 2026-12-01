@@ -49,7 +49,7 @@ std::vector<entropic::Message> one_turn(const std::string& content) {
 }  // namespace
 
 TEST_CASE("gh#108 MTP guards: out-of-envelope requests fail loud",
-          "[model][gh108][mtp][guards]") {
+          "[model][gh108][mtp][guards][REQ-INFER-015]") {
     auto target = gh87verify::model_path("gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf");
     auto head = gh87verify::model_path("mtp-gemma-4-E4B-it.gguf");
     if (!std::filesystem::is_regular_file(target)) {
@@ -228,7 +228,7 @@ TEST_CASE("gh#108 MTP greedy holds across a multi-turn context",
 }
 
 TEST_CASE("gh#108 MTP + flash attention succeeds (v2.9.3, upstream #25148)",
-          "[model][gh108][mtp][flash]") {
+          "[model][gh108][mtp][flash][REQ-INFER-015]") {
     auto target = gh87verify::model_path("gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf");
     auto head = gh87verify::model_path("mtp-gemma-4-E4B-it.gguf");
     if (!std::filesystem::is_regular_file(target) ||
@@ -265,7 +265,7 @@ TEST_CASE("gh#108 MTP + flash attention succeeds (v2.9.3, upstream #25148)",
 
 TEST_CASE("gh#108 MTP + flash + q4 KV succeeds on E4B QAT Q4 "
           "(the target consumer config)",
-          "[model][gh108][mtp][flash]") {
+          "[model][gh108][mtp][flash][REQ-INFER-015]") {
     // This is the exact config gh#108 asked for: Gemma-4 E4B Q2-mobile
     // (TQ2_0 QAT) + MTP + flash_attn + quantized (q4_0) KV + windowed SWA
     // (already the build_cparams default since v2.9.2). Quantized KV cache
@@ -305,7 +305,7 @@ TEST_CASE("gh#108 MTP + flash + q4 KV succeeds on E4B QAT Q4 "
 }
 
 TEST_CASE("gh#108 MTP is lossless at temperature>0 (empirical distribution check)",
-          "[model][gh108][mtp][temperature]") {
+          "[model][gh108][mtp][temperature][REQ-INFER-016]") {
     // Regression tripwire for the mtp_envelope.h v2.9.4 point-mass proof: if a
     // future extern/llama.cpp pin bump changes the MTP draft() to honor
     // cur_p->selected instead of data[0] (making the proposal genuinely

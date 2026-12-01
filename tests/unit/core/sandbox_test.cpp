@@ -331,7 +331,7 @@ TEST_CASE("ScopedSandbox no-op when swap_fn is null", "[sandbox][scoped]") {
 }
 
 TEST_CASE("gh#160: next_delegation_id never repeats",
-          "[sandbox][gh160][v2.13.0]") {
+          "[sandbox][gh160][v2.13.0][REQ-DELEG-005]") {
     ScopedHome home;
     auto project = make_temp_project(false);
     SandboxManager mgr(project);

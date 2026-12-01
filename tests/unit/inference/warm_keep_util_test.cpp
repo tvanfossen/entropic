@@ -22,7 +22,7 @@ using entropic::common_prefix_len;
 using entropic::warm_keep_cut;
 using Toks = std::vector<int>;
 
-TEST_CASE("common_prefix_len matches leading tokens", "[gh96][warm_keep]") {
+TEST_CASE("common_prefix_len matches leading tokens", "[gh96][warm_keep][REQ-INFER-017]") {
     CHECK(common_prefix_len(Toks{}, Toks{}) == 0u);
     CHECK(common_prefix_len(Toks{1, 2, 3}, Toks{}) == 0u);
     CHECK(common_prefix_len(Toks{1, 2, 3}, Toks{9, 9}) == 0u);
@@ -34,7 +34,7 @@ TEST_CASE("common_prefix_len matches leading tokens", "[gh96][warm_keep]") {
 }
 
 TEST_CASE("warm_keep_cut: happy path reuses the shared prefix",
-          "[gh96][warm_keep]") {
+          "[gh96][warm_keep][REQ-INFER-017]") {
     // Resident = prior prompt; incoming = prior prompt + appended delta.
     Toks resident{10, 11, 12, 13};          // 4 tokens resident in KV
     Toks incoming{10, 11, 12, 13, 20, 21};  // same prefix + 2 new
@@ -54,7 +54,7 @@ TEST_CASE("warm_keep_cut: divergence mid-history caps reuse at the cut",
 }
 
 TEST_CASE("warm_keep_cut: no shared prefix falls back (tier/system swap)",
-          "[gh96][warm_keep]") {
+          "[gh96][warm_keep][REQ-INFER-017]") {
     Toks resident{10, 11, 12};
     Toks incoming{77, 78, 79};  // different system prompt → diverges at 0
     CHECK(warm_keep_cut(resident, incoming, /*pos_max=*/2) == 0u);
@@ -74,7 +74,7 @@ TEST_CASE("warm_keep_cut: occupancy gate catches out-of-band KV wipe",
 }
 
 TEST_CASE("warm_keep_cut: degenerate inputs fall back",
-          "[gh96][warm_keep]") {
+          "[gh96][warm_keep][REQ-INFER-017]") {
     CHECK(warm_keep_cut(Toks{}, Toks{1, 2}, 5) == 0u);          // no resident
     CHECK(warm_keep_cut(Toks{1}, Toks{1}, 0) == 0u);            // incoming < 2
     CHECK(warm_keep_cut(Toks{1, 2}, Toks{1}, 1) == 0u);        // incoming < 2
@@ -86,4 +86,30 @@ TEST_CASE("warm_keep_cut: identical sequence still decodes the last token",
     // logits are recomputed for sampling (never reuse the entire sequence).
     Toks seq{10, 11, 12, 13};
     CHECK(warm_keep_cut(seq, seq, /*pos_max=*/3) == 3u);  // size 4 → cut 3
+}
+
+// v2.15.0: a reuse is valid only while the KV still holds the positions the
+// first decoded token attends to (llama.cpp server_prompt::get_reuse).
+TEST_CASE("v2.15.0: swa_reuse_ok mirrors upstream's SWA reuse rule",
+          "[warm_keep][swa][2.15.0][REQ-INFER-017]") {
+    // Plain KV (n_swa = 0): everything from 0 is held.
+    CHECK(entropic::swa_reuse_ok(784, 0, 0));
+    // Windowed SWA, window 512, after a 7155-token prefill: the cache holds
+    // roughly the last window, so pos_min is near the end.
+    CHECK_FALSE(entropic::swa_reuse_ok(784, 6600, 512));   // the gh#254 failure
+    // Append-only turn: the cut is at the tail, inside the held window.
+    // The window always keeps positions > pos_max - n_swa: 7154-512+1 = 6643.
+    CHECK(entropic::swa_reuse_ok(7155, 6643, 512));
+    // Boundary: thold = cut - n_swa + 2; valid only when pos_min < thold.
+    CHECK(entropic::swa_reuse_ok(1000, 489, 512));          // thold 490
+    CHECK_FALSE(entropic::swa_reuse_ok(1000, 490, 512));
+    // Recurrent/hybrid pass n_swa = 0: one held position (pos_min = pos_max),
+    // so only an append past it is valid.
+    CHECK(entropic::swa_reuse_ok(901, 900, 0));
+    CHECK_FALSE(entropic::swa_reuse_ok(900, 900, 0));
+    // A short history inside the window: the cache holds everything from 0
+    // (upstream accepts pos_min == 0), even though the threshold clamps to 0.
+    CHECK(entropic::swa_reuse_ok(55, 0, 512));
+    // Empty sequence: nothing to reuse.
+    CHECK_FALSE(entropic::swa_reuse_ok(10, -1, 0));
 }

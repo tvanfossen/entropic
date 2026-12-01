@@ -73,7 +73,7 @@ struct Sink {
 }  // namespace
 
 SCENARIO("gh#108 the adapter a gemma4 tier resolves to strips its own marker",
-         "[inference][adapter][gh108][thinking]")
+         "[inference][adapter][gh108][thinking][REQ-INFER-011]")
 {
     GIVEN("the adapter created for adapter name 'gemma4'") {
         auto adapter = create_adapter("gemma4", "lead", "");
@@ -118,7 +118,7 @@ SCENARIO("gh#108 the adapter a gemma4 tier resolves to strips its own marker",
 }
 
 SCENARIO("gh#108 the gemma4 adapter and the stream filter agree on markers",
-         "[inference][adapter][gh108][thinking]")
+         "[inference][adapter][gh108][thinking][REQ-INFER-011]")
 {
     // The buffered strip and the live filter drifting apart is exactly how
     // v2.10.0 shipped a fix for the wrong marker. Single source of truth.
@@ -144,7 +144,7 @@ SCENARIO("gh#108 the gemma4 adapter and the stream filter agree on markers",
 }
 
 SCENARIO("gh#108 StreamThinkFilter suppresses the family's marker live",
-         "[inference][streaming][gh108][thinking]")
+         "[inference][streaming][gh108][thinking][REQ-INFER-011]")
 {
     // This filter is the ONLY defense on the agent-loop streaming path:
     // ResponseGenerator::generate_streaming builds result.content from its own

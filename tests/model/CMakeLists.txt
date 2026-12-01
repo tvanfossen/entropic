@@ -198,10 +198,42 @@ set_tests_properties(model/test-v2147-todo-anchor PROPERTIES TIMEOUT 480)
 # v2.14.7 (gh#235): a CPU handle with MTP and a GPU handle generate at once.
 add_model_test(test-v2147-two-devices test_v2147_two_devices.cpp)
 set_tests_properties(model/test-v2147-two-devices PROPERTIES TIMEOUT 900)
+# v2.14.8 (gh#258): was a hidden unit case; now a gate runs it.
+add_model_test(test-gh58-two-gpu-handles test_gh58_two_gpu_handles.cpp)
+set_tests_properties(model/test-gh58-two-gpu-handles PROPERTIES TIMEOUT 480)
 set_tests_properties(model/test-v2147-length-loop PROPERTIES TIMEOUT 480)
-# v2.14.7 (gh#241): an AUTO tools turn arms the lazy tool-call grammar.
+# v2.14.8 (gh#255): a phase switched mid-run reaches the backend.
+add_model_test(test-v2148-phase-apply test_v2148_phase_apply.cpp)
+set_tests_properties(model/test-v2148-phase-apply PROPERTIES TIMEOUT 480)
+# v2.14.8 (gh#257): bash_commands enforced across turns.
+add_model_test(test-v2148-bash-commands test_v2148_bash_commands.cpp)
+set_tests_properties(model/test-v2148-bash-commands PROPERTIES TIMEOUT 480)
+# v2.14.8 (gh#221): a mismatched MTP head is a typed error, not an abort.
+add_model_test(test-v2148-mtp-head-mismatch test_v2148_mtp_head_mismatch.cpp)
+set_tests_properties(model/test-v2148-mtp-head-mismatch PROPERTIES TIMEOUT 480)
+# v2.14.8 (gh#146): saved KV state carries and checks a header.
+add_model_test(test-v2148-state-header test_v2148_state_header.cpp)
+set_tests_properties(model/test-v2148-state-header PROPERTIES TIMEOUT 480)
+# v2.14.8 (gh#185): a routed lead honours its identity's loop limits.
+add_model_test(test-v2148-routed-overrides test_v2148_routed_overrides.cpp)
+set_tests_properties(model/test-v2148-routed-overrides PROPERTIES TIMEOUT 480)
+# v2.14.8 (gh#191): a lead's completion summary is a reply, not a report.
+add_model_test(test-v2148-complete-voice test_v2148_complete_voice.cpp)
+set_tests_properties(model/test-v2148-complete-voice PROPERTIES TIMEOUT 900)
+# v2.14.8 (gh#241): an AUTO tools turn arms the lazy tool-call grammar.
 add_model_test(test-v2148-lazy-tool-grammar test_v2148_lazy_tool_grammar.cpp)
 set_tests_properties(model/test-v2148-lazy-tool-grammar PROPERTIES TIMEOUT 600)
+# v2.14.8 (gh#177): a delegated child's todo list is its own.
+add_model_test(test-v2148-child-todo-scope test_v2148_child_todo_scope.cpp)
+set_tests_properties(model/test-v2148-child-todo-scope PROPERTIES TIMEOUT 900)
+# v2.15.0 (gh#242): a loaded backend reports its device memory.
+add_model_test(test-v2150-vram-bytes test_v2150_vram_bytes.cpp)
+add_model_test(test-v2150-reread-bounded test_v2150_reread_bounded.cpp)
+add_model_test(test-v2150-require-tool-call-frontmatter test_v2150_require_tool_call_frontmatter.cpp)
+add_model_test(test-v2150-run-opts-schema test_v2150_run_opts_schema.cpp)
+add_model_test(test-v2150-crash-resume test_v2150_crash_resume.cpp)
+target_link_libraries(test-v2150-crash-resume PRIVATE SQLite::SQLite3)  # reads the db directly
+set_tests_properties(model/test-v2150-vram-bytes PROPERTIES TIMEOUT 300)
 add_model_test(test-v2146-gemma4-required-grammar
                test_v2146_gemma4_required_grammar.cpp)
 target_link_libraries(test-v2146-gemma4-required-grammar PRIVATE llama)

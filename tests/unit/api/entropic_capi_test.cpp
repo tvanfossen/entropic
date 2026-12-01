@@ -60,13 +60,13 @@ struct CreatedOnlyHandle {
 // ── Lifecycle + utilities ───────────────────────────────────────────
 
 TEST_CASE("entropic_create rejects NULL out-pointer",
-          "[v2.3.10][entropic_capi][lifecycle]") {
+          "[v2.3.10][entropic_capi][lifecycle][REQ-API-002]") {
     auto rc = entropic_create(nullptr);
     REQUIRE(rc == ENTROPIC_ERROR_INVALID_ARGUMENT);
 }
 
 TEST_CASE("entropic_destroy on NULL is a no-op",
-          "[v2.3.10][entropic_capi][lifecycle]") {
+          "[v2.3.10][entropic_capi][lifecycle][REQ-API-002]") {
     entropic_destroy(nullptr);
     SUCCEED();
 }
@@ -84,7 +84,7 @@ TEST_CASE("entropic_api_version returns positive integer",
 }
 
 TEST_CASE("entropic_alloc / entropic_free round-trip",
-          "[v2.3.10][entropic_capi][lifecycle]") {
+          "[v2.3.10][entropic_capi][lifecycle][REQ-API-008]") {
     void* p = entropic_alloc(64);
     REQUIRE(p != nullptr);
     // touch the memory to ensure it is writable
@@ -111,7 +111,7 @@ TEST_CASE("entropic_seconds_since_last_activity returns 0 on unconfigured handle
 // ── Configure ────────────────────────────────────────────────────────
 
 TEST_CASE("entropic_configure rejects NULL handle",
-          "[v2.3.10][entropic_capi][configure]") {
+          "[v2.3.10][entropic_capi][configure][REQ-API-004]") {
     auto rc = entropic_configure(nullptr, R"({"log_level":"WARN"})");
     REQUIRE(rc == ENTROPIC_ERROR_INVALID_HANDLE);
 }
@@ -144,7 +144,7 @@ TEST_CASE("entropic_configure_from_file rejects NULL path",
 }
 
 TEST_CASE("entropic_configure_from_file rejects missing file",
-          "[v2.3.10][entropic_capi][configure]") {
+          "[v2.3.10][entropic_capi][configure][REQ-API-004]") {
     CreatedOnlyHandle h;
     auto rc = entropic_configure_from_file(
         h, "/tmp/does-not-exist-entropic-capi-test.yaml");
@@ -160,14 +160,14 @@ TEST_CASE("entropic_configure_dir rejects NULL handle",
 // ── Generation entry points (NULL paths only — never run a model) ───
 
 TEST_CASE("entropic_run rejects NULL handle",
-          "[v2.3.10][entropic_capi][run]") {
+          "[v2.3.10][entropic_capi][run][REQ-API-009]") {
     char* out = nullptr;
     auto rc = entropic_run(nullptr, "hello", &out);
     REQUIRE(rc == ENTROPIC_ERROR_INVALID_HANDLE);
 }
 
 TEST_CASE("entropic_run on unconfigured handle returns INVALID_STATE",
-          "[v2.3.10][entropic_capi][run]") {
+          "[v2.3.10][entropic_capi][run][REQ-API-009]") {
     CreatedOnlyHandle h;
     char* out = nullptr;
     auto rc = entropic_run(h, "hello", &out);
@@ -175,7 +175,7 @@ TEST_CASE("entropic_run on unconfigured handle returns INVALID_STATE",
 }
 
 TEST_CASE("entropic_run_streaming rejects NULL handle",
-          "[v2.3.10][entropic_capi][run]") {
+          "[v2.3.10][entropic_capi][run][REQ-API-009]") {
     auto cb = [](const char*, size_t, void*) {};
     auto rc = entropic_run_streaming(nullptr, "hi", cb, nullptr, nullptr);
     REQUIRE(rc == ENTROPIC_ERROR_INVALID_HANDLE);
@@ -242,7 +242,7 @@ TEST_CASE("entropic_set_stream_observer rejects NULL handle",
 }
 
 TEST_CASE("entropic_set_stream_observer succeeds on created handle (pre-configure stash)",
-          "[v2.3.10][entropic_capi][observers]") {
+          "[v2.3.10][entropic_capi][observers][REQ-API-010]") {
     CreatedOnlyHandle h;
     auto cb = [](const char*, size_t, void*) {};
     REQUIRE(entropic_set_stream_observer(h, cb, nullptr) == ENTROPIC_OK);
@@ -256,7 +256,7 @@ TEST_CASE("entropic_set_state_observer rejects NULL handle",
 }
 
 TEST_CASE("entropic_set_state_observer stashes on unconfigured handle",
-          "[v2.3.10][entropic_capi][observers]") {
+          "[v2.3.10][entropic_capi][observers][REQ-API-010]") {
     CreatedOnlyHandle h;
     auto cb = [](int, void*) {};
     REQUIRE(entropic_set_state_observer(h, cb, nullptr) == ENTROPIC_OK);
@@ -271,7 +271,7 @@ TEST_CASE("entropic_set_critique_callbacks rejects NULL handle",
 }
 
 TEST_CASE("entropic_set_critique_callbacks stashes on unconfigured handle",
-          "[v2.3.10][entropic_capi][observers]") {
+          "[v2.3.10][entropic_capi][observers][REQ-API-010]") {
     CreatedOnlyHandle h;
     auto start = [](void*) {};
     auto end = [](void*) {};
@@ -287,7 +287,7 @@ TEST_CASE("entropic_set_queue_observer rejects NULL handle",
 }
 
 TEST_CASE("entropic_set_queue_observer stashes on unconfigured handle",
-          "[v2.3.10][entropic_capi][observers]") {
+          "[v2.3.10][entropic_capi][observers][REQ-API-010]") {
     CreatedOnlyHandle h;
     auto cb = [](const char*, size_t, void*) {};
     REQUIRE(entropic_set_queue_observer(h, cb, nullptr) == ENTROPIC_OK);
@@ -300,7 +300,7 @@ TEST_CASE("entropic_set_delegation_callbacks rejects NULL handle",
 }
 
 TEST_CASE("entropic_set_delegation_callbacks succeeds on created handle",
-          "[v2.3.10][entropic_capi][observers]") {
+          "[v2.3.10][entropic_capi][observers][REQ-API-010]") {
     CreatedOnlyHandle h;
     REQUIRE(entropic_set_delegation_callbacks(h, nullptr, nullptr, nullptr)
             == ENTROPIC_OK);
@@ -1904,7 +1904,7 @@ TEST_CASE("entropic_seconds_since_last_activity on configured handle returns >=0
 // exception (via REQUIRE_NOTHROW) instead of swallowing after the fact.
 
 TEST_CASE("entropic_configure_dir on a tmp dir runs the loader path",
-          "[v2.3.10][entropic_capi][configure][configured]") {
+          "[v2.3.10][entropic_capi][configure][configured][REQ-API-004]") {
     CreatedOnlyHandle h;
     auto tmp = std::filesystem::temp_directory_path() /
                ("entropic_capi_cfg_dir_" + std::to_string(getpid()));
@@ -1915,7 +1915,7 @@ TEST_CASE("entropic_configure_dir on a tmp dir runs the loader path",
 }
 
 TEST_CASE("entropic_configure_dir with empty string path returns an error code, not an exception",
-          "[v2.3.10][entropic_capi][configure][configured][gh74]") {
+          "[v2.3.10][entropic_capi][configure][configured][gh74][REQ-ABI-002]") {
     CreatedOnlyHandle h;
     entropic_error_t rc = ENTROPIC_OK;
     REQUIRE_NOTHROW(rc = entropic_configure_dir(h, ""));
@@ -1924,7 +1924,7 @@ TEST_CASE("entropic_configure_dir with empty string path returns an error code, 
 }
 
 TEST_CASE("entropic_configure_dir on /dev/null subpath returns an error, not an exception",
-          "[v2.3.10][entropic_capi][configure][configured][gh74]") {
+          "[v2.3.10][entropic_capi][configure][configured][gh74][REQ-ABI-002]") {
     CreatedOnlyHandle h;
     entropic_error_t rc = ENTROPIC_OK;
     // /dev/null is a character device; any subdirectory create fails
@@ -3947,7 +3947,7 @@ std::string gh154_config(const std::string& grammar_stem) {
 
 TEST_CASE("gh#154 a tier grammar stem that cannot resolve YET still "
           "configures",
-          "[v2.13.0][entropic_capi][configure][gh154]") {
+          "[v2.13.0][entropic_capi][configure][gh154][REQ-INFER-007]") {
     // gh#154 follow-up: the configure-time REFUSAL is withdrawn, because
     // it made a documented C API workflow impossible.
     // `entropic_grammar_register` and `entropic_grammar_register_file`
@@ -3971,7 +3971,7 @@ TEST_CASE("gh#154 a tier grammar stem that cannot resolve YET still "
 }
 
 TEST_CASE("gh#154 a tier grammar stem that resolves still configures",
-          "[v2.13.0][entropic_capi][configure][gh154]") {
+          "[v2.13.0][entropic_capi][configure][gh154][REQ-INFER-007]") {
     // The control. Without it "reject every tier grammar" would pass the
     // case above. constitutional_critique.gbnf is the bundled grammar, so
     // this stem resolves from the data dir exactly as production does.
@@ -4024,7 +4024,7 @@ TEST_CASE("gh#154 entropic_metrics_json carries a generations array",
 // ── gh#164 (v2.13.0): entropic_release_model ────────────────────────
 
 TEST_CASE("gh#164 entropic_release_model rejects a NULL handle",
-          "[v2.13.0][entropic_capi][residency][gh164]") {
+          "[v2.13.0][entropic_capi][residency][gh164][REQ-INFER-019]") {
     CHECK(entropic_release_model(nullptr, nullptr)
           == ENTROPIC_ERROR_INVALID_HANDLE);
     CHECK(entropic_release_model(nullptr, "lead")
@@ -4032,14 +4032,14 @@ TEST_CASE("gh#164 entropic_release_model rejects a NULL handle",
 }
 
 TEST_CASE("gh#164 entropic_release_model needs a configured engine",
-          "[v2.13.0][entropic_capi][residency][gh164]") {
+          "[v2.13.0][entropic_capi][residency][gh164][REQ-INFER-019]") {
     CreatedOnlyHandle h;
     REQUIRE(h.h != nullptr);
     CHECK(entropic_release_model(h, nullptr) == ENTROPIC_ERROR_INVALID_STATE);
 }
 
 TEST_CASE("gh#164 entropic_release_model names an unknown tier",
-          "[v2.13.0][entropic_capi][residency][gh164]") {
+          "[v2.13.0][entropic_capi][residency][gh164][REQ-INFER-019]") {
     CreatedOnlyHandle h;
     REQUIRE(h.h != nullptr);
     REQUIRE(entropic_configure(h, R"({"log_level":"WARN"})") == ENTROPIC_OK);
@@ -4054,7 +4054,7 @@ TEST_CASE("gh#164 entropic_release_model names an unknown tier",
 }
 
 TEST_CASE("gh#164 entropic_release_model refuses to unload mid-turn",
-          "[v2.13.0][entropic_capi][residency][gh164]") {
+          "[v2.13.0][entropic_capi][residency][gh164][REQ-INFER-019]") {
     // swap_mutex_ does not serialize generation (orchestrator.h), so an
     // unload during a decode frees the llama_context out from under it.
     // The claim is the same one the six run entry points take, so the
@@ -4075,7 +4075,7 @@ TEST_CASE("gh#164 entropic_release_model refuses to unload mid-turn",
 }
 
 TEST_CASE("gh#158 entropic_interrupt_session targets exactly one run",
-          "[v2.13.0][entropic_capi][concurrency][gh158]") {
+          "[v2.13.0][entropic_capi][concurrency][gh158][REQ-LOOP-009]") {
     // `entropic_interrupt` means every run on the handle; this means that
     // one. Against v2.12.0 the call did not exist and a host serving two
     // clients could only cancel both or neither.
@@ -4111,7 +4111,7 @@ TEST_CASE("gh#158 interrupt_session on a NULL handle is rejected",
 }
 
 TEST_CASE("gh#165 entropic_session_context_set round-trips through the C ABI",
-          "[v2.13.0][entropic_capi][session][gh165]") {
+          "[v2.13.0][entropic_capi][session][gh165][REQ-LOOP-010]") {
     // The whole point of the pair: snapshot on shutdown, restore on start.
     // Before v2.13.0 there was no write counterpart at all, so a host that
     // stopped the engine to free VRAM (gh#164) lost every conversation.
@@ -4144,7 +4144,7 @@ TEST_CASE("gh#165 entropic_session_context_set round-trips through the C ABI",
 }
 
 TEST_CASE("gh#165 entropic_session_context_set guards its preconditions",
-          "[v2.13.0][entropic_capi][session][gh165]") {
+          "[v2.13.0][entropic_capi][session][gh165][REQ-LOOP-010]") {
     CHECK(entropic_session_context_set(nullptr, "k", "[]")
           == ENTROPIC_ERROR_INVALID_HANDLE);
 
@@ -4161,7 +4161,7 @@ TEST_CASE("gh#165 entropic_session_context_set guards its preconditions",
 }
 
 TEST_CASE("gh#165 entropic_session_context_set refuses the running session",
-          "[v2.13.0][entropic_capi][session][gh165]") {
+          "[v2.13.0][entropic_capi][session][gh165][REQ-LOOP-010]") {
     // The session APIs take api_mutex but not the run guard, so clear/drop
     // could already mutate conversations_ mid-turn. A write counterpart
     // makes that latent race a likely one, so the running key is refused —
@@ -4178,4 +4178,86 @@ TEST_CASE("gh#165 entropic_session_context_set refuses the running session",
 
     h.h->engine->end_turn("busy");
     CHECK(entropic_session_context_set(h, "busy", "[]") == ENTROPIC_OK);
+}
+
+// gh#262 (v2.15.0): a host GUI wants each identity's role, tools and prompt.
+// entropic_get_identity_config returned only name, system_prompt and origin.
+TEST_CASE("v2.15.0: entropic_get_identity_config returns role, tools and flags",
+          "[entropic_capi][identity][gh262][2.15.0][REQ-IDEN-002]") {
+    ConfiguredCapiHandle h;
+    REQUIRE(h.configured());  // a setup failure fails, never passes silently
+    REQUIRE(entropic_create_identity(h,
+        R"({"name":"gui_id","system_prompt":"You plan lessons.",
+            "focus":["lesson planning"],"examples":["Plan a lesson"],
+            "allowed_tools":["entropic.todo","entropic.complete"],"bash_commands":["ls"],
+            "explicit_completion":true,"routable":false})") == ENTROPIC_OK);
+    char* raw = entropic_get_identity_config(h, "gui_id");
+    REQUIRE(raw != nullptr);
+    const auto j = nlohmann::json::parse(raw);
+    entropic_free(raw);
+    CHECK(j.at("name") == "gui_id");
+    CHECK(j.at("system_prompt") == "You plan lessons.");
+    CHECK(j.at("origin") == "dynamic");
+    CHECK(j.at("focus") == nlohmann::json::array({"lesson planning"}));
+    CHECK(j.at("examples") == nlohmann::json::array({"Plan a lesson"}));
+    // entropic.complete too: an explicit_completion identity that cannot
+    // reach it is refused at create (gh#213).
+    CHECK(j.at("allowed_tools")
+          == nlohmann::json::array({"entropic.todo", "entropic.complete"}));
+    CHECK(j.at("bash_commands") == nlohmann::json::array({"ls"}));
+    CHECK(j.at("explicit_completion") == true);
+    CHECK(j.at("routable") == false);
+    CHECK(j.contains("phases"));
+    CHECK(j.contains("max_iterations"));
+}
+
+// gh#232 (v2.15.0): entropic_resume_delegation's argument and refusal paths.
+TEST_CASE("v2.15.0: entropic_resume_delegation refuses bad input with typed errors",
+          "[entropic_capi][gh232][2.15.0][REQ-DELEG-002]") {
+    char* out = nullptr;
+    CHECK(entropic_resume_delegation(nullptr, "d", &out) == ENTROPIC_ERROR_INVALID_HANDLE);
+    entropic_handle_t raw = nullptr;
+    REQUIRE(entropic_create(&raw) == ENTROPIC_OK);
+    CHECK(entropic_resume_delegation(raw, "d", &out) == ENTROPIC_ERROR_INVALID_STATE);
+    entropic_destroy(raw);
+    ConfiguredCapiHandle h;
+    REQUIRE(h.configured());  // a setup failure fails, never passes silently
+    CHECK(entropic_resume_delegation(h, nullptr, &out) == ENTROPIC_ERROR_INVALID_ARGUMENT);
+    CHECK(entropic_resume_delegation(h, "d", nullptr) == ENTROPIC_ERROR_INVALID_ARGUMENT);
+    REQUIRE(entropic_resume_delegation(h, "no-such-delegation", &out)
+            == ENTROPIC_ERROR_STORAGE_FAILED);
+    REQUIRE(out != nullptr);
+    const auto j = nlohmann::json::parse(out);
+    entropic_free(out);
+    CHECK(j.at("error_kind") == "not_found");
+    CHECK(j.at("delegation_id") == "no-such-delegation");
+}
+
+// gh#231 (v2.15.0): entropic_run_session_opts validates its options before
+// anything runs: exactly one of {grammar} / {json_schema}, and the grammar
+// (given, or converted from the schema) must be valid GBNF.
+TEST_CASE("v2.15.0: entropic_run_session_opts rejects bad options up front",
+          "[entropic_capi][gh231][2.15.0][REQ-INFER-008]") {
+    char* out = nullptr;
+    CHECK(entropic_run_session_opts(nullptr, "", "hi", R"({"grammar":"root ::= \"a\""})", &out)
+          == ENTROPIC_ERROR_INVALID_HANDLE);
+    ConfiguredCapiHandle h;
+    REQUIRE(h.configured());  // a setup failure fails, never passes silently
+    const char* bad[] = {
+        nullptr,                                              // no options
+        "not json",
+        "{}",                                                 // neither key
+        R"({"grammar":"root ::= \"a\"","json_schema":{}})",   // both keys
+        R"({"grammar":"root ::= ("})",                        // invalid GBNF
+        R"({"grammar":42})",
+        R"({"json_schema":"not a schema"})",
+    };
+    for (const char* opts : bad) {
+        INFO("options=" << (opts ? opts : "(null)"));
+        CHECK(entropic_run_session_opts(h, "", "hi", opts, &out)
+              == ENTROPIC_ERROR_INVALID_ARGUMENT);
+        CHECK(out == nullptr);
+    }
+    CHECK(entropic_run_session_opts(h, "", nullptr, R"({"grammar":"root ::= \"a\""})", &out)
+          == ENTROPIC_ERROR_INVALID_ARGUMENT);
 }

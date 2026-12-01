@@ -114,7 +114,7 @@ entropic::ToolCall to_entropic(const common_chat_tool_call& cc) {
 // freed before any assertion, so a failing REQUIRE can't leak the 26B
 // and OOM a re-entered section.
 TEST_CASE("gh#87 gate: common_chat render→generate→parse extracts a gemma4 tool call",
-          "[gh87][model][e2e]") {
+          "[gh87][model][e2e][REQ-INFER-009]") {
     auto path = gemma4_model_path();
     if (!std::filesystem::is_regular_file(path)) {
         SKIP("gemma4 a4b GGUF not present at " + path.string());
@@ -162,15 +162,19 @@ TEST_CASE("gh#87 gate: common_chat render→generate→parse extracts a gemma4 t
 
     // Generous budget so the closing <tool_call|> the PEG rule requires
     // is actually emitted (200 truncated it mid-call).
-    std::string raw = greedy_generate(ctx, vocab, rendered.prompt, 400);
+    std::string raw = greedy_generate(ctx, vocab, rendered.prompt.str(), 400);  // v2.15.0
 
     // The parser_params ctor copies only `format` + `generation_prompt`,
     // NOT the saved PEG arena — without this load(), common_chat_parse
     // silently falls back to a pure-content parser and extracts zero
     // tool calls. Production (gh#87 backend) must do the same.
     common_chat_parser_params pp(rendered);
-    pp.parser.load(rendered.parser);
-    common_chat_msg msg = common_chat_parse(raw, false, pp);
+    // v2.15.0: the arena is an object (no load), and the PEG parsers match
+    // special tokens by id, so inputs are tokenized as the backend does.
+    pp.parser = rendered.parser;
+    pp.generation_prompt = common_chat_input_tokenize(vocab, rendered.generation_prompt);
+    common_chat_msg msg =
+        common_chat_parse(common_chat_input_tokenize(vocab, raw), false, pp);
 
     // Capture before freeing so assertions never touch llama state.
     size_t n_calls = msg.tool_calls.size();

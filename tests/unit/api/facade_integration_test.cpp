@@ -17,6 +17,9 @@
 #include <entropic/entropic.h>
 #include "engine_handle.h"  // white-box access to h->engine, h->tier_allowed_tools
 
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <cstdint>
@@ -52,7 +55,7 @@ struct ConfiguredHandle {
 
 // ── Phase 0: Lifecycle ──────────────────────────────────────
 
-SCENARIO("Create and destroy lifecycle", "[api][facade][lifecycle]") {
+SCENARIO("Create and destroy lifecycle", "[api][facade][lifecycle][REQ-API-002]") {
     GIVEN("no handle exists") {
         WHEN("entropic_create is called") {
             entropic_handle_t h = nullptr;
@@ -67,7 +70,7 @@ SCENARIO("Create and destroy lifecycle", "[api][facade][lifecycle]") {
     }
 }
 
-SCENARIO("Double destroy is safe", "[api][facade][lifecycle]") {
+SCENARIO("Double destroy is safe", "[api][facade][lifecycle][REQ-API-002]") {
     GIVEN("a created handle") {
         entropic_handle_t h = nullptr;
         entropic_create(&h);
@@ -88,7 +91,7 @@ SCENARIO("Double destroy is safe", "[api][facade][lifecycle]") {
 
 // ── Phase 1: Configuration ──────────────────────────────────
 
-SCENARIO("Configure from JSON string", "[api][facade][config]") {
+SCENARIO("Configure from JSON string", "[api][facade][config][REQ-API-004]") {
     GIVEN("a created handle") {
         ConfiguredHandle h;
 
@@ -100,7 +103,7 @@ SCENARIO("Configure from JSON string", "[api][facade][config]") {
     }
 }
 
-SCENARIO("Configure with null JSON returns error", "[api][facade][config]") {
+SCENARIO("Configure with null JSON returns error", "[api][facade][config][REQ-API-004]") {
     GIVEN("a created handle") {
         entropic_handle_t h = nullptr;
         entropic_create(&h);
@@ -118,7 +121,7 @@ SCENARIO("Configure with null JSON returns error", "[api][facade][config]") {
 
 // ── Phase 2: Grammar round-trip ─────────────────────────────
 
-SCENARIO("Grammar register and get round-trip", "[api][facade][grammar]") {
+SCENARIO("Grammar register and get round-trip", "[api][facade][grammar][REQ-API-008]") {
     ConfiguredHandle h;
     REQUIRE(h.configured());
 
@@ -262,7 +265,7 @@ SCENARIO("MCP key grant and check round-trip", "[api][facade][mcp_auth]") {
     }
 }
 
-SCENARIO("MCP key serialize/deserialize round-trip", "[api][facade][mcp_auth]") {
+SCENARIO("MCP key serialize/deserialize round-trip", "[api][facade][mcp_auth][REQ-API-008]") {
     ConfiguredHandle h;
     REQUIRE(h.configured());
 
@@ -322,6 +325,145 @@ SCENARIO("Dynamic identity create and destroy", "[api][facade][identity]") {
     }
 }
 
+// gh#255 (v2.14.8): populate_tier_info dropped the identity's `phases:`,
+// so phase_change had nothing to apply.
+SCENARIO("v2.14.8: a bundled identity's phases reach the engine",
+         "[api][facade][identity][phases][2.14.8][REQ-IDEN-004][REQ-MCP-028]") {
+    // configure checks only that the model file exists; nothing loads it.
+    auto gguf = std::filesystem::temp_directory_path() / "entropic_v2148_qa.gguf";
+    { std::ofstream touch(gguf); }
+    nlohmann::json cfg = {
+        {"log_level", "WARN"},
+        {"models", {{"default", "qa"}, {"defer_load", true},
+                    {"qa", {{"path", gguf.string()}, {"gpu_layers", 0}}}}},
+        {"routing", {{"fallback_tier", "qa"}}}};
+    entropic_handle_t h = nullptr;
+    REQUIRE(entropic_create(&h) == ENTROPIC_OK);
+    REQUIRE(entropic_configure(h, cfg.dump().c_str()) == ENTROPIC_OK);
+    REQUIRE(h->engine->has_tier("qa"));
+    auto exec = h->engine->resolve_phase("qa", "execute");
+    REQUIRE(exec.has_value());
+    CHECK(exec->max_output_tokens == 2048);
+    CHECK(exec->enable_thinking == false);
+    CHECK(h->engine->declared_phases("qa")
+          == std::vector<std::string>{"default", "execute"});
+    // gh#257 (v2.14.8): the execute phase's bash_commands reach the engine;
+    // qa's top level declares none (`bash_commands: null`).
+    auto bash = h->engine->resolve_bash_commands("qa", "execute");
+    REQUIRE(bash.has_value());
+    CHECK(std::find(bash->begin(), bash->end(), "pytest") != bash->end());
+    CHECK_FALSE(h->engine->resolve_bash_commands("qa", "default").has_value());
+    entropic_destroy(h);
+    std::filesystem::remove(gguf);
+}
+
+// gh#213 (v2.14.8): explicit_completion with an allowlist that excludes every
+// concluding tool could never finish a turn; configure now refuses it.
+SCENARIO("v2.14.8: configure refuses a tier that owes a completion it cannot call",
+         "[api][facade][identity][gh213][2.14.8][REQ-LOOP-004]") {
+    namespace fs = std::filesystem;
+    auto dir = fs::temp_directory_path() / "entropic_v2148_gh213";
+    fs::create_directories(dir);
+    auto gguf = dir / "m.gguf";
+    { std::ofstream touch(gguf); }
+    auto write_identity = [&](const std::string& tools) {
+        std::ofstream f(dir / "identity_strict.md");
+        f << "---\ntype: identity\nversion: 1\nname: strict\nfocus:\n  - x\n"
+          << "explicit_completion: true\nallowed_tools: " << tools
+          << "\n---\nYou answer.\n";
+    };
+    auto configure = [&]() {
+        nlohmann::json cfg = {
+            {"log_level", "WARN"},
+            {"models", {{"default", "strict"}, {"defer_load", true},
+                        {"strict", {{"path", gguf.string()}, {"gpu_layers", 0},
+                                    {"identity", (dir / "identity_strict.md").string()}}}}},
+            {"routing", {{"fallback_tier", "strict"}}}};
+        entropic_handle_t h = nullptr;
+        REQUIRE(entropic_create(&h) == ENTROPIC_OK);
+        auto rc = entropic_configure(h, cfg.dump().c_str());
+        std::string err = entropic_last_error(h) ? entropic_last_error(h) : "";
+        entropic_destroy(h);
+        return std::make_pair(rc, err);
+    };
+    WHEN("allowed_tools is []") {
+        write_identity("[]");
+        auto [rc, err] = configure();
+        CHECK(rc == ENTROPIC_ERROR_INVALID_CONFIG);
+        CHECK(err.find("tier 'strict'") != std::string::npos);
+        CHECK(err.find("explicit_completion") != std::string::npos);
+    }
+    WHEN("allowed_tools holds only filesystem.read_file") {
+        write_identity("\n  - filesystem.read_file");
+        CHECK(configure().first == ENTROPIC_ERROR_INVALID_CONFIG);
+    }
+    WHEN("allowed_tools includes entropic.complete") {
+        write_identity("\n  - filesystem.read_file\n  - entropic.complete");
+        CHECK(configure().first == ENTROPIC_OK);
+    }
+    fs::remove_all(dir);
+}
+
+SCENARIO("v2.14.8: a dynamic identity that owes a completion it cannot call is refused",
+         "[api][facade][identity][gh213][2.14.8][REQ-LOOP-004]") {
+    ConfiguredHandle h;
+    REQUIRE(h.configured());
+    CHECK(entropic_create_identity(h,
+        R"({"name":"npc_mute","system_prompt":"Mute.","focus":["x"],)"
+        R"("allowed_tools":["filesystem.read_file"],"explicit_completion":true})")
+          == ENTROPIC_ERROR_INVALID_CONFIG);
+    const char* err = entropic_last_error(h);
+    CHECK(std::string(err ? err : "").find("tier 'npc_mute'") != std::string::npos);
+}
+
+// gh#257 (v2.14.8): populate_tier_info dropped a static identity's
+// top-level bash_commands (the bundled ones set it only per phase).
+SCENARIO("v2.14.8: a static identity's top-level bash_commands reaches the engine",
+         "[api][facade][identity][bash][2.14.8][REQ-MCP-028]") {
+    namespace fs = std::filesystem;
+    auto dir = fs::temp_directory_path() / "entropic_v2148_bash";
+    fs::create_directories(dir);
+    auto gguf = dir / "ops.gguf";
+    { std::ofstream touch(gguf); }
+    auto ident = dir / "identity_ops.md";
+    {
+        std::ofstream f(ident);
+        f << "---\ntype: identity\nversion: 1\nname: ops\nfocus:\n  - ops\n"
+             "bash_commands:\n  - make test\n---\nYou run tests.\n";
+    }
+    nlohmann::json cfg = {
+        {"log_level", "WARN"},
+        {"models", {{"default", "ops"}, {"defer_load", true},
+                    {"ops", {{"path", gguf.string()}, {"gpu_layers", 0},
+                             {"identity", ident.string()}}}}},
+        {"routing", {{"fallback_tier", "ops"}}}};
+    entropic_handle_t h = nullptr;
+    REQUIRE(entropic_create(&h) == ENTROPIC_OK);
+    REQUIRE(entropic_configure(h, cfg.dump().c_str()) == ENTROPIC_OK);
+    auto bash = h->engine->resolve_bash_commands("ops", "default");
+    REQUIRE(bash.has_value());
+    CHECK(*bash == std::vector<std::string>{"make test"});
+    entropic_destroy(h);
+    fs::remove_all(dir);
+}
+
+// gh#257 (v2.14.8): a dynamic identity's bash_commands reaches the engine,
+// and [] is refused because IdentityConfig cannot tell it from "not set".
+SCENARIO("v2.14.8: a dynamic identity's bash_commands is applied or refused",
+         "[api][facade][identity][bash][2.14.8][REQ-MCP-028]") {
+    ConfiguredHandle h;
+    REQUIRE(h.configured());
+    CHECK(entropic_create_identity(h,
+        R"({"name":"npc_clerk","system_prompt":"Clerk.","focus":["files"],)"
+        R"("bash_commands":[]})") == ENTROPIC_ERROR_INVALID_CONFIG);
+    REQUIRE(entropic_create_identity(h,
+        R"({"name":"npc_scribe","system_prompt":"Scribe.","focus":["notes"],)"
+        R"("bash_commands":["git status"]})") == ENTROPIC_OK);
+    auto bash = h.h->engine->resolve_bash_commands("npc_scribe", "default");
+    REQUIRE(bash.has_value());
+    CHECK(*bash == std::vector<std::string>{"git status"});
+}
+
 // gh#225 (v2.14.7): run_as gates on AgentEngine::has_tier, which only knew
 // the tiers registered at configure, so a created identity could never run.
 SCENARIO("v2.14.7: a dynamic identity is reachable by run_as from create "
@@ -331,14 +473,16 @@ SCENARIO("v2.14.7: a dynamic identity is reachable by run_as from create "
     GIVEN("a dynamic identity created after configure") {
         REQUIRE(entropic_create_identity(h,
             R"({"name":"npc_guard","system_prompt":"You are a guard.",)"
-            R"("focus":["guard"],"allowed_tools":["filesystem.read_file"],)"
+            R"("focus":["guard"],)"
+            R"("allowed_tools":["filesystem.read_file","entropic.complete"],)"
             R"("explicit_completion":true})") == ENTROPIC_OK);
         THEN("the engine knows it, with its prompt and tool list") {
             CHECK(h.h->engine->has_tier("npc_guard"));
             CHECK(h.h->engine->tier_system_prompt("npc_guard")
                       .find("You are a guard.") != std::string::npos);
             CHECK(h.h->engine->get_tier_allowed_tools("npc_guard")
-                  == std::vector<std::string>{"filesystem.read_file"});
+                  == std::vector<std::string>{"filesystem.read_file",
+                                              "entropic.complete"});
         }
         AND_WHEN("it is updated") {
             REQUIRE(entropic_update_identity(h, "npc_guard",
@@ -406,7 +550,7 @@ SCENARIO("v2.14.7: dynamic identity fields it cannot honour are refused by "
     }
 }
 
-SCENARIO("List identities returns JSON array", "[api][facade][identity]") {
+SCENARIO("List identities returns JSON array", "[api][facade][identity][REQ-API-008]") {
     ConfiguredHandle h;
     REQUIRE(h.configured());
 
@@ -610,7 +754,7 @@ SCENARIO("entropic_run_messages on null handle returns INVALID_HANDLE",
 }
 
 SCENARIO("entropic_run_messages with null args returns INVALID_ARGUMENT",
-         "[api][facade][run_messages][v2.1.8]") {
+         "[api][facade][run_messages][v2.1.8][REQ-API-009]") {
     ConfiguredHandle h;
     REQUIRE(h.configured());
 
@@ -632,7 +776,7 @@ SCENARIO("entropic_run_messages with null args returns INVALID_ARGUMENT",
 }
 
 SCENARIO("entropic_run_messages with malformed JSON returns GENERATE_FAILED",
-         "[api][facade][run_messages][v2.1.8]") {
+         "[api][facade][run_messages][v2.1.8][REQ-ABI-002][REQ-API-009]") {
     ConfiguredHandle h;
     REQUIRE(h.configured());
 
@@ -648,7 +792,7 @@ SCENARIO("entropic_run_messages with malformed JSON returns GENERATE_FAILED",
 }
 
 SCENARIO("entropic_run_messages: image without vision tier → NO_VISION_TIER",
-         "[api][facade][run_messages][v2.1.8]") {
+         "[api][facade][run_messages][v2.1.8][REQ-API-009]") {
     ConfiguredHandle h;
     REQUIRE(h.configured());
 
@@ -674,7 +818,7 @@ SCENARIO("entropic_run_messages: image without vision tier → NO_VISION_TIER",
 }
 
 SCENARIO("entropic_run_messages_streaming validates args",
-         "[api][facade][run_messages][v2.1.8]") {
+         "[api][facade][run_messages][v2.1.8][REQ-API-009]") {
     GIVEN("a null handle") {
         WHEN("streaming variant is called") {
             auto rc = entropic_run_messages_streaming(
@@ -872,7 +1016,7 @@ SCENARIO("entropic_storage_close on NULL handle returns INVALID_HANDLE",
 }
 
 SCENARIO("entropic_storage_close before any open is a safe no-op",
-         "[api][facade][storage][v2.3.8]") {
+         "[api][facade][storage][v2.3.8][REQ-API-005]") {
     ConfiguredHandle h;
     REQUIRE(h.configured());
     GIVEN("a configured handle that has never had storage opened") {
@@ -1232,55 +1376,46 @@ SCENARIO("entropic_get_default_compactor on NULL handle returns INVALID_HANDLE",
 // though the identity file declares allowed_tools.
 // GREEN after fix: swap fills h->tier_allowed_tools first.
 //
-// Requires gemma-4-E2B-it-Q8_0.gguf so we can load the lead tier and
-// reach wire_prompts_and_persistence. Tagged [.realmodel] to exclude
-// from the pre-commit unit suite; run explicitly or via the release gate.
+// v2.14.8 (gh#258): this was tagged [.realmodel] and loaded a real GGUF, so
+// no gate ran it, and it SKIPped when the file was missing. It tests
+// configure-time wiring only. With defer_load configure checks that the file
+// exists and loads nothing, so a placeholder serves and it now runs in the
+// unit suite.
 TEST_CASE("gh#121 regression: configure populates engine's allowed_tools from identity frontmatter",
-          "[api][facade][gh121][regression][2.9.19][.realmodel]") {
-    const char* home_cstr = std::getenv("HOME");
-    REQUIRE(home_cstr != nullptr);
-    std::filesystem::path gguf = std::filesystem::path(home_cstr)
-        / ".entropic" / "models" / "gemma-4-E2B-it-Q8_0.gguf";
-    if (!std::filesystem::is_regular_file(gguf)) {
-        SKIP("gemma-4-E2B-it-Q8_0.gguf not present — run `entropic download gemma4_e2b`");
-    }
-
-    // Write a minimal identity file with allowed_tools frontmatter.
+          "[api][facade][gh121][regression][2.9.19][2.14.8]") {
     auto tmp_dir = std::filesystem::temp_directory_path()
         / "entropic_gh121_reg_test";
     std::filesystem::create_directories(tmp_dir);
+    auto gguf = tmp_dir / "placeholder.gguf";
+    { std::ofstream touch(gguf); }
     auto id_path = tmp_dir / "identity_worker.md";
     {
         std::ofstream id(id_path);
         id << "---\ntype: identity\nversion: 1\nname: worker\n"
            << "focus:\n  - complete assigned tasks\n"
-           << "allowed_tools:\n  - editor.edit\n  - editor.append\n---\n"
+           << "allowed_tools:\n  - editor.edit\n  - editor.append\n"
+           // gh#213: explicit completion (the default) needs a concluding tool.
+           << "  - entropic.complete\n---\n"
            << "You are a worker tier.\n";
     }
 
-    // lead = default tier (loads the real model); worker = same GGUF (shared
-    // backend — no extra load) with the test identity. Only lead activates
-    // at configure time, so the test measures purely the init-order bug.
+    // lead = default tier; worker = same GGUF with the test identity.
     std::string gs = gguf.string();
     std::string is = id_path.string();
     std::string cfg =
         "{\"log_level\":\"WARN\",\"models\":{"
-        "\"default\":\"lead\","
+        "\"default\":\"lead\",\"defer_load\":true,"
         "\"lead\":{\"path\":\"" + gs + "\",\"adapter\":\"gemma4\","
-        "\"gpu_layers\":40,\"context_length\":8192},"
+        "\"gpu_layers\":0,\"context_length\":8192},"
         "\"worker\":{\"path\":\"" + gs + "\",\"adapter\":\"gemma4\","
-        "\"identity\":\"" + is + "\"}}}";
+        "\"identity\":\"" + is + "\"}},"
+        "\"routing\":{\"fallback_tier\":\"lead\"}}";
 
     entropic_handle_t h = nullptr;
     REQUIRE(entropic_create(&h) == ENTROPIC_OK);
     REQUIRE(h != nullptr);
-
-    auto rc = entropic_configure(h, cfg.c_str());
-    if (rc != ENTROPIC_OK || !h->engine) {
-        entropic_destroy(h);
-        std::filesystem::remove_all(tmp_dir);
-        SKIP("configure failed — env issue");
-    }
+    REQUIRE(entropic_configure(h, cfg.c_str()) == ENTROPIC_OK);
+    REQUIRE(h->engine);
 
     // RED before fix: populate_tier_info ran before cache_tier_allowed_tools;
     // engine's ChildContextInfo.allowed_tools is empty.
@@ -1294,4 +1429,47 @@ TEST_CASE("gh#121 regression: configure populates engine's allowed_tools from id
 
     entropic_destroy(h);
     std::filesystem::remove_all(tmp_dir);
+}
+
+// gh#230 (v2.15.0): context usage per session, the polling form of
+// ENTROPIC_HOOK_ON_CONTEXT_USAGE.
+SCENARIO("v2.15.0: entropic_session_context_usage validates and reads one session",
+         "[facade][gh230][2.15.0][REQ-API-005]") {
+    size_t used = 0;
+    size_t cap = 0;
+    CHECK(entropic_session_context_usage(nullptr, "s", &used, &cap)
+          == ENTROPIC_ERROR_INVALID_HANDLE);
+    ConfiguredHandle h;
+    REQUIRE(h.configured());
+    CHECK(entropic_session_context_usage(h, "s", nullptr, &cap)
+          == ENTROPIC_ERROR_INVALID_ARGUMENT);
+    CHECK(entropic_session_context_usage(h, "s", &used, nullptr)
+          == ENTROPIC_ERROR_INVALID_ARGUMENT);
+    // An unknown session holds no messages; a minimal configure may not lock
+    // a tier, so either outcome of the capacity check is accepted, as for
+    // entropic_context_usage.
+    const auto rc = entropic_session_context_usage(h, "never-used", &used, &cap);
+    CHECK((rc == ENTROPIC_OK || rc == ENTROPIC_ERROR_INVALID_STATE));
+    if (rc == ENTROPIC_OK) { CHECK(used == 0); }
+}
+
+// gh#231 (v2.15.0): JSON Schema to GBNF through llama.cpp's converter.
+SCENARIO("v2.15.0: entropic_json_schema_to_gbnf converts and refuses bad input",
+         "[facade][gh231][2.15.0][REQ-API-005]") {
+    char* out = nullptr;
+    CHECK(entropic_json_schema_to_gbnf(nullptr, &out)
+          == ENTROPIC_ERROR_INVALID_ARGUMENT);
+    CHECK(entropic_json_schema_to_gbnf("{}", nullptr)
+          == ENTROPIC_ERROR_INVALID_ARGUMENT);
+    CHECK(entropic_json_schema_to_gbnf("not json", &out)
+          == ENTROPIC_ERROR_INVALID_CONFIG);
+    const char* schema =
+        R"({"type":"object","properties":{"title":{"type":"string"},)"
+        R"("score":{"type":"integer"}},"required":["title","score"]})";
+    REQUIRE(entropic_json_schema_to_gbnf(schema, &out) == ENTROPIC_OK);
+    REQUIRE(out != nullptr);
+    const std::string gbnf(out);
+    entropic_free(out);
+    CHECK(gbnf.find("root") != std::string::npos);
+    CHECK(gbnf.find("title") != std::string::npos);
 }

@@ -168,7 +168,7 @@ TEST_CASE("multiple queued messages drain in FIFO order",
 // ── Persistent state observer survives set_callbacks shuffle ──
 
 TEST_CASE("set_state_observer fires after set_callbacks shuffle",
-          "[engine][state_observer]") {
+          "[engine][state_observer][REQ-LOOP-001]") {
     // Regression for the gh#40 fallout: run_streaming installs a
     // fresh EngineCallbacks via set_callbacks() that wipes
     // on_state_change. The persistent state_observer_ slot must

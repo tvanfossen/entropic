@@ -48,6 +48,9 @@ struct GenerationSummary {
     double throughput_tok_s = 0.0;    ///< token_count / seconds.
     int n_drafted = 0;             ///< Speculative: tokens proposed (0 = plain).
     int n_accepted = 0;            ///< Speculative: tokens accepted.
+    /// @brief Time to first token, ms (gh#261, v2.15.0): prefill plus the
+    ///        first sampled token. 0 = not measured, and then not printed.
+    double ttft_ms = 0.0;
 };
 
 /**
@@ -64,7 +67,9 @@ struct GenerationSummary {
  * @param s The finished generation's numbers.
  * @return The formatted line, without a trailing newline.
  * @utility
- * @version 2.12.2
+ *
+ * v2.15.0 (gh#261): appends ", ttft=Nms" when measured.
+ * @version 2.15.0
  */
 inline std::string format_generation_summary(const GenerationSummary& s) {
     char buf[256];
@@ -84,6 +89,12 @@ inline std::string format_generation_summary(const GenerationSummary& s) {
         n = std::snprintf(buf, sizeof(buf),
                           ", drafted=%d, accepted=%d, accept_rate=%.3f",
                           s.n_drafted, s.n_accepted, rate);
+        out.append(buf, n > 0 ? static_cast<size_t>(n) : 0U);
+    }
+    // gh#261 (v2.15.0): appended LAST and only when measured, so the line's
+    // existing prefix is unchanged for log parsers.
+    if (s.ttft_ms > 0.0) {
+        n = std::snprintf(buf, sizeof(buf), ", ttft=%.0fms", s.ttft_ms);
         out.append(buf, n > 0 ? static_cast<size_t>(n) : 0U);
     }
     return out;

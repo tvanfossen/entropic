@@ -149,7 +149,7 @@ RecallTurn run_session_turns(entropic_handle_t h, const std::string& key,
 }  // namespace
 
 SCENARIO("gh#158: two concurrent sessions do not bleed into each other",
-         "[model][gh158]")
+         "[model][gh158][REQ-LOOP-009]")
 {
     GIVEN("one handle with concurrent_sessions enabled") {
         auto gguf = entropic::test::facade::model_gguf(

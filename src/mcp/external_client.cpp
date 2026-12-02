@@ -543,7 +543,8 @@ static std::string attach_host_content(const std::string& response_json,
  * @utility
  *
  * v2.15.0 (gh#227): a non-text item becomes a placeholder in the text.
- * @version 2.15.0
+ * v2.15.0: an isError text already starting "Error:" is not prefixed again.
+ * @version 2.15.0 [reviewed 2]
  */
 std::string ExternalMCPClient::extract_tool_result(
     const std::string& response_json) {
@@ -568,7 +569,10 @@ std::string ExternalMCPClient::extract_tool_result(
                          "the model sees placeholders, the host gets the "
                          "items in POST_TOOL_CALL content", hidden);
         }
-        if (result.value("isError", false)) { text = "Error: " + text; }
+        // v2.15.0: a server's own "Error:" prefix is not doubled.
+        if (result.value("isError", false) && text.rfind("Error:", 0) != 0) {
+            text = "Error: " + text;
+        }
     } catch (const nlohmann::json::exception& e) {
         text = "Error parsing response: " + std::string(e.what());
     }

@@ -5183,3 +5183,53 @@ SCENARIO("v2.15.0: a grammar-bound turn is one generation whose output is the an
     engine.run_turn("And now?");
     CHECK_FALSE(nlohmann::json::parse(mock.seen_params.back()).contains("grammar"));
 }
+
+// v2.15.0 (sassafras-class 2.14.6 trace, 4 of 10 runs): a capped child whose
+// turns were ALL tool calls wrote no text, so gh#169's handback said "no
+// substantive output" although create_lesson had succeeded, and the parent
+// told the user the lesson failed. With no text to carry, the handback now
+// carries the child's tool record: what completed and what failed.
+SCENARIO("v2.15.0: a capped child with no text hands back its tool record",
+         "[engine][gh169][2.15.0][REQ-LOOP-002]") {
+    MockInference mock;
+    const std::string raw = "<|tool_call>call:x{}<tool_call|>";
+    mock.response_queue = {raw, raw, raw};
+    mock.tool_calls_queue = {
+        R"([{"name":"sassafras.create_lesson","arguments":{"title":"Ladybugs"}}])",
+        R"([{"name":"sassafras.build_lesson_widgets","arguments":{"lesson_id":1}}])",
+        R"([{"name":"sassafras.build_lesson_widgets","arguments":{"lesson_id":2}}])"};
+    mock.parse_cleaned_override = " ";  // a pure call: no text once the call is stripped
+    mock.is_complete = false;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 3;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    ToolExecutionInterface tex{};
+    tex.process_tool_calls = [](LoopContext&, const std::vector<ToolCall>& calls,
+                                void*) -> std::vector<Message> {
+        Message r;
+        r.role = "user";
+        r.metadata["tool_name"] = calls.front().name;
+        r.metadata["tool_call_id"] = "tc";
+        const bool lesson = calls.front().name == "sassafras.create_lesson";
+        r.content = lesson ? "Lesson created successfully (ID: 1)"
+                           : "Error: field 'cards': [0] unexpected key 'answer'";
+        r.metadata["result_kind"] = lesson ? "ok" : "error";
+        return {r};
+    };
+    engine.set_tool_executor(tex);
+    LoopContext ctx;
+    ctx.messages = make_messages();
+    engine.run_loop(ctx);
+    const auto last = gh169::last_assistant(ctx);
+    INFO("handback=[" << last << "]");
+    CHECK(last.find("iteration cap reached after 3 iterations") != std::string::npos);
+    CHECK(last.find("no substantive output") == std::string::npos);
+    CHECK(last.find("sassafras.create_lesson") != std::string::npos);
+    CHECK(last.find("Lesson created successfully (ID: 1)") != std::string::npos);
+    CHECK(last.find("failed") != std::string::npos);  // the widget calls
+    CHECK(last.find("unexpected key 'answer'") != std::string::npos);
+    CHECK(ctx.metadata.at("cap_carried_content") == "tool_results");
+    CHECK(ctx.metadata.at("terminal_reason") == "budget_exhausted");  // unchanged
+}

@@ -838,6 +838,41 @@ static std::string last_substantive_assistant(const LoopContext& ctx) {
 }
 
 /**
+ * @brief A run's tool results as handback lines, oldest first (v2.15.0).
+ *
+ * For a forced stop whose agent wrote no text: what each tool call did,
+ * marked completed or failed by its result_kind, so a parent is not told
+ * "no output" over work that was done (a sassafras-class trace: a lesson
+ * created, then reported to the user as failed). Bounded: the last 8
+ * results, each its first line up to 200 characters.
+ *
+ * @param ctx Loop context.
+ * @return "- tool (completed|failed): text" lines; "" when no tool ran.
+ * @utility
+ * @version 2.15.0
+ */
+static std::string tool_record(const LoopContext& ctx) {
+    constexpr size_t kMaxResults = 8;
+    constexpr size_t kLineCap = 200;
+    std::vector<std::string> lines;
+    for (const auto& m : ctx.messages) {
+        auto name = m.metadata.find("tool_name");
+        if (name == m.metadata.end()) { continue; }
+        auto kind = m.metadata.find("result_kind");
+        const bool ok = kind == m.metadata.end()
+            || kind->second == "ok" || kind->second == "ok_empty";
+        const std::string first = m.content.substr(0, m.content.find('\n'));
+        lines.push_back("- " + name->second + (ok ? " (completed): " : " (failed): ")
+                        + first.substr(0, kLineCap));
+    }
+    const size_t from = lines.size() > kMaxResults ? lines.size() - kMaxResults : 0;
+    std::string out;
+    for (size_t i = from; lines.size() > i; ++i) { out += lines[i] + "\n"; }
+    if (!out.empty()) { out.pop_back(); }
+    return out;
+}
+
+/**
  * @brief Build an engine-forced stop's final assistant content.
  *
  * Shared by BOTH engine-authored terminals — the iteration cap (gh#169)
@@ -891,7 +926,10 @@ static std::string annotate_hard_stop(const std::string& carried,
  * @param terminal_reason Value written to metadata["terminal_reason"].
  * @req REQ-LOOP-002
  * @req REQ-LOOP-005
- * @version 2.13.0
+ *
+ * v2.15.0: when the agent wrote no text but called tools, the content is
+ * its tool record (tool_record) and cap_carried_content is "tool_results".
+ * @version 2.15.0
  */
 void AgentEngine::finish_with_carried_output(
     LoopContext& ctx,
@@ -899,13 +937,19 @@ void AgentEngine::finish_with_carried_output(
     const std::string& stop_noun,
     const std::string& terminal_reason) {
     std::string carried = last_substantive_assistant(ctx);
+    // v2.15.0: a child that only called tools wrote no text; its tool record
+    // is then the work it did, and the parent must hear it.
+    const std::string record = carried.empty() ? tool_record(ctx) : std::string{};
     Message forced;
     forced.role = "assistant";
-    forced.content = annotate_hard_stop(carried, reason, stop_noun);
+    forced.content = record.empty()
+        ? annotate_hard_stop(carried, reason, stop_noun)
+        : "[" + reason + " — the agent wrote no closing summary. Its tool "
+          "results, oldest first:\n" + record + "]";
     ctx.messages.push_back(std::move(forced));
     ctx.metadata["terminal_reason"] = terminal_reason;
     ctx.metadata["cap_carried_content"] =
-        carried.empty() ? "false" : "true";
+        !carried.empty() ? "true" : (record.empty() ? "false" : "tool_results");
     set_state(ctx, AgentState::COMPLETE);
 }
 

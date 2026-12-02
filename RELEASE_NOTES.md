@@ -39,6 +39,14 @@ below; 2.14.8 is summarised in this section). llama.cpp moves to f6d944f6d.
   from its last saved turn. A tool call in flight at the crash is not re-run:
   POST_TOOL_CALL fires for it with `result_kind: "interrupted"`. Storage
   migration 005 runs automatically.
+- **A capped delegate reports its tool work.** A delegate stopped at its
+  iteration cap that wrote no text told its parent "no substantive output",
+  even after a tool call had succeeded (found by a consumer trace: a lesson
+  created, then reported to the user as failed). The handback now lists the
+  child's tool results, each marked completed or failed;
+  `cap_carried_content` is `"tool_results"`.
+- **An `isError` result's "Error:" prefix is no longer doubled.** A server
+  that writes "Error: ..." itself reached the model as "Error: Error: ...".
 - **New hook point `ENTROPIC_HOOK_ON_CONTEXT_USAGE = 24`** (gh#230). Hook
   arrays sized from the old count need `ENTROPIC_HOOK_COUNT_` (now 25).
 

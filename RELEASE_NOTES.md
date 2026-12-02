@@ -45,6 +45,18 @@ below; 2.14.8 is summarised in this section). llama.cpp moves to f6d944f6d.
   created, then reported to the user as failed). The handback now lists the
   child's tool results, each marked completed or failed;
   `cap_carried_content` is `"tool_results"`.
+- **A tool call cut off at the output limit is never run.** A generation that
+  stopped on `finish_reason: "length"` inside a call was parsed leniently and
+  dispatched with missing or empty arguments, so tools reported arguments the
+  model had written as missing. The model is now told the call was cut off,
+  and POST_TOOL_CALL fires with `result_kind: "rejected_truncated"` (a new
+  `ToolResultKind`).
+- **Gemma 4 tool calls: typed argument values (entropic patch over
+  llama.cpp).** Upstream's Gemma 4 tool grammar enforced object keys and
+  required fields but let every leaf take any value. With the patch, `const`
+  and `enum` are exact, integers, numbers and booleans are typed, and a string
+  can no longer run across the end of the call. Carried in
+  `extern/patches/llama.cpp/`, to be upstreamed.
 - **An `isError` result's "Error:" prefix is no longer doubled.** A server
   that writes "Error: ..." itself reached the model as "Error: Error: ...".
 - **New hook point `ENTROPIC_HOOK_ON_CONTEXT_USAGE = 24`** (gh#230). Hook

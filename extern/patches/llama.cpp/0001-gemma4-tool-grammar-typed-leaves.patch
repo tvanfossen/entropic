@@ -1,0 +1,97 @@
+entropic patch over llama.cpp f6d944f6d (v2.15.0): Gemma 4 tool grammar types its leaves.
+
+Upstream's gemma4_schema_parser sends every schema leaf (string, const, enum,
+number, integer, boolean, null) to the generic gemma4-value rule, so a const
+discriminator, an enum or a typed field is not enforced, and a string may run
+across the call closer and swallow the rest of the call. Found by
+sassafras-class on the v2.15.0 RC (a const-keyed oneOf never selected its
+variant; unclosed strings ran to max_output_tokens).
+
+This patch:
+- types each leaf: const and enum as exact literals; integer, number, boolean
+  and null as their own rules; a string stays a string;
+- forbids `<tool_call|>` inside string content, so an unclosed string cannot
+  swallow the call;
+- counts typed leaves as "shaped", so anyOf does not widen them back to any value.
+
+Proof: tests/model/test_v2146_gemma4_required_grammar.cpp, "v2.15.0
+prototype: the Gemma 4 tool grammar types its leaves" (RED on stock
+upstream, GREEN with the patch).
+
+Applied at CMake configure by extern/CMakeLists.txt. TO UPSTREAM once
+further vetted (maintainer decision 2026-12-02); drop this file when the pin
+carries an equivalent fix.
+
+diff --git a/common/parsers/gemma4.cpp b/common/parsers/gemma4.cpp
+index ff4dfad67..103bd219f 100644
+--- a/common/parsers/gemma4.cpp
++++ b/common/parsers/gemma4.cpp
+@@ -26,7 +26,10 @@ void gemma4_value_rules(common_chat_peg_builder & p) {
+     // The tags are what gemma4_to_json() in the mapper reads, the rules may wrap them freely.
+     auto string_delim = p.token("<|\"|>");
+
+-    p.rule("gemma4-string", p.tag(gemma4::STRING, string_delim + p.tag(gemma4::STRING_CONTENT, p.until(string_delim)) + string_delim));
++    // entropic prototype: string content may not run across the call closer, so an
++    // unclosed string cannot swallow the rest of the call.
++    p.rule("gemma4-string", p.tag(gemma4::STRING, string_delim + p.tag(gemma4::STRING_CONTENT,
++        p.until(string_delim | p.token("<tool_call|>"))) + string_delim));
+
+     p.rule("gemma4-bool", p.tag(gemma4::BOOL, p.json_bool()));
+
+@@ -96,6 +99,15 @@ class gemma4_schema_parser {
+             case common_chat_schema::KIND_ARRAY:  return visit_array(node.as<common_chat_schema_array>(), name);
+             case common_chat_schema::KIND_TUPLE:  return visit_tuple(node.as<common_chat_schema_tuple>(), name);
+             case common_chat_schema::KIND_OBJECT: return visit_object(node.as<common_chat_schema_object>(), name);
++            // entropic prototype: typed leaves (upstream sends every leaf to gemma4-value)
++            case common_chat_schema::KIND_CONST:   return literal_value(node.as<common_chat_schema_const>().value);
++            case common_chat_schema::KIND_ENUM:    return visit_enum(node.as<common_chat_schema_enum>());
++            case common_chat_schema::KIND_STRING:  return p_.ref("gemma4-string");
++            case common_chat_schema::KIND_BOOLEAN: return p_.ref("gemma4-bool");
++            case common_chat_schema::KIND_NULL:    return p_.ref("gemma4-null");
++            case common_chat_schema::KIND_NUMBER:  return p_.ref("gemma4-number");
++            case common_chat_schema::KIND_INTEGER:
++                return p_.tag(gemma4::NUMBER, p_.optional(p_.literal("-")) + p_.chars("[0-9]", 1, -1));
+             default:                              return p_.ref("gemma4-value");
+         }
+     }
+@@ -119,6 +131,14 @@ class gemma4_schema_parser {
+             case common_chat_schema::KIND_ARRAY:
+             case common_chat_schema::KIND_TUPLE:
+             case common_chat_schema::KIND_OBJECT:
++            // entropic prototype: typed leaves have a shape of their own too
++            case common_chat_schema::KIND_CONST:
++            case common_chat_schema::KIND_ENUM:
++            case common_chat_schema::KIND_STRING:
++            case common_chat_schema::KIND_BOOLEAN:
++            case common_chat_schema::KIND_NULL:
++            case common_chat_schema::KIND_NUMBER:
++            case common_chat_schema::KIND_INTEGER:
+                 return true;
+             default:
+                 return false;
+@@ -156,6 +176,25 @@ class gemma4_schema_parser {
+         return p_.tag(gemma4::DICT_KEY, alts + p_.literal(":"));
+     }
+
++    // entropic prototype: one exact JSON value in Gemma 4 syntax.
++    common_peg_parser literal_value(const common_json & v) {
++        if (v.is_string()) {
++            auto delim = p_.token("<|\"|>");
++            return p_.tag(gemma4::STRING, delim
++                + p_.tag(gemma4::STRING_CONTENT, p_.literal(v.get<std::string>())) + delim);
++        }
++        if (v.is_boolean()) { return p_.tag(gemma4::BOOL, p_.literal(v.get<bool>() ? "true" : "false")); }
++        if (v.is_null())    { return p_.tag(gemma4::NULL_, p_.literal("null")); }
++        if (v.is_number())  { return p_.tag(gemma4::NUMBER, p_.literal(v.dump())); }
++        return p_.ref("gemma4-value");
++    }
++
++    common_peg_parser visit_enum(const common_chat_schema_enum & node) {
++        auto alts = p_.choice();
++        for (const auto & v : node.values) { alts |= literal_value(v); }
++        return alts;
++    }
++
+     common_peg_parser visit_ref(const common_chat_schema_ref & ref) {
+         if (!ref.target) {
+             return p_.ref("gemma4-value");

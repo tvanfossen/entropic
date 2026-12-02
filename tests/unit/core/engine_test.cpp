@@ -5233,3 +5233,61 @@ SCENARIO("v2.15.0: a capped child with no text hands back its tool record",
     CHECK(ctx.metadata.at("cap_carried_content") == "tool_results");
     CHECK(ctx.metadata.at("terminal_reason") == "budget_exhausted");  // unchanged
 }
+
+// v2.15.0 (sassafras-class RC trace, 13 cases): a generation stopped on
+// finish_reason "length" in the middle of a tool call was parsed leniently
+// and DISPATCHED with args {}, and the tool answered "lesson_id and intent are
+// required", which is false, because the model wrote them and the cap cut them off.
+// A call from a length-cut generation is never run: the model is told it was
+// cut off, and POST_TOOL_CALL reports rejected_truncated.
+SCENARIO("v2.15.0: a tool call cut off at the output limit is not dispatched",
+         "[engine][2.15.0][REQ-LOOP-003]") {
+    for (bool streaming : {false, true}) {
+        DYNAMIC_SECTION((streaming ? "streaming" : "batch")) {
+            MockInference mock;
+            mock.response = "<|tool_call>call:sassafras.build_lesson_widgets{intent:"
+                            "<|\"|>Practice counting<|\"|>,lesson_id:1,widgets:[{";
+            mock.tool_calls_json =
+                R"([{"name":"sassafras.build_lesson_widgets","arguments":{}}])";
+            mock.parse_cleaned_override = " ";
+            mock.tier = "lead";
+            mock.finish_reason = "length";
+            mock.is_complete = false;
+            mock.wire_ex = true;
+            auto iface = make_mock_interface(mock);
+            LoopConfig lc;
+            lc.max_iterations = 2;
+            lc.stream_output = streaming;
+            CompactionConfig cc;
+            AgentEngine engine(iface, lc, cc);
+            gh232::PostCap cap;
+            engine.set_hooks(gh232::hooks(&cap));
+            static int dispatched = 0;
+            dispatched = 0;
+            ToolExecutionInterface tex{};
+            tex.process_tool_calls = [](LoopContext&, const std::vector<ToolCall>&,
+                                        void*) -> std::vector<Message> {
+                ++dispatched;
+                return {};
+            };
+            engine.set_tool_executor(tex);
+            const auto out = engine.run(make_messages());  // records the failure
+            CHECK(dispatched == 0);  // never run with the cut-off args
+            bool told = false;
+            for (const auto& m : out) {
+                told = told || m.content.find("cut off at the output limit") != std::string::npos;
+            }
+            CHECK(told);
+            REQUIRE_FALSE(cap.post_tool.empty());
+            const auto post = nlohmann::json::parse(cap.post_tool.front());
+            CHECK(post.at("result_kind") == "rejected_truncated");
+            CHECK(post.at("tool_name") == "sassafras.build_lesson_widgets");
+            // The FIRST cut call gets a retry (the model is told to send a
+            // shorter one); a second cut in a row fails the turn as gh#245
+            // does for any reply cut at the limit, so it cannot loop.
+            CHECK(mock.generate_call_count == 2);
+            CHECK(cap.post_tool.size() == 2);
+            CHECK(engine.last_turn_failure().find("output_budget_exhausted") != std::string::npos);
+        }
+    }
+}

@@ -1158,6 +1158,50 @@ std::vector<Message> AgentEngine::run_turn_with_grammar(const std::string& input
 }
 
 /**
+ * @brief Run a generation's tool calls, or decide what a call-free one means.
+ *
+ * Extracted from process_generation_result (ABC gate, v2.15.0).
+ * - A call cut off at the output limit is never run (reject_truncated_calls).
+ *   The first such generation gets a retry: the model is told to send a
+ *   shorter call. A second in a row is decided as gh#245 decides any reply
+ *   cut at the limit (output_budget_exhausted), so it cannot loop.
+ * - Otherwise the calls run (gh#232: a child is saved first). With no call,
+ *   evaluate_no_tool_decision decides.
+ *
+ * @param ctx Loop context.
+ * @param cleaned The generation's text, calls stripped.
+ * @param calls The parsed calls.
+ * @param finish_reason The generation's finish reason.
+ * @return true when a tool really executed (gh#84: resets the budget).
+ * @req REQ-LOOP-003
+ * @version 2.15.0
+ */
+bool AgentEngine::dispatch_or_decide(LoopContext& ctx, const std::string& cleaned,
+                                     const std::vector<ToolCall>& calls,
+                                     const std::string& finish_reason) {
+    bool made_progress = false;
+    if (!calls.empty() && finish_reason == "length") {
+        reject_truncated_calls(ctx, calls);
+        const int cuts = 1 + std::stoi(ctx.metadata.count("truncated_calls") > 0
+                                       ? ctx.metadata["truncated_calls"] : "0");
+        ctx.metadata["truncated_calls"] = std::to_string(cuts);
+        if (cuts >= 2) { evaluate_no_tool_decision(ctx, cleaned, finish_reason); }
+    } else if (!calls.empty() && tool_exec_.process_tool_calls != nullptr) {
+        ctx.metadata.erase("truncated_calls");
+        if (ctx.delegation_depth > 0) { persist_run_conversation(ctx); }  // gh#232
+        made_progress = process_tool_results(ctx, calls);
+        if (made_progress) {  // gh#123 / v2.14.6: a real call clears the debt
+            ctx.metadata["zero_tool_call_retries"] = "0";
+            ctx.metadata.erase("force_tool_call");
+        }
+    } else {
+        ctx.metadata.erase("truncated_calls");
+        evaluate_no_tool_decision(ctx, cleaned, finish_reason);
+    }
+    return made_progress;
+}
+
+/**
  * @brief Turn a generation result into the next loop state.
  * @param ctx Loop context.
  * @param result Generation result.
@@ -1165,7 +1209,8 @@ std::vector<Message> AgentEngine::run_turn_with_grammar(const std::string& input
  *
  * v2.15.0 (gh#232): a child is saved before its tool calls run.
  * v2.15.0 (gh#231): a grammar-bound run ends at its first generation.
- * @version 2.15.0 [reviewed 2]
+ * v2.15.0: a call from a length-cut generation is answered, not run.
+ * @version 2.15.0 [reviewed 3]
  */
 void AgentEngine::process_generation_result(LoopContext& ctx,
                                             GenerateResult& result) {
@@ -1187,26 +1232,8 @@ void AgentEngine::process_generation_result(LoopContext& ctx,
     }
     ctx.messages.push_back(std::move(assistant_msg));
 
-    bool made_tool_call =
-        !tool_calls.empty() && tool_exec_.process_tool_calls != nullptr;
-    // gh#84 (v2.5.1): the budget resets on genuine progress, not on a
-    // merely-parsed call — process_tool_results reports whether any
-    // tool actually executed (ok / ok_empty).
-    bool made_progress = false;
-    if (made_tool_call) {
-        // gh#232 (v2.15.0): a child is saved with its calls pending BEFORE
-        // they run, so a crash mid-call can be reported, never replayed.
-        if (ctx.delegation_depth > 0) { persist_run_conversation(ctx); }
-        made_progress = process_tool_results(ctx, tool_calls);
-        // gh#123: reset retry counter so a genuine tool call clears prior
-        // consecutive-empty-turn debt.
-        if (made_progress) {
-            ctx.metadata["zero_tool_call_retries"] = "0";
-            ctx.metadata.erase("force_tool_call");  // v2.14.6: complied
-        }
-    } else {
-        evaluate_no_tool_decision(ctx, cleaned, result.finish_reason);
-    }
+    const bool made_progress = dispatch_or_decide(ctx, cleaned, tool_calls,
+                                                  result.finish_reason);
 
     // gh#80 (v2.5.0): charge the thinking budget before dispatch so a
     // budget-triggered terminal is honored by dispatch_pending_or_halt.
@@ -4052,11 +4079,74 @@ static nlohmann::json last_turn_calls(const std::vector<Message>& history, size_
 }
 
 /**
+ * @brief A tool result the engine authors, and its POST_TOOL_CALL (v2.15.0).
+ *
+ * For a call the engine answers itself instead of running it: one in flight
+ * at a crash (gh#232, "interrupted"), or one cut off at the output limit
+ * ("rejected_truncated"). The host's POST_TOOL_CALL sees the same text the
+ * model is given.
+ *
+ * @param name Tool name.
+ * @param id Call id.
+ * @param args The call's arguments (JSON).
+ * @param text What the model is told.
+ * @param kind result_kind for the hook.
+ * @return The tool-result message.
+ * @utility
+ * @version 2.15.0
+ */
+Message AgentEngine::synthetic_tool_result(const std::string& name, const std::string& id,
+                                           const nlohmann::json& args, const std::string& text,
+                                           const std::string& kind) const {
+    Message r{"user", text};
+    r.metadata[tool_meta::kName] = name;
+    r.metadata[tool_meta::kCallId] = id;
+    r.metadata["result_kind"] = kind;
+    nlohmann::json post = {{"tool_name", name}, {"tool_call_id", id}, {"arguments", args},
+                           {"result", text}, {"result_kind", kind}, {"elapsed_ms", 0}};
+    char* ignored = nullptr;
+    if (hooks_.fire_post != nullptr) {
+        hooks_.fire_post(hooks_.registry, ENTROPIC_HOOK_POST_TOOL_CALL,
+                         post.dump().c_str(), &ignored);
+    }
+    free(ignored);
+    return r;
+}
+
+/**
+ * @brief Answer the calls of a length-cut generation without running them (v2.15.0).
+ *
+ * A generation stopped at the output limit inside a call parses leniently
+ * into a call with missing or empty arguments. Running it got answers such as
+ * "lesson_id and intent are required" for arguments the model DID write
+ * (a sassafras-class RC trace, 13 cases). The model is told the call was cut
+ * off; the host sees rejected_truncated.
+ *
+ * @param ctx Loop context (results appended).
+ * @param calls The parsed calls.
+ * @req REQ-LOOP-003
+ * @version 2.15.0
+ */
+void AgentEngine::reject_truncated_calls(LoopContext& ctx, const std::vector<ToolCall>& calls) {
+    for (const auto& c : calls) {
+        nlohmann::json args = nlohmann::json::object();
+        for (const auto& [k, v] : c.arguments) { args[k] = v; }
+        logger->warn("[ITER] tool call {} was cut off at the output limit; not run", c.name);
+        ctx.messages.push_back(synthetic_tool_result(
+            c.name, c.id, args,
+            "[tool call cut off: your call to " + c.name + " was cut off at the output "
+            "limit before it closed, so it was NOT run. Send a shorter call: fewer or "
+            "shorter arguments.]",
+            "rejected_truncated"));
+    }
+}
+
+/**
  * @brief Mark a resumed history's unanswered calls unknown (gh#232). See header.
  * @param[in,out] history Loaded history.
  * @return Names of the calls marked.
  * @utility
- * @version 2.15.0
+ * @version 2.15.0 [reviewed 2]
  */
 std::vector<std::string> AgentEngine::mark_unknown_tool_calls(
         std::vector<Message>& history) const {
@@ -4072,24 +4162,13 @@ std::vector<std::string> AgentEngine::mark_unknown_tool_calls(
         std::string name;
         const std::string id = call_id_and_name(c, name);
         if (answered.count(id) > 0) { continue; }
-        Message r{"user", "[tool result unknown: " + name + " was in flight when the "
-                  "process stopped and was not re-run. Check its effect before "
-                  "repeating it.]"};
-        r.metadata[tool_meta::kName] = name;
-        r.metadata[tool_meta::kCallId] = id;
-        nlohmann::json post = {{"tool_name", name}, {"tool_call_id", id},
-                               {"arguments", c.value("arguments", nlohmann::json{})},
-                               {"result", r.content}, {"result_kind", "interrupted"},
-                               {"elapsed_ms", 0}};
-        char* ignored = nullptr;
-        if (hooks_.fire_post != nullptr) {
-            hooks_.fire_post(hooks_.registry, ENTROPIC_HOOK_POST_TOOL_CALL,
-                             post.dump().c_str(), &ignored);
-        }
-        free(ignored);
+        history.push_back(synthetic_tool_result(
+            name, id, c.value("arguments", nlohmann::json{}),
+            "[tool result unknown: " + name + " was in flight when the process "
+            "stopped and was not re-run. Check its effect before repeating it.]",
+            "interrupted"));
         logger->warn("resume: {} ({}) was in flight at the crash; reported unknown, not re-run",
                      name, id);
-        history.push_back(std::move(r));
         marked.push_back(name);
     }
     return marked;

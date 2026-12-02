@@ -39,6 +39,7 @@ enum class ToolResultKind {
     delegation_failed,      ///< entropic.delegate child failed (terminal_reason or budget). (#7, v2.1.4)
     rejected_anti_spiral,   ///< Anti-spiral hard threshold crossed; tool blocked. (#14, v2.1.4)
     rejected_unauthorized,  ///< Tool not in the locked tier's allowed_tools. (gh#83, v2.5.2)
+    rejected_truncated,     ///< The call was cut off at the output limit; not run. (v2.15.0)
 };
 
 /**
@@ -46,7 +47,9 @@ enum class ToolResultKind {
  * @param kind Enum value.
  * @return Static null-terminated string. Never NULL.
  * @req REQ-TYPE-003
- * @version 2.5.2
+ *
+ * v2.15.0: rejected_truncated.
+ * @version 2.15.0
  */
 inline const char* result_kind_to_string(ToolResultKind kind) {
     const char* s = "ok";
@@ -60,6 +63,7 @@ inline const char* result_kind_to_string(ToolResultKind kind) {
     case ToolResultKind::delegation_failed:     s = "delegation_failed"; break;
     case ToolResultKind::rejected_anti_spiral:  s = "rejected_anti_spiral"; break;
     case ToolResultKind::rejected_unauthorized: s = "rejected_unauthorized"; break;
+    case ToolResultKind::rejected_truncated:    s = "rejected_truncated"; break;
     }
     return s;
 }

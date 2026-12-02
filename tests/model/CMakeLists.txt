@@ -231,6 +231,7 @@ add_model_test(test-v2150-vram-bytes test_v2150_vram_bytes.cpp)
 add_model_test(test-v2150-reread-bounded test_v2150_reread_bounded.cpp)
 add_model_test(test-v2150-require-tool-call-frontmatter test_v2150_require_tool_call_frontmatter.cpp)
 add_model_test(test-v2150-run-opts-schema test_v2150_run_opts_schema.cpp)
+add_model_test(test-v2150-cap-tool-record test_v2150_cap_tool_record.cpp)
 add_model_test(test-v2150-crash-resume test_v2150_crash_resume.cpp)
 target_link_libraries(test-v2150-crash-resume PRIVATE SQLite::SQLite3)  # reads the db directly
 set_tests_properties(model/test-v2150-vram-bytes PROPERTIES TIMEOUT 300)

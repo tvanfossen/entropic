@@ -327,3 +327,21 @@ TEST_CASE("v2.15.0: an external result keeps its non-text items for the host",
     CHECK(env.at("structuredContent") == json({{"rows", 3}}));
     CHECK(env.at("directives").empty());  // still never injectable
 }
+
+// v2.15.0 (sassafras-class report): a server that already writes "Error: ..."
+// with isError=true reached the model as "Error: Error: ...". The prefix is
+// added only when the text does not already carry it.
+TEST_CASE("v2.15.0: an isError result already prefixed is not prefixed twice",
+          "[external_client][gh190][2.15.0][REQ-MCP-025]") {
+    auto transport = std::make_unique<MockTransport>();
+    auto* mock = transport.get();
+    mock->responses.push_back(mock_init_response(1));
+    mock->responses.push_back(mock_tools_response(2, {"get_lesson"}));
+    json prefixed = json::parse(mock_call_response(3, "Error: no lesson with id 1."));
+    prefixed["result"]["isError"] = true;
+    mock->responses.push_back(prefixed.dump());
+    ExternalMCPClient client("mock", std::move(transport));
+    client.connect();
+    const auto j = json::parse(client.execute("get_lesson", "{}"));
+    CHECK(j["result"] == "Error: no lesson with id 1.");
+}

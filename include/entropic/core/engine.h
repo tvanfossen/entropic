@@ -2316,6 +2316,44 @@ private:
     std::vector<std::string> mark_unknown_tool_calls(std::vector<Message>& history) const;
 
     /**
+     * @brief A tool result the engine authors, and its POST_TOOL_CALL (v2.15.0).
+     * @param name Tool name.
+     * @param id Call id.
+     * @param args The call's arguments.
+     * @param text What the model is told.
+     * @param kind result_kind for the hook.
+     * @return The tool-result message.
+     * @utility
+     * @version 2.15.0
+     */
+    Message synthetic_tool_result(const std::string& name, const std::string& id,
+                                  const nlohmann::json& args, const std::string& text,
+                                  const std::string& kind) const;
+
+    /**
+     * @brief Answer a length-cut generation's calls without running them (v2.15.0).
+     * @param ctx Loop context.
+     * @param calls The parsed calls.
+     * @req REQ-LOOP-003
+     * @version 2.15.0
+     */
+    void reject_truncated_calls(LoopContext& ctx, const std::vector<ToolCall>& calls);
+
+    /**
+     * @brief Run a generation's calls, or decide a call-free one (v2.15.0).
+     * @param ctx Loop context.
+     * @param cleaned The generation's text, calls stripped.
+     * @param calls The parsed calls.
+     * @param finish_reason The generation's finish reason.
+     * @return true when a tool really executed.
+     * @req REQ-LOOP-003
+     * @version 2.15.0
+     */
+    bool dispatch_or_decide(LoopContext& ctx, const std::string& cleaned,
+                            const std::vector<ToolCall>& calls,
+                            const std::string& finish_reason);
+
+    /**
      * @brief Why a delegation cannot be resumed, or "" (gh#232).
      * @param delegation_id Delegation id.
      * @param[out] kind "running" | "not_found" when refused.

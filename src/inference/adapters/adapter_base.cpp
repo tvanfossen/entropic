@@ -14,6 +14,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "../gemma4_dropped_tool_text.h"  // gh#264: skip native call spans
+
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -336,15 +338,20 @@ static std::vector<ToolCall> recover_fenced_calls(const std::string& raw) {
  * v2.14.7: when no single line is a call, a ``` fenced block is parsed
  * whole. A multi-line `{"tool": ..., "parameters": ...}` block was lost.
  *
+ * v2.15.1 (gh#264): text inside a native call span is that call's
+ * arguments and is not scanned. A cut-off call whose looped summary held
+ * fenced envelopes became three calls.
+ *
  * @param raw Assistant text (the parsed content, reasoning removed).
  * @return Recovered tool calls; empty when no line parses as a
  *         `{"action": …}` envelope naming a real meta-tool.
  * @req REQ-INFER-012
- * @version 2.14.7
+ * @version 2.15.1
  */
 std::vector<ToolCall> recover_action_envelope_calls(const std::string& raw) {
     std::vector<ToolCall> calls;
-    std::istringstream stream(raw);
+    const std::string outside = without_gemma4_tool_spans(raw);
+    std::istringstream stream(outside);
     std::string line;
     while (std::getline(stream, line)) {
         size_t start = line.find_first_not_of(" \t");
@@ -355,7 +362,7 @@ std::vector<ToolCall> recover_action_envelope_calls(const std::string& raw) {
             calls.push_back(std::move(*tc));
         }
     }
-    if (calls.empty()) { calls = recover_fenced_calls(raw); }
+    if (calls.empty()) { calls = recover_fenced_calls(outside); }
     return calls;
 }
 

@@ -389,6 +389,42 @@ SCENARIO("v2.14.7: a fenced {tool, parameters} JSON block is recovered as one ca
     }
 }
 
+// v2.15.1 (gh#264): sassafras RC 2 trace, run 10. The lead opened ONE native
+// call, looped inside its summary string until the output limit, and the
+// unclosed span was restored to content. Its looped text held fenced
+// {"action":"complete"} blocks, and recovery made each one a call: one call
+// became three. Text inside a native call is that call's argument, not calls.
+SCENARIO("v2.15.1: recovery does not read calls out of a native call's argument",
+         "[gh88][gh264][inference][adapter_base_topup][2.15.1][REQ-INFER-012]")
+{
+    const std::string fenced =
+        "```json\n{\n  \"action\": \"complete\",\n  \"summary\": \"plan\"\n}\n```\n";
+    GIVEN("an unclosed native call whose string argument holds fenced envelopes") {
+        const std::string content =
+            "<|tool_call>call:entropic.complete{summary:<|\"|>Here is the plan.\n"
+            + fenced + "Let me know!\n" + fenced + "Let me know!\n";
+        THEN("nothing is recovered") {
+            CHECK(entropic::recover_action_envelope_calls(content).empty());
+        }
+    }
+    GIVEN("a closed native call the parser could not read, holding an envelope") {
+        const std::string content =
+            "<|tool_call>call:entropic.complete{summary:\"x\n"
+            R"({"action":"complete","summary":"inner"})" "\n\"}<tool_call|>";
+        THEN("nothing is recovered") {
+            CHECK(entropic::recover_action_envelope_calls(content).empty());
+        }
+    }
+    GIVEN("a fenced envelope BEFORE a native call opens") {
+        const std::string content = fenced + "<|tool_call>call:entropic.complete{";
+        THEN("the envelope outside the call is still recovered") {
+            auto calls = entropic::recover_action_envelope_calls(content);
+            REQUIRE(calls.size() == 1);
+            CHECK(calls[0].name == "entropic.complete");
+        }
+    }
+}
+
 TEST_CASE("apply_action_envelope_recovery substitutes only when empty + found",
           "[gh88][inference][adapter_base_topup][REQ-INFER-012]")
 {

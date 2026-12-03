@@ -13,47 +13,91 @@
  * the parser did not read stays visible, where the engine treats it as prose
  * and nudges, and where an operator can see it.
  *
- * @version 2.14.6
+ * v2.15.1 (gh#264): the same spans are what bare-JSON recovery must not scan.
+ *
+ * @version 2.15.1
  */
 
 #pragma once
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace entropic {
 
 /**
- * @brief Call spans in @p raw that the parse neither read nor kept.
+ * @brief Every native call span in @p text, as [begin, end) offsets.
  *
  * A span runs from `<|tool_call>` through `<tool_call|>`, or to the end of the
- * text when the closing marker never arrived (max_tokens). A span already
- * present in @p content was kept and is not reported. Callers run this only
- * when the parse produced no tool calls.
+ * text when the closing marker never arrived (max_tokens).
+ *
+ * @param text Text to scan.
+ * @return Span offsets, in order; empty when no call opens.
+ * @utility
+ * @version 2.15.1
+ */
+inline std::vector<std::pair<std::size_t, std::size_t>> gemma4_tool_span_ranges(
+    const std::string& text) {
+    static const std::string kOpen = "<|tool_call>";
+    static const std::string kClose = "<tool_call|>";
+    std::vector<std::pair<std::size_t, std::size_t>> ranges;
+    std::size_t pos = text.find(kOpen);
+    while (pos != std::string::npos) {
+        const std::size_t close = text.find(kClose, pos + kOpen.size());
+        const std::size_t end = (close == std::string::npos)
+            ? text.size() : close + kClose.size();
+        ranges.emplace_back(pos, end);
+        pos = text.find(kOpen, end);
+    }
+    return ranges;
+}
+
+/**
+ * @brief Call spans in @p raw that the parse neither read nor kept.
+ *
+ * A span already present in @p content was kept and is not reported. Callers
+ * run this only when the parse produced no tool calls.
  *
  * @param raw Raw model emission.
  * @param content Content the parse kept.
  * @return Dropped spans, verbatim, in order; empty when nothing was lost.
  * @utility
- * @version 2.14.6
+ * @version 2.15.1
  */
 inline std::vector<std::string> gemma4_dropped_tool_spans(
     const std::string& raw, const std::string& content) {
-    static const std::string kOpen = "<|tool_call>";
-    static const std::string kClose = "<tool_call|>";
     std::vector<std::string> spans;
-    std::size_t pos = raw.find(kOpen);
-    while (pos != std::string::npos) {
-        const std::size_t close = raw.find(kClose, pos + kOpen.size());
-        const std::size_t end = (close == std::string::npos)
-            ? raw.size() : close + kClose.size();
-        std::string span = raw.substr(pos, end - pos);
+    for (const auto& [begin, end] : gemma4_tool_span_ranges(raw)) {
+        std::string span = raw.substr(begin, end - begin);
         if (content.find(span) == std::string::npos) {
             spans.push_back(std::move(span));
         }
-        pos = raw.find(kOpen, end);
     }
     return spans;
+}
+
+/**
+ * @brief @p text with every native call span removed (v2.15.1, gh#264).
+ *
+ * Text inside a call is that call's arguments. A span the parser could not
+ * read is kept in content, so call-shaped text inside it (a looped summary
+ * with fenced `{"action":"complete"}` blocks) must not be mistaken for calls.
+ *
+ * @param text Text to clean.
+ * @return Text outside every span, in order.
+ * @utility
+ * @version 2.15.1
+ */
+inline std::string without_gemma4_tool_spans(const std::string& text) {
+    std::string out;
+    std::size_t from = 0;
+    for (const auto& [begin, end] : gemma4_tool_span_ranges(text)) {
+        out.append(text, from, begin - from);
+        from = end;
+    }
+    out.append(text, from, std::string::npos);
+    return out;
 }
 
 /**

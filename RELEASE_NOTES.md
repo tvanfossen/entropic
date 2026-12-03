@@ -2,6 +2,31 @@ _Last 10 releases. Older history: [OLD_NOTES.md](OLD_NOTES.md). Kept short
 because `gh release create --notes-file` hits GitHub's 125,000-char release
 body limit once this file accumulates full project history — see v2.9.3._
 
+# entropic v2.15.1
+
+One fix, found by sassafras-class scoring the v2.15.0 RC 2.
+
+## Fixes
+
+- **A cut-off native tool call no longer turns into several calls (gh#264).**
+  A Gemma 4 tier opened one `<|tool_call>`, then looped inside its `summary`
+  string until `max_output_tokens`, and the call never closed. The engine
+  keeps a call span the parser could not read in the content (v2.14.6). The
+  gh#88 bare-JSON recovery then scanned that content, and the looped
+  summary's fenced `{"action": "complete", ...}` blocks each became an
+  `entropic.complete` call: one call, three `rejected_truncated` results and
+  three POST_TOOL_CALL events. Recovery now skips text inside a native call
+  span, closed or not: it is that call's arguments. In v2.15.0 none of the
+  extra calls ran, because every call from a cut generation is rejected.
+  Before v2.15.0 they would have been dispatched.
+
+## Tests
+
+- Unit: an unclosed and a closed-but-unread native call holding call-shaped
+  text recover nothing; an envelope before the call still recovers. RED on
+  v2.15.0.
+- Gate: unit tests (patch release).
+
 # entropic v2.15.0
 
 A minor that bundles everything since v2.14.6: patches 2.14.7 and 2.14.8

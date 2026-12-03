@@ -8,6 +8,9 @@ focus:
   - maintain session history that survives compaction
 auto_chain: null
 allowed_tools: []
+# gh#213 (v2.14.8): answers in prose and has no tools, so it owes no
+# completion call. Defaulting to explicit completion, it could never finish.
+explicit_completion: false
 max_output_tokens: 512
 temperature: 0.2
 enable_thinking: false

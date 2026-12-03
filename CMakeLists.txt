@@ -139,6 +139,24 @@ set(ENTROPIC_DATA_DIR "${CMAKE_INSTALL_PREFIX}/share/entropic"
 # Source tree data dir for development builds (tools, prompts, grammars)
 set(ENTROPIC_SOURCE_DATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data"
     CACHE PATH "Source tree path to bundled data files")
+# v2.14.8 (gh#146): the vendored llama.cpp revision. It is stamped into
+# saved KV state, whose layout can change between pins. The submodule's own
+# HEAD, else the superproject's gitlink, else "unknown" (a build without git).
+execute_process(
+    COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}/extern/llama.cpp" rev-parse HEAD
+    OUTPUT_VARIABLE CONFIG_ENTROPIC_LLAMA_REVISION
+    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE _llama_rev_rc)
+if(NOT _llama_rev_rc EQUAL 0 OR CONFIG_ENTROPIC_LLAMA_REVISION STREQUAL "")
+    execute_process(
+        COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}" rev-parse HEAD:extern/llama.cpp
+        OUTPUT_VARIABLE CONFIG_ENTROPIC_LLAMA_REVISION
+        OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE _llama_rev_rc)
+endif()
+if(NOT _llama_rev_rc EQUAL 0 OR CONFIG_ENTROPIC_LLAMA_REVISION STREQUAL "")
+    set(CONFIG_ENTROPIC_LLAMA_REVISION "unknown")
+endif()
+message(STATUS "entropic: vendored llama.cpp revision ${CONFIG_ENTROPIC_LLAMA_REVISION}")
+
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/include/entropic/entropic_config.h.in"
     "${CMAKE_CURRENT_BINARY_DIR}/include/entropic/entropic_config.h"

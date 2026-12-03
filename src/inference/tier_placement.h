@@ -37,7 +37,7 @@ namespace entropic {
  * @param vram_reserve_mb Headroom the operator reserved.
  * @return Inputs for estimate_vram_footprint.
  * @utility
- * @version 2.14.6
+ * @version 2.14.7
  */
 inline FootprintInputs footprint_inputs_for(
     const TierConfig& tier_cfg, uint64_t weights_bytes, int vram_reserve_mb) {
@@ -52,6 +52,7 @@ inline FootprintInputs footprint_inputs_for(
     // multiplies. Omitting this under-counts by exactly N and can admit a
     // configuration that aborts the host — what this gate exists to prevent.
     in.max_sessions = tier_cfg.max_sessions;
+    in.n_ubatch = tier_cfg.n_ubatch;  // gh#235: SWA cells = window + ubatch
     if (!tier_cfg.mmproj_path.empty()) {
         std::error_code proj_ec;
         auto proj = std::filesystem::file_size(tier_cfg.mmproj_path, proj_ec);
@@ -69,6 +70,7 @@ inline FootprintInputs footprint_inputs_for(
         in.block_count = shape.block_count;
         in.block_bytes = shape.block_bytes;
         in.non_block_bytes = shape.non_block_bytes;
+        in.kv = shape.kv;  // gh#235: KV priced from the attention shape
         if (tier_cfg.cpu_moe_layers > 0) {
             in.host_expert_bytes =
                 shape.expert_bytes_per_block()

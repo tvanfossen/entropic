@@ -5,6 +5,9 @@
  * @version 1.8.8
  */
 
+#include <unistd.h>
+#include <csignal>
+#include <cerrno>
 #include <entropic/storage/backend.h>
 
 #include <entropic/types/logging.h>
@@ -194,10 +197,61 @@ SqliteStorageBackend::SqliteStorageBackend(
  * @brief Initialize storage.
  * @return true on success.
  * @req REQ-STOR-001
- * @version 1.8.8
+ *
+ * v2.15.0 (gh#232): then sweeps a dead owner's running delegations.
+ * @version 2.15.0
  */
 bool SqliteStorageBackend::initialize() {
-    return db_.initialize();
+    const bool ok = db_.initialize();
+    if (ok) { sweep_interrupted_delegations(); }  // gh#232
+    return ok;
+}
+
+/**
+ * @brief Whether a process is alive (gh#232).
+ * @param pid Process id.
+ * @return true when it exists (EPERM: it exists, owned by someone else).
+ * @utility
+ * @version 2.15.0
+ */
+static bool process_alive(long pid) {
+    return pid > 0 && (kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM);
+}
+
+/**
+ * @brief Mark a dead owner's 'running' delegations 'interrupted' (gh#232).
+ *
+ * A crash leaves rows 'running' forever. Only rows whose owner_pid is gone
+ * (or unknown: a row from before the column) are swept; another live
+ * handle sharing this database keeps its in-flight delegations.
+ *
+ * @return Number of rows marked.
+ * @req REQ-STOR-005
+ * @version 2.15.0
+ */
+int SqliteStorageBackend::sweep_interrupted_delegations() {
+    std::vector<std::string> dead;
+    db_.fetch_all(
+        "SELECT id, owner_pid FROM delegations WHERE status = 'running'",
+        nullptr,
+        [&](sqlite3_stmt* s) {
+            const bool unknown = sqlite3_column_type(s, 1) == SQLITE_NULL;
+            const long pid = static_cast<long>(sqlite3_column_int64(s, 1));
+            if (unknown || !process_alive(pid)) {
+                dead.emplace_back(reinterpret_cast<const char*>(sqlite3_column_text(s, 0)));
+            }
+        });
+    int marked = 0;
+    for (const auto& id : dead) {
+        marked += db_.execute(
+            "UPDATE delegations SET status = 'interrupted' WHERE id = ?",
+            [&](sqlite3_stmt* s) {
+                sqlite3_bind_text(s, 1, id.c_str(), -1, SQLITE_TRANSIENT);
+            }) ? 1 : 0;
+        logger->warn("Delegation {} was running when its process stopped: "
+                     "marked interrupted (gh#232)", id);
+    }
+    return marked;
 }
 
 /**
@@ -361,6 +415,32 @@ bool SqliteStorageBackend::save_messages(
                       conversation_id, msgs.size());
     }
     return all_ok;
+}
+
+/**
+ * @brief Replace a conversation's messages (gh#224, v2.15.0). See header.
+ * @param conversation_id Conversation ID.
+ * @param messages_json JSON array of message objects.
+ * @return true on success.
+ * @req REQ-STOR-003
+ * @version 2.15.0
+ */
+bool SqliteStorageBackend::replace_messages(const std::string& conversation_id,
+                                            const std::string& messages_json) {
+    if (!json::parse(messages_json, nullptr, false).is_array()) {
+        logger->error("replace_messages: invalid JSON array for '{}'", conversation_id);
+        return false;
+    }
+    const bool ok = db_.run_in_transaction([&] {
+        return db_.execute("DELETE FROM messages WHERE conversation_id = ?",
+                           [&](sqlite3_stmt* s) {
+                               sqlite3_bind_text(s, 1, conversation_id.c_str(), -1,
+                                                 SQLITE_TRANSIENT);
+                           })
+            && save_messages(conversation_id, messages_json);
+    });
+    if (!ok) { logger->error("replace_messages: rolled back for '{}'", conversation_id); }
+    return ok;
 }
 
 namespace {
@@ -645,7 +725,9 @@ static bool guard_parent_conversation(
  * @param[out] child_conversation_id Created child conversation ID.
  * @return true on success.
  * @req REQ-STOR-005
- * @version 2.1.12
+ *
+ * v2.15.0 (gh#232): records the owning process (owner_pid).
+ * @version 2.15.0
  */
 bool SqliteStorageBackend::create_delegation(
         const std::string& parent_conversation_id,
@@ -677,9 +759,12 @@ bool SqliteStorageBackend::create_delegation(
         "INSERT INTO delegations "
         "(id, parent_conversation_id, child_conversation_id, "
         "delegating_tier, target_tier, task, max_turns, "
-        "status, result_summary, created_at, completed_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [&](sqlite3_stmt* s) { bind_delegation_insert(s, rec); });
+        "status, result_summary, created_at, completed_at, owner_pid) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [&](sqlite3_stmt* s) {
+            bind_delegation_insert(s, rec);
+            sqlite3_bind_int64(s, 12, static_cast<sqlite3_int64>(getpid()));  // gh#232
+        });
 
     delegation_id = rec.id;
     // gh#48 defense-in-depth (v2.1.12): log success only when the

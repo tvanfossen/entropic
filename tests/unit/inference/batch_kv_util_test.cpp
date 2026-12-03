@@ -27,7 +27,7 @@
 using namespace entropic;
 
 SCENARIO("gh#158: a batch never writes a sequence a session owns",
-         "[inference][gh158][batch][2.13.0]") {
+         "[inference][gh158][batch][2.13.0][REQ-LOOP-009]") {
     GIVEN("a four-session pool and a three-request batch") {
         ModelConfig cfg;
         cfg.context_length = 4096;
@@ -67,7 +67,7 @@ SCENARIO("gh#158: a batch never writes a sequence a session owns",
 }
 
 SCENARIO("gh#158: a batch never clears the whole KV cache",
-         "[inference][gh158][batch][2.13.0]") {
+         "[inference][gh158][batch][2.13.0][REQ-LOOP-009]") {
     GIVEN("any batch plan") {
         const auto plan = plan_batch_kv(2, 1, {1, 2});
 
@@ -86,7 +86,7 @@ SCENARIO("gh#158: a batch never clears the whole KV cache",
 }
 
 SCENARIO("gh#158: the single-session default is unchanged",
-         "[inference][gh158][batch][2.13.0]") {
+         "[inference][gh158][batch][2.13.0][REQ-LOOP-009]") {
     GIVEN("no session pool configured — temp_seq_base is 1") {
         ModelConfig cfg;
         cfg.context_length = 4096;

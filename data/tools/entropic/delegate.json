@@ -75,7 +75,7 @@
           },
           "max_turns": {
             "type": "integer",
-            "description": "-1 = the tier's own limit"
+            "description": "The call's max_turns, echoed back. -1 means the call omitted max_turns and the tier's own limit applies; it is not a value to send. To use the tier's limit, leave max_turns out of the call."
           },
           "context": {
             "type": "array",

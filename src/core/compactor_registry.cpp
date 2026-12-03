@@ -20,7 +20,7 @@ namespace entropic {
  * @brief Map a character to its JSON escape sequence.
  * @param c Input character.
  * @return Escape string, or empty if no escaping needed.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.9
  */
 static const char* json_escape_char(char c) {
@@ -40,7 +40,7 @@ static const char* json_escape_char(char c) {
  * @brief Escape a string for JSON embedding.
  * @param input Raw string.
  * @return JSON-safe escaped string.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.9
  */
 static std::string json_escape(const std::string& input) {
@@ -57,7 +57,7 @@ static std::string json_escape(const std::string& input) {
  * @brief Serialize messages to minimal JSON array.
  * @param messages Messages to serialize.
  * @return JSON array string.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.9
  */
 static std::string serialize_messages(
@@ -80,7 +80,7 @@ static std::string serialize_messages(
  * @param identity Identity name.
  * @param token_count Current token count (0 if unknown).
  * @return JSON object string.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.9
  */
 static std::string serialize_config(
@@ -100,7 +100,7 @@ static std::string serialize_config(
 
 /**
  * @brief Lightweight cursor into a JSON string.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.9
  */
 struct JsonCursor {
@@ -111,7 +111,7 @@ struct JsonCursor {
 /**
  * @brief Skip whitespace in a JSON cursor.
  * @param c JSON cursor.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.9
  */
 static void json_skip_ws(JsonCursor& c) {
@@ -124,7 +124,7 @@ static void json_skip_ws(JsonCursor& c) {
  * @brief Decode one JSON escape sequence character.
  * @param ch The character after the backslash.
  * @return Decoded character.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.9
  */
 static char json_unescape_char(char ch) {
@@ -145,7 +145,7 @@ static char json_unescape_char(char ch) {
  * @param c JSON cursor (positioned at or before opening quote).
  * @param[out] out Decoded string.
  * @return true on success.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.9
  */
 static bool json_read_string(JsonCursor& c, std::string& out) {
@@ -171,7 +171,7 @@ static bool json_read_string(JsonCursor& c, std::string& out) {
 /**
  * @brief Skip a JSON array or object in cursor (nested-aware).
  * @param c JSON cursor (positioned at opening '[' or '{').
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.11
  */
 static void json_skip_composite(JsonCursor& c) {
@@ -195,7 +195,7 @@ static void json_skip_composite(JsonCursor& c) {
 /**
  * @brief Skip one JSON value (string, primitive, array, or object).
  * @param c JSON cursor.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.11
  */
 static void json_skip_value(JsonCursor& c) {
@@ -224,7 +224,7 @@ static void json_skip_value(JsonCursor& c) {
  * @param[out] type_val Populated if key == "type".
  * @param[out] text_val Populated if key == "text".
  * @return true on success.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.11
  */
 static bool json_read_content_part_field(JsonCursor& c,
@@ -247,7 +247,7 @@ static bool json_read_content_part_field(JsonCursor& c,
  * @param[out] type_val The "type" field value.
  * @param[out] text_val The "text" field value.
  * @return true on success (object fully consumed).
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.11
  */
 static bool json_parse_content_part(JsonCursor& c,
@@ -269,7 +269,7 @@ static bool json_parse_content_part(JsonCursor& c,
  * @param type_val Parsed type string.
  * @param text_val Parsed text string.
  * @param[out] text Accumulated text.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.11
  */
 static void append_text_part(const std::string& type_val,
@@ -289,14 +289,14 @@ static void append_text_part(const std::string& type_val,
  * @param c JSON cursor.
  * @param[out] text Accumulated text.
  * @return 1 = continue, 0 = array end reached, -1 = error.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.11
  */
 /**
  * @brief Advance cursor past commas/whitespace to next element.
  * @param c JSON cursor.
  * @return Character at next element, or '\0' if past end.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.11
  */
 static char json_skip_to_element(JsonCursor& c) {
@@ -314,7 +314,7 @@ static char json_skip_to_element(JsonCursor& c) {
  * @param c JSON cursor (positioned at '{').
  * @param[out] text Accumulated text output.
  * @return true on success.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.11
  */
 static bool json_read_one_content_part(JsonCursor& c,
@@ -336,7 +336,7 @@ static bool json_read_one_content_part(JsonCursor& c,
  * @param c JSON cursor (positioned at opening '[').
  * @param[out] text Extracted text.
  * @return true on success.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.11
  */
 static bool json_extract_text_from_array(JsonCursor& c,
@@ -366,7 +366,7 @@ static bool json_extract_text_from_array(JsonCursor& c,
  * @param c JSON cursor (positioned at key start).
  * @param[out] msg Message to populate.
  * @return true on success.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.11
  */
 static bool json_read_field(JsonCursor& c, Message& msg) {
@@ -401,7 +401,7 @@ static bool json_read_field(JsonCursor& c, Message& msg) {
  * @param c JSON cursor (positioned after opening '{').
  * @param[out] msg Output message.
  * @return true on success.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.9
  */
 static bool json_parse_message(JsonCursor& c, Message& msg) {
@@ -419,7 +419,7 @@ static bool json_parse_message(JsonCursor& c, Message& msg) {
  * @param c JSON cursor (positioned after opening '[').
  * @param[out] messages Output message vector.
  * @return true on success.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.9
  */
 static bool json_parse_array(JsonCursor& c,
@@ -445,7 +445,7 @@ static bool json_parse_array(JsonCursor& c,
  * @param json JSON array string.
  * @param[out] messages Output message vector.
  * @return true on success, false on parse error.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.9
  */
 static bool parse_messages(const char* json,
@@ -462,7 +462,7 @@ static bool parse_messages(const char* json,
 /**
  * @brief Construct with default compactor wrapping CompactionManager.
  * @param default_manager v1.8.4 CompactionManager reference.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.9
  */
 CompactorRegistry::CompactorRegistry(
@@ -637,7 +637,7 @@ bool CompactorRegistry::has_custom_compactor(
  * @param compactor C function pointer.
  * @param user_data Opaque pointer.
  * @return C++ callable wrapping the C callback.
- * @utility
+ * @req REQ-COMPACT-001
  * @version 1.9.9
  */
 CompactorFn CompactorRegistry::wrap_c_compactor(

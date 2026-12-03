@@ -39,7 +39,7 @@ namespace entropic {
 
 /**
  * @brief Single todo entry.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.8.5
  */
 struct TodoItem {
@@ -59,7 +59,7 @@ struct TodoItem {
  * the vector into heap corruption). The list is now keyed by the calling
  * session and released with that session's conversation.
  *
- * @utility
+ * @req REQ-MCP-024
  * @version 2.13.0 [reviewed]
  */
 class TodoTool : public ToolBase {
@@ -93,13 +93,13 @@ public:
         const std::string& args_json) const override;
 
     /**
-     * @brief Forget a session's list (gh#158).
-     * @param key Session key.
-     * @return true when the session had a list.
+     * @brief Forget a session's list (gh#158), and its children's (gh#177).
+     * @param key Session key, or a finished child's state scope.
+     * @return true when anything was released.
      * @utility
-     * @version 2.13.0
+     * @version 2.14.8
      */
-    bool release(const std::string& key) { return lists_.release(key); }
+    bool release(const std::string& key) { return lists_.release_under(key) > 0; }
 
     /**
      * @brief Sessions holding a list (gh#158).
@@ -120,7 +120,7 @@ private:
  * @brief Anchor key for context replacement.
  * @param args_json Arguments (unused).
  * @return "todo_state".
- * @utility
+ * @req REQ-MCP-024
  * @version 1.8.5
  */
 std::string TodoTool::anchor_key(
@@ -134,7 +134,7 @@ namespace {
  * @brief Format a todo list as numbered text.
  * @param items The list.
  * @return Formatted string, or "(empty)".
- * @utility
+ * @req REQ-MCP-024
  * @version 2.13.0
  */
 std::string format_todo_list(const std::vector<TodoItem>& items) {
@@ -156,7 +156,7 @@ std::string format_todo_list(const std::vector<TodoItem>& items) {
  * @param action "update" or "remove".
  * @param idx Requested index.
  * @return "" or the declared `out_of_range` error.
- * @utility
+ * @req REQ-MCP-024
  * @version 2.14.0
  */
 std::string todo_index_error(const std::vector<TodoItem>& items,
@@ -184,7 +184,7 @@ std::string todo_index_error(const std::vector<TodoItem>& items,
  * @param action One of "add" / "update" / "remove".
  * @param args Parsed tool arguments.
  * @return "" when applied, else a declared error.
- * @utility
+ * @req REQ-MCP-024
  * @version 2.14.0
  */
 std::string apply_todo_action(std::vector<TodoItem>& items,
@@ -229,13 +229,15 @@ std::string apply_todo_action(std::vector<TodoItem>& items,
  *         declared `out_of_range` error with NO directives (v2.14.0).
  * @req REQ-MCP-024
  * @req REQ-LOOP-009
- * @version 2.14.0
+ * @version 2.14.8
  */
 ServerResponse TodoTool::execute(const std::string& args_json) {
     auto args = nlohmann::json::parse(args_json);
     std::string action = args.at("action").get<std::string>();
 
-    const auto session = current_run_session();
+    // gh#177 (v2.14.8): the STATE scope, so a delegated child's list is its
+    // own; at the root it is the session key, as before.
+    const auto session = current_state_scope();
     std::string err;
     std::string rendered = lists_.with(session, [&](auto& items) {
         err = apply_todo_action(items, action, args);
@@ -248,10 +250,18 @@ ServerResponse TodoTool::execute(const std::string& args_json) {
     result["action"] = action;
     result["todo_state"] = rendered;
 
+    // gh#253 (v2.14.7): the directives carry their fields. They crossed
+    // with only a type, so the todo anchor and the presenter notification
+    // never reached the engine.
     Directive anchor_d;
     anchor_d.type = ENTROPIC_DIRECTIVE_CONTEXT_ANCHOR;
+    anchor_d.params_json = nlohmann::json{
+        {"key", anchor_key(args_json)},
+        {"content", "[TODO STATE]\n" + rendered}}.dump();
     Directive notify_d;
     notify_d.type = ENTROPIC_DIRECTIVE_NOTIFY_PRESENTER;
+    notify_d.params_json = nlohmann::json{
+        {"key", "todo_update"}, {"data", result}}.dump();
     return {result.dump(), {anchor_d, notify_d}};
 }
 
@@ -259,7 +269,7 @@ ServerResponse TodoTool::execute(const std::string& args_json) {
 
 /**
  * @brief Tool for delegating tasks to child inference loops.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.8.5
  */
 class DelegateTool : public ToolBase {
@@ -332,7 +342,7 @@ DelegateTool::DelegateTool(
  * @param args Parsed tool arguments.
  * @param[out] result Result JSON to populate with a "context" array.
  * @return Number of usable references carried through.
- * @utility
+ * @req REQ-MCP-024
  * @version 2.13.0
  */
 static size_t carry_context(const nlohmann::json& args,
@@ -367,7 +377,9 @@ static size_t carry_context(const nlohmann::json& args,
  *         `requires_context` error with NO directives (gh#162).
  * @req REQ-MCP-024
  * @req REQ-DELEG-006
- * @version 2.14.0
+ *
+ * v2.14.7: an omitted max_turns is logged as "omitted", not as -1.
+ * @version 2.14.7
  */
 ServerResponse DelegateTool::execute(const std::string& args_json) {
     auto args = nlohmann::json::parse(args_json);
@@ -397,8 +409,11 @@ ServerResponse DelegateTool::execute(const std::string& args_json) {
                 "lines/note) the delegate should read."), {}};
     }
 
+    // v2.14.7 gate: an omitted max_turns is logged as omitted. Printing the
+    // internal -1 read as if the model had sent -1 (a consumer counted 728).
     logger->info("[delegate] target='{}' task='{}' max_turns={} context={}",
-                 target, task, max_turns, refs);
+                 target, task,
+                 max_turns > 0 ? std::to_string(max_turns) : "omitted", refs);
 
     Directive delegate_d;
     delegate_d.type = ENTROPIC_DIRECTIVE_DELEGATE;
@@ -413,7 +428,7 @@ ServerResponse DelegateTool::execute(const std::string& args_json) {
 
 /**
  * @brief Tool for multi-stage delegation pipelines.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.8.5
  */
 class PipelineTool : public ToolBase {
@@ -504,7 +519,7 @@ PipelineTool::PipelineTool(
  * @param require_context_tiers Tiers that refuse a contextless run.
  * @param refs Number of context references supplied.
  * @return Declared error JSON, or "" when the pipeline is valid.
- * @utility
+ * @req REQ-MCP-024
  * @req REQ-MCP-024
  * @req REQ-DELEG-006
  * @version 2.14.0
@@ -591,7 +606,7 @@ ServerResponse PipelineTool::execute(const std::string& args_json) {
 
 /**
  * @brief Tool for signaling task completion.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.8.5
  */
 class CompleteTool : public ToolBase {
@@ -687,7 +702,7 @@ ServerResponse CompleteTool::execute(const std::string& args_json) {
 
 /**
  * @brief Tool for switching inference phase.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.8.5
  */
 class PhaseChangeTool : public ToolBase {
@@ -716,7 +731,7 @@ public:
  * descriptor, and its Response format is rendered from it.
  *
  * @return The definition.
- * @utility
+ * @req REQ-MCP-024
  * @version 2.14.0
  */
 static ToolDefinition phase_change_definition() {
@@ -733,7 +748,7 @@ static ToolDefinition phase_change_definition() {
 
 /**
  * @brief Build the phase_change tool from its inline definition.
- * @utility
+ * @req REQ-MCP-024
  * @version 2.14.0
  */
 PhaseChangeTool::PhaseChangeTool()
@@ -745,7 +760,7 @@ PhaseChangeTool::PhaseChangeTool()
  * @return A ServerResponse echoing the requested phase with a single
  *         phase_change directive for the DirectiveProcessor.
  * @req REQ-MCP-024
- * @version 1.8.5
+ * @version 2.14.7
  */
 ServerResponse PhaseChangeTool::execute(
     const std::string& args_json) {
@@ -760,6 +775,7 @@ ServerResponse PhaseChangeTool::execute(
 
     Directive phase_d;
     phase_d.type = ENTROPIC_DIRECTIVE_PHASE_CHANGE;
+    phase_d.params_json = nlohmann::json{{"phase", phase}}.dump();  // gh#253
 
     return {result.dump(), {phase_d}};
 }
@@ -768,7 +784,7 @@ ServerResponse PhaseChangeTool::execute(
 
 /**
  * @brief Tool for pruning old messages from context.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.8.5
  */
 class PruneContextTool : public ToolBase {
@@ -797,7 +813,7 @@ public:
  * @return A ServerResponse echoing the retained-message count with a
  *         single prune_messages directive.
  * @req REQ-MCP-024
- * @version 1.8.5
+ * @version 2.14.7
  */
 ServerResponse PruneContextTool::execute(
     const std::string& args_json) {
@@ -814,6 +830,8 @@ ServerResponse PruneContextTool::execute(
 
     Directive prune_d;
     prune_d.type = ENTROPIC_DIRECTIVE_PRUNE_MESSAGES;
+    prune_d.params_json =
+        nlohmann::json{{"keep_recent", keep_recent}}.dump();  // gh#253
 
     return {result.dump(), {prune_d}};
 }
@@ -822,7 +840,7 @@ ServerResponse PruneContextTool::execute(
 
 /**
  * @brief Tool for full engine state snapshots.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.9.12
  */
 class DiagnoseTool : public ToolBase {
@@ -903,7 +921,7 @@ static std::string call_provider(
  * @param max_entries Max entries to return.
  * @param ud User data.
  * @return JSON string.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.9.12
  */
 static std::string call_history_provider(
@@ -926,7 +944,7 @@ static std::string call_history_provider(
  * @param section Section name (nullptr for full doc).
  * @param ud User data.
  * @return String content.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.9.12
  */
 static std::string call_docs_provider(
@@ -950,7 +968,7 @@ static std::string call_docs_provider(
  * @param include_docs Whether to include documentation.
  * @param history_limit Max history entries.
  * @return Snapshot as JSON object.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.9.12
  */
 static nlohmann::json build_snapshot(
@@ -1026,7 +1044,7 @@ ServerResponse DiagnoseTool::execute(const std::string& args_json) {
 
 /**
  * @brief Tool for targeted engine state queries.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.9.12
  */
 class InspectTool : public ToolBase {
@@ -1081,7 +1099,7 @@ private:
  * Returns each message with role, content preview, and estimated
  * token count so the model can assess its own context saturation.
  *
- * @utility
+ * @req REQ-MCP-024
  * @version 2.0.6-rc16
  */
 class ContextInspectTool : public ToolBase {
@@ -1132,7 +1150,7 @@ private:
  * @brief Collect keys from a JSON object into a vector.
  * @param j JSON object.
  * @return Vector of key strings.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.9.12
  */
 static std::vector<std::string> collect_object_keys(
@@ -1148,7 +1166,7 @@ static std::vector<std::string> collect_object_keys(
  * @brief Collect "name" fields from a JSON array of objects.
  * @param j JSON array.
  * @return Vector of name strings.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.9.12
  */
 static std::vector<std::string> collect_array_names(
@@ -1166,7 +1184,7 @@ static std::vector<std::string> collect_array_names(
  * @brief List available keys from a JSON value for error messages.
  * @param j JSON object or array with "name" fields.
  * @return Comma-separated key list.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.9.12
  */
 static std::string list_available_keys(const nlohmann::json& j) {
@@ -1189,7 +1207,7 @@ static std::string list_available_keys(const nlohmann::json& j) {
  * @param[out] data The selected entry.
  * @return "" when found, else the declared `not_found` error listing
  *         what is available.
- * @utility
+ * @req REQ-MCP-024
  * @version 2.14.0
  */
 static std::string filter_json_by_key(
@@ -1219,7 +1237,7 @@ static std::string filter_json_by_key(
  * @param label Error message label.
  * @param[out] data The whole value, or the selected entry.
  * @return "" on success, else the declared `not_found` error.
- * @utility
+ * @req REQ-MCP-024
  * @version 2.14.0
  */
 static std::string inspect_filterable(
@@ -1244,7 +1262,7 @@ static std::string inspect_filterable(
  * @param[out] data Target data — JSON for state/metrics/history, the
  *             documentation text for docs.
  * @return true if target was handled.
- * @utility
+ * @req REQ-MCP-024
  * @version 2.14.0
  */
 static bool dispatch_simple_target(
@@ -1280,7 +1298,7 @@ static bool dispatch_simple_target(
  * @param[out] data The target's data.
  * @return "" on success, else a declared error (`unknown_target`,
  *         `not_found`).
- * @utility
+ * @req REQ-MCP-024
  * @version 2.14.0
  */
 static std::string dispatch_inspect(
@@ -1307,7 +1325,7 @@ static std::string dispatch_inspect(
  * @brief Execute targeted inspection query.
  * @param args_json JSON with "target" and optional "key".
  * @return ServerResponse with query result.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.9.12
  */
 /**
@@ -1402,7 +1420,7 @@ ServerResponse ContextInspectTool::execute(
  * provider's `search_delegations` callback to surface candidate
  * matches and returns the JSON verbatim to the model.
  *
- * @utility
+ * @req REQ-MCP-024
  * @version 2.1.6
  */
 class FollowupTool : public ToolBase {
@@ -1523,7 +1541,7 @@ ServerResponse FollowupTool::execute(const std::string& args_json) {
  * builds the child context with that history before running the
  * new task.
  *
- * @utility
+ * @req REQ-MCP-024
  * @version 2.1.6
  */
 class ResumeDelegationTool : public ToolBase {
@@ -1568,7 +1586,9 @@ public:
  *         `invalid_args` error with NO directives — validation precedes any directive
  *         emission.
  * @req REQ-MCP-024
- * @version 2.14.0
+ *
+ * v2.14.7: an omitted max_turns is logged as "omitted", not as -1.
+ * @version 2.14.7
  */
 ServerResponse ResumeDelegationTool::execute(const std::string& args_json) {
     auto args = nlohmann::json::parse(args_json, nullptr, false);
@@ -1588,7 +1608,8 @@ ServerResponse ResumeDelegationTool::execute(const std::string& args_json) {
     }
     bool by_target = delegation_id.empty();
     logger->info("[resume_delegation] id='{}' target='{}' task='{}' "
-                 "max_turns={}", delegation_id, target, task, max_turns);
+                 "max_turns={}", delegation_id, target, task,
+                 max_turns > 0 ? std::to_string(max_turns) : "omitted");
 
     nlohmann::json result;
     result["action"] = "resume_delegation";
@@ -1772,20 +1793,29 @@ EntropicServer::EntropicServer(
 EntropicServer::~EntropicServer() = default;
 
 /**
- * @brief Skip duplicate check for delegate and pipeline.
+ * @brief Skip duplicate check for delegate, pipeline and complete.
  *
- * Both are legitimately repeatable side effects — the same delegation
- * issued twice is two delegations, not a stuck model.
+ * delegate and pipeline are legitimately repeatable side effects — the
+ * same delegation issued twice is two delegations, not a stuck model.
+ *
+ * v2.14.7: complete as well. A completion's only effect is the verdict of
+ * the ON_COMPLETE hook, and a hook that rejected one may accept the next.
+ * The result is recorded for dedup when the call runs, before the hook
+ * rejects it, so an identical retry used to be answered from the cache
+ * with the {"action":"complete"} envelope. The hook was never asked again
+ * and the turn could not conclude (sassafras-class, 2.14.6). An accepted
+ * complete ends the loop, so nothing is lost by always running it.
  *
  * @param tool_name Local tool name.
- * @return true for "delegate" and "pipeline"; false for every other
- *         entropic tool, which stay duplicate-checked.
+ * @return true for "delegate", "pipeline" and "complete"; false for every
+ *         other entropic tool, which stay duplicate-checked.
  * @req REQ-MCP-015
- * @version 1.8.5
+ * @version 2.14.7
  */
 bool EntropicServer::skip_duplicate_check(
     const std::string& tool_name) const {
-    return tool_name == "delegate" || tool_name == "pipeline";
+    return tool_name == "delegate" || tool_name == "pipeline"
+        || tool_name == "complete";
 }
 
 /**

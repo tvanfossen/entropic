@@ -8,6 +8,7 @@
 #include <entropic/core/delegation.h>
 #include <entropic/core/engine_types.h>
 #include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 #include <string>
 #include <vector>
@@ -108,7 +109,7 @@ static void mock_run_child(LoopContext& ctx, void* ud) {
 // ── Tests ────────────────────────────────────────────────
 
 TEST_CASE("execute_delegation returns error for unknown tier",
-          "[delegation]") {
+          "[delegation][REQ-DELEG-002]") {
     MockTierResolution tier_mock;
     tier_mock.tier_valid = false;
     auto tier_res = make_mock_tier_res(tier_mock);
@@ -125,7 +126,7 @@ TEST_CASE("execute_delegation returns error for unknown tier",
 }
 
 TEST_CASE("child context has correct depth",
-          "[delegation]") {
+          "[delegation][REQ-DELEG-002]") {
     MockTierResolution tier_mock;
     auto tier_res = make_mock_tier_res(tier_mock);
 
@@ -151,7 +152,7 @@ TEST_CASE("child context has correct depth",
 
 TEST_CASE("a delegated child is locked to its target tier — the key the "
           "dispatch allowlist reads",
-          "[delegation][v2.13.0][childtools]") {
+          "[delegation][v2.13.0][childtools][REQ-DELEG-002]") {
     // v2.13.0 deleted ChildContextInfo::tools and LoopContext::all_tools.
     // The facade never populated the first and nothing in src/ or include/
     // ever read the second, so a test asserting on them claimed a
@@ -190,7 +191,7 @@ TEST_CASE("a delegated child is locked to its target tier — the key the "
 }
 
 TEST_CASE("child context has fresh messages",
-          "[delegation]") {
+          "[delegation][REQ-DELEG-002]") {
     MockTierResolution tier_mock;
     auto tier_res = make_mock_tier_res(tier_mock);
 
@@ -221,7 +222,7 @@ TEST_CASE("child context has fresh messages",
 }
 
 TEST_CASE("completion instructions injected for explicit_completion",
-          "[delegation]") {
+          "[delegation][REQ-DELEG-002]") {
     MockTierResolution tier_mock;
     tier_mock.explicit_completion = true;
     tier_mock.completion_instructions = "Use entropic.complete.";
@@ -251,7 +252,7 @@ TEST_CASE("completion instructions injected for explicit_completion",
 }
 
 TEST_CASE("extract_summary prefers explicit completion summary",
-          "[delegation]") {
+          "[delegation][REQ-DELEG-002]") {
     MockTierResolution tier_mock;
     auto tier_res = make_mock_tier_res(tier_mock);
 
@@ -273,7 +274,7 @@ TEST_CASE("extract_summary prefers explicit completion summary",
 }
 
 TEST_CASE("extract_summary falls back to last assistant message",
-          "[delegation]") {
+          "[delegation][REQ-DELEG-002]") {
     MockTierResolution tier_mock;
     auto tier_res = make_mock_tier_res(tier_mock);
 
@@ -293,8 +294,43 @@ TEST_CASE("extract_summary falls back to last assistant message",
     REQUIRE(result.summary == "Fallback summary");
 }
 
+// gh#222 (v2.14.7): a child whose turn failed handed its last raw output to
+// the lead as the failure reason. Here that was call markup,
+// "<|tool_call>call:sassafras.update_lesson{...", which told the lead
+// nothing it could repeat to the parent. The reason is now the sentence
+// the engine already writes for a failed turn.
+SCENARIO("v2.14.7: a failed delegation reports why, not the child's raw "
+         "output", "[delegation][2.14.7][REQ-DELEG-002]") {
+    MockTierResolution tier_mock;
+    auto tier_res = make_mock_tier_res(tier_mock);
+    auto loop_fn = [](LoopContext& ctx, void* /*ud*/) {
+        Message m;
+        m.role = "assistant";
+        m.content = "<|tool_call>call:sassafras.update_lesson{description:"
+                    "<|\"|>Halves<|\"|>}<tool_call|>";
+        ctx.messages.push_back(std::move(m));
+        ctx.metadata["failure_reason"] =
+            "zero_tool_calls_with_explicit_completion";
+        ctx.metadata["failure_tier"] = "curriculum";
+        ctx.state = AgentState::ERROR;
+    };
+    int dummy = 0;
+    DelegationManager mgr(loop_fn, &dummy, tier_res);
+    LoopContext parent;
+    auto result = mgr.execute_delegation(parent, "curriculum", "update lesson 3");
+    THEN("the summary is the failure sentence") {
+        INFO("summary: " << result.summary);
+        CHECK_FALSE(result.success);
+        CHECK(result.summary.find("<|tool_call>") == std::string::npos);
+        CHECK(result.summary.find("zero_tool_calls_with_explicit_completion")
+              != std::string::npos);
+        CHECK(result.summary.find("must end every turn with a tool call")
+              != std::string::npos);
+    }
+}
+
 TEST_CASE("extract_summary returns placeholder when no response",
-          "[delegation]") {
+          "[delegation][REQ-DELEG-002]") {
     MockTierResolution tier_mock;
     auto tier_res = make_mock_tier_res(tier_mock);
 
@@ -311,7 +347,7 @@ TEST_CASE("extract_summary returns placeholder when no response",
 }
 
 TEST_CASE("todo list saved and restored across delegation",
-          "[delegation]") {
+          "[delegation][REQ-DELEG-002]") {
     MockTierResolution tier_mock;
     auto tier_res = make_mock_tier_res(tier_mock);
 
@@ -359,8 +395,113 @@ TEST_CASE("todo list saved and restored across delegation",
     REQUIRE(todo.restored_with == "parent_todos");
 }
 
+// gh#177 (v2.14.8): each child runs in its own state scope (todo list and
+// context anchors), derived from the parent's, and the scope is released
+// through the facade's callback when the child finishes.
+TEST_CASE("v2.14.8: a delegated child gets its own state scope, released after",
+          "[delegation][gh177][2.14.8][REQ-DELEG-002]") {
+    MockTierResolution tier_mock;
+    auto tier_res = make_mock_tier_res(tier_mock);
+    struct Seen {
+        std::vector<std::string> child_scopes;
+        std::vector<std::string> child_sessions;
+        std::vector<std::string> released;
+    } seen;
+    auto loop_fn = [](LoopContext& ctx, void* ud) {
+        auto* s = static_cast<Seen*>(ud);
+        s->child_scopes.push_back(ctx.state_scope);
+        s->child_sessions.push_back(ctx.session_key);
+        ctx.state = AgentState::COMPLETE;
+        Message m;
+        m.role = "assistant";
+        m.content = "done";
+        ctx.messages.push_back(std::move(m));
+    };
+    DelegationManager mgr(loop_fn, &seen, tier_res);
+    TodoCallbacks tc;
+    tc.release_scope = [](const std::string& scope, void* ud) {
+        static_cast<Seen*>(ud)->released.push_back(scope);
+    };
+    tc.user_data = &seen;
+    mgr.set_todo_callbacks(tc);
+    LoopContext parent;
+    parent.session_key = "s";
+    mgr.execute_delegation(parent, "eng", "first");
+    mgr.execute_delegation(parent, "eng", "second");
+    REQUIRE(seen.child_scopes.size() == 2);
+    CHECK(seen.child_sessions[0] == "s");  // the session is still shared
+    CHECK_FALSE(seen.child_scopes[0].empty());
+    CHECK(seen.child_scopes[0] != "s");
+    CHECK(seen.child_scopes[0].rfind("s\x1f", 0) == 0);  // under the session
+    CHECK(seen.child_scopes[0] != seen.child_scopes[1]);
+    // The engine builds a manager per delegation: a second manager (a
+    // grandchild's) must not reuse a scope the first handed out.
+    DelegationManager other(loop_fn, &seen, tier_res);
+    other.execute_delegation(parent, "eng", "nested");
+    REQUIRE(seen.child_scopes.size() == 3);
+    CHECK(seen.child_scopes[2] != seen.child_scopes[0]);
+    CHECK(seen.child_scopes[2] != seen.child_scopes[1]);
+    CHECK(seen.released.size() == 2);  // `other` has no release callback
+    CHECK(seen.released[0] == seen.child_scopes[0]);
+    CHECK(seen.released[1] == seen.child_scopes[1]);
+}
+
+// gh#246 (v2.15.0): entropic.pipeline fired no ON_DELEGATE for its stages,
+// while entropic.delegate did. The engine's stage hooks now run once per
+// stage, before (cancellable) and after, as for a delegation.
+TEST_CASE("v2.15.0: each pipeline stage fires the delegation hooks",
+          "[delegation][gh246][2.15.0][REQ-DELEG-004]") {
+    MockTierResolution tier_mock;
+    auto tier_res = make_mock_tier_res(tier_mock);
+    auto loop_fn = [](LoopContext& ctx, void* /*ud*/) {
+        ctx.state = AgentState::COMPLETE;
+        Message m;
+        m.role = "assistant";
+        m.content = "stage done";
+        ctx.messages.push_back(std::move(m));
+    };
+    struct Seen {
+        std::vector<std::string> started;
+        std::vector<std::string> tasks;
+        std::vector<std::string> completed;
+        bool cancel_second = false;
+    } seen;
+    int dummy = 0;
+    DelegationManager mgr(loop_fn, &dummy, tier_res);
+    StageHooks hooks;
+    hooks.on_start = [](const std::string& target, const std::string& task,
+                        int /*depth*/, void* ud) {
+        auto* s = static_cast<Seen*>(ud);
+        s->started.push_back(target);
+        s->tasks.push_back(task);
+        return s->cancel_second && s->started.size() == 2;
+    };
+    hooks.on_complete = [](const std::string& target, bool /*ok*/,
+                           const std::string& /*summary*/, void* ud) {
+        static_cast<Seen*>(ud)->completed.push_back(target);
+    };
+    hooks.user_data = &seen;
+    mgr.set_stage_hooks(hooks);
+    LoopContext parent;
+    std::vector<DelegationResult> log;
+    mgr.execute_pipeline(parent, {"eng", "qa"}, "build it", log);
+    CHECK(seen.started == std::vector<std::string>{"eng", "qa"});
+    CHECK(seen.completed == std::vector<std::string>{"eng", "qa"});
+    REQUIRE(seen.tasks.size() == 2);
+    CHECK(seen.tasks[0].find("build it") != std::string::npos);
+
+    // A cancelling ON_DELEGATE stops the pipeline at that stage.
+    seen = Seen{};
+    seen.cancel_second = true;
+    std::vector<DelegationResult> log2;
+    auto r = mgr.execute_pipeline(parent, {"eng", "qa"}, "build it", log2);
+    CHECK(seen.started.size() == 2);
+    CHECK(seen.completed == std::vector<std::string>{"eng"});
+    CHECK_FALSE(r.success);
+}
+
 TEST_CASE("pipeline executes stages sequentially",
-          "[delegation]") {
+          "[delegation][REQ-DELEG-004]") {
     MockTierResolution tier_mock;
     auto tier_res = make_mock_tier_res(tier_mock);
 
@@ -408,7 +549,7 @@ TEST_CASE("delegation result captures turn count",
 // ── Issue #11 (v2.1.4): pipeline forwards stage output ───
 
 TEST_CASE("pipeline forwards prior stage output as context",
-          "[delegation][2.1.4][issue-11]") {
+          "[delegation][2.1.4][issue-11][REQ-DELEG-004]") {
     // Stage 0 records "stage 0 output" as its summary; stage 1's
     // task should now contain "[PRIOR STAGE OUTPUT]" + "stage 0
     // output" — verifying the new forward-carry semantics.
@@ -498,7 +639,7 @@ TEST_CASE("coverage_gap signal propagates from child metadata to "
 }
 
 TEST_CASE("coverage_gap absent → result fields stay default",
-          "[delegation][2.1.4][issue-10]") {
+          "[delegation][2.1.4][issue-10][REQ-DELEG-003]") {
     MockTierResolution tier_mock;
     auto tier_res = make_mock_tier_res(tier_mock);
 
@@ -579,7 +720,7 @@ static void edit_loop(LoopContext& ctx, void* /*ud*/) {
 } // namespace gh29_cb_tests
 
 TEST_CASE("start_cb ACCEPT lets delegation proceed",
-          "[delegation][gh29][v2.1.5]") {
+          "[delegation][gh29][v2.1.5][REQ-DELEG-002]") {
     using namespace gh29_cb_tests;
     MockTierResolution tier_mock;
     auto tier_res = make_mock_tier_res(tier_mock);
@@ -602,7 +743,7 @@ TEST_CASE("start_cb ACCEPT lets delegation proceed",
 }
 
 TEST_CASE("start_cb REJECT aborts delegation before child loop runs",
-          "[delegation][gh29][v2.1.5]") {
+          "[delegation][gh29][v2.1.5][REQ-DELEG-002]") {
     using namespace gh29_cb_tests;
     MockTierResolution tier_mock;
     auto tier_res = make_mock_tier_res(tier_mock);
@@ -657,7 +798,7 @@ TEST_CASE("start_cb receives correct request fields",
 }
 
 TEST_CASE("pipeline start_cb fires once with is_pipeline=1",
-          "[delegation][gh29][v2.1.5]") {
+          "[delegation][gh29][v2.1.5][REQ-DELEG-004]") {
     using namespace gh29_cb_tests;
     MockTierResolution tier_mock;
     auto tier_res = make_mock_tier_res(tier_mock);
@@ -687,7 +828,7 @@ TEST_CASE("pipeline start_cb fires once with is_pipeline=1",
 }
 
 TEST_CASE("pipeline start_cb REJECT skips all stages",
-          "[delegation][gh29][v2.1.5]") {
+          "[delegation][gh29][v2.1.5][REQ-DELEG-004]") {
     using namespace gh29_cb_tests;
     MockTierResolution tier_mock;
     auto tier_res = make_mock_tier_res(tier_mock);
@@ -909,7 +1050,22 @@ struct MockStorage {
     int complete_called = 0;
     std::string parent_id, delegating_tier, target_tier, task;
     std::string status, summary;
+    std::string saved_conversation_id;  ///< gh#224 (v2.14.7)
+    std::string saved_messages_json;    ///< gh#224 (v2.14.7)
 };
+
+/**
+ * @brief Mock save_conversation: record what was persisted (gh#224).
+ * @internal
+ * @version 2.14.7
+ */
+static bool mock_save_conversation(const char* cid, const char* mj,
+                                   void* ud) {
+    auto* m = static_cast<MockStorage*>(ud);
+    m->saved_conversation_id = cid ? cid : "";
+    m->saved_messages_json = mj ? mj : "";
+    return true;
+}
 
 static bool mock_create_delegation(
     const char* pid, const char* dt, const char* tt, const char* tk,
@@ -937,7 +1093,7 @@ static bool mock_complete_delegation(
 } // namespace v2310
 
 TEST_CASE("execute_resume_delegation handles seed history variants",
-          "[v2.3.10][core][delegation_coverage]") {
+          "[v2.3.10][core][delegation_coverage][REQ-DELEG-002]") {
     using namespace v2310;
     MockTierResolution tier_mock;
     auto tier_res = make_mock_tier_res(tier_mock);
@@ -965,7 +1121,7 @@ TEST_CASE("execute_resume_delegation handles seed history variants",
 }
 
 TEST_CASE("execute_resume_delegation precondition rejections",
-          "[v2.3.10][core][delegation_coverage]") {
+          "[v2.3.10][core][delegation_coverage][REQ-DELEG-002]") {
     MockChildLoop loop_mock;
 
     SECTION("unknown tier short-circuits") {
@@ -996,8 +1152,42 @@ TEST_CASE("execute_resume_delegation precondition rejections",
     }
 }
 
+// gh#224 (v2.14.7): StorageInterface::save_conversation had no caller, so
+// a delegation's child conversation row stayed empty and
+// entropic.resume_delegation, which promises "full conversation state
+// loaded", resumed with no history at all.
+SCENARIO("v2.14.7: a delegation persists its child conversation",
+         "[delegation][storage][2.14.7][REQ-DELEG-002]") {
+    using namespace v2310;
+    MockTierResolution tier_mock;
+    auto tier_res = make_mock_tier_res(tier_mock);
+    MockStorage mock_storage;
+    StorageInterface storage_iface{};
+    storage_iface.create_delegation = mock_create_delegation;
+    storage_iface.complete_delegation = mock_complete_delegation;
+    storage_iface.save_conversation = mock_save_conversation;
+    storage_iface.user_data = &mock_storage;
+    MockChildLoop loop_mock;
+    loop_mock.response = "Measured the span: 412 m.";
+    DelegationManager mgr(mock_run_child, &loop_mock, tier_res);
+    mgr.set_storage(&storage_iface);
+    LoopContext parent;
+    parent.conversation_id = "root-conv-1";
+    mgr.execute_delegation(parent, "eng", "measure the span");
+    THEN("the child's messages are saved under its own conversation") {
+        CHECK(mock_storage.saved_conversation_id == "child-conv-1");
+        auto j = nlohmann::json::parse(mock_storage.saved_messages_json,
+                                       nullptr, false);
+        REQUIRE(j.is_array());
+        CHECK(mock_storage.saved_messages_json.find("Measured the span")
+              != std::string::npos);
+        CHECK(mock_storage.saved_messages_json.find("measure the span")
+              != std::string::npos);  // the task the child was given
+    }
+}
+
 TEST_CASE("Storage interface lifecycle integration",
-          "[v2.3.10][core][delegation_coverage]") {
+          "[v2.3.10][core][delegation_coverage][REQ-DELEG-002]") {
     using namespace v2310;
     MockTierResolution tier_mock;
     auto tier_res = make_mock_tier_res(tier_mock);
@@ -1089,7 +1279,7 @@ TEST_CASE("log_child_result emits warn branch for terminal_reason",
 }
 
 TEST_CASE("Exception shields treat throwing callbacks as REJECT",
-          "[v2.3.10][core][delegation_coverage]") {
+          "[v2.3.10][core][delegation_coverage][REQ-DELEG-002]") {
     using namespace gh29_cb_tests;
     MockTierResolution tier_mock;
     auto tier_res = make_mock_tier_res(tier_mock);
@@ -1149,7 +1339,7 @@ TEST_CASE("Exception shields treat throwing callbacks as REJECT",
 }
 
 TEST_CASE("Pipeline mid-stream failure paths break the loop",
-          "[v2.3.10][core][delegation_coverage]") {
+          "[v2.3.10][core][delegation_coverage][REQ-DELEG-004]") {
     SECTION("unknown tier on stage 1 stops after stage 0") {
         auto resolve =
             [](const std::string& name, void*) -> ChildContextInfo {
@@ -1197,7 +1387,7 @@ TEST_CASE("Pipeline mid-stream failure paths break the loop",
 // ── gh#125 (v2.10.0): per-stage {tier, task} accumulated in stage_log ────────
 
 TEST_CASE("gh#125: execute_pipeline populates stage_log with per-stage results",
-          "[delegation][gh125][regression]") {
+          "[delegation][gh125][regression][REQ-DELEG-004]") {
     // Pre-fix: execute_pipeline takes 3 parameters; no stage log is
     // accumulated. The caller in execute_pending_pipeline only has the
     // final-stage DelegationResult and cannot produce per-stage output.
@@ -1267,7 +1457,7 @@ struct SwapLog {
 } // namespace gh160_tests
 
 TEST_CASE("gh#160: sibling delegations get distinct sandbox ids",
-          "[delegation][gh160][v2.13.0]") {
+          "[delegation][gh160][v2.13.0][REQ-DELEG-005]") {
     using namespace gh160_tests;
     ScopedHomeDeleg home;
     auto project = make_project();
@@ -1305,7 +1495,7 @@ TEST_CASE("gh#160: sibling delegations get distinct sandbox ids",
 }
 
 TEST_CASE("gh#160: a nested delegation restores its parent's sandbox",
-          "[delegation][gh160][v2.13.0]") {
+          "[delegation][gh160][v2.13.0][REQ-DELEG-005]") {
     using namespace gh160_tests;
     ScopedHomeDeleg home;
     auto project = make_project();
@@ -1364,7 +1554,7 @@ TEST_CASE("gh#160: a nested delegation restores its parent's sandbox",
 // ── gh#162 (v2.13.0): explicit context seeds ───────────────────────────
 
 TEST_CASE("gh#162: seeded context reaches the child's opening message",
-          "[delegation][gh162][v2.13.0]") {
+          "[delegation][gh162][v2.13.0][REQ-DELEG-006]") {
     MockTierResolution tier_mock;
     tier_mock.completion_instructions = "Call entropic.complete when done.";
     auto tier_res = make_mock_tier_res(tier_mock);
@@ -1416,7 +1606,7 @@ TEST_CASE("gh#162: seeded context reaches the child's opening message",
 }
 
 TEST_CASE("gh#162: no context means a byte-identical opening message",
-          "[delegation][gh162][v2.13.0]") {
+          "[delegation][gh162][v2.13.0][REQ-DELEG-006]") {
     MockTierResolution tier_mock;
     tier_mock.completion_instructions = "";
     auto tier_res = make_mock_tier_res(tier_mock);

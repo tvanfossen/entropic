@@ -378,7 +378,7 @@ static int mock_generate_stream_impl(
 } // namespace
 
 SCENARIO("generate_streaming preserves partial content on non-zero rc",
-         "[core][response_generator][P3-19][2.0.6-rc16]")
+         "[core][response_generator][P3-19][2.0.6-rc16][REQ-LOOP-006]")
 {
     GIVEN("a ResponseGenerator backed by a streaming mock") {
         StreamControl ctrl;
@@ -458,7 +458,7 @@ static int mock_generate_capturing(
 }
 
 SCENARIO("ResponseGenerator injects iteration / budget reminder as user message",
-         "[core][response_generator][2.1.4][issue-16]")
+         "[core][response_generator][2.1.4][issue-16][REQ-LOOP-007]")
 {
     GIVEN("a ResponseGenerator and a LoopContext at iteration 48/50, 12 tool calls") {
         InferenceInterface iface{};
@@ -550,7 +550,7 @@ SCENARIO("v2.14.6: no engine note on an ordinary turn — only when it matters",
 }
 
 SCENARIO("Engine state reminder honors per-identity max_iterations override",
-         "[core][response_generator][2.1.0][demo-ask-1]")
+         "[core][response_generator][2.1.0][demo-ask-1][REQ-IDEN-001]")
 {
     GIVEN("a ResponseGenerator and a context with effective_max_iterations=200") {
         InferenceInterface iface{};
@@ -588,7 +588,7 @@ SCENARIO("Engine state reminder honors per-identity max_iterations override",
 }
 
 SCENARIO("Engine state reminder surfaces pending validation feedback",
-         "[core][response_generator][2.1.0][demo-ask-2]")
+         "[core][response_generator][2.1.0][demo-ask-2][REQ-LOOP-007]")
 {
     GIVEN("a context with pending_validation_feedback set") {
         InferenceInterface iface{};
@@ -660,7 +660,7 @@ SCENARIO("Engine state reminder surfaces pending validation feedback",
 }
 
 SCENARIO("Engine state reminder surfaces anti-spiral warning",
-         "[core][response_generator][2.1.0][demo-ask-5]")
+         "[core][response_generator][2.1.0][demo-ask-5][REQ-LOOP-007]")
 {
     GIVEN("a context with pending_anti_spiral_warning set") {
         InferenceInterface iface{};
@@ -779,7 +779,7 @@ static std::string extract_system_content(const std::string& msgs_json) {
 }
 
 SCENARIO("System message stays bit-stable across turns (prompt cache)",
-         "[core][response_generator][2.1.4][issue-16]")
+         "[core][response_generator][2.1.4][issue-16][REQ-LOOP-007]")
 {
     // Issue #16 cache-correctness invariant: per-turn engine reminders
     // must NOT mutate the system message; otherwise PromptCache key and

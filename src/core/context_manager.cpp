@@ -50,12 +50,87 @@ void ContextManager::refresh_context_limit(
 }
 
 /**
+ * @brief Whether a tool result was already stubbed or superseded (gh#254).
+ * @param content Message content.
+ * @return true for a "[Previous:" or "[superseded:" stub.
+ * @utility
+ * @version 2.15.0
+ */
+static bool already_stubbed(const std::string& content) {
+    return content.rfind("[Previous:", 0) == 0
+        || content.rfind("[superseded:", 0) == 0;
+}
+
+/**
+ * @brief The deterministic digest of a pruned file read (gh#254).
+ *
+ * Built by the engine, no model call: path, size, line count, the first
+ * lines, and how to get the full text back.
+ *
+ * @param tool Tool name (how to re-read).
+ * @param path The path read.
+ * @param body The read's full text.
+ * @return The digest text.
+ * @utility
+ * @version 2.15.0
+ */
+static std::string read_digest(const std::string& tool, const std::string& path,
+                               const std::string& body) {
+    constexpr int kFirstLines = 5;
+    constexpr size_t kLineCap = 200;
+    size_t lines = 0;
+    std::string first;
+    size_t start = 0;
+    while (body.size() > start) {
+        size_t nl = body.find('\n', start);
+        const size_t end = nl == std::string::npos ? body.size() : nl;
+        if (kFirstLines > static_cast<int>(lines)) {
+            first += body.substr(start, std::min(end - start, kLineCap)) + "\n";
+        }
+        ++lines;
+        start = end + 1;
+    }
+    return "[Previous: " + tool + " result — digest]\npath: " + path
+         + "\nsize: " + std::to_string(body.size()) + " bytes, "
+         + std::to_string(lines) + " lines\nfirst lines:\n" + first
+         + "(re-read with " + tool + " for the full text)";
+}
+
+/**
+ * @brief Stub one tool result, keeping the original in metadata (gh#254).
+ *
+ * A file read (metadata read_path) becomes a digest; anything else the
+ * generic "[Previous: ...]" stub. The original stays in
+ * metadata["original_content"] for the validator (Issue #5, v2.1.3), now
+ * on both prune paths.
+ *
+ * @param msg Tool result message.
+ * @return Characters the stub replaced.
+ * @utility
+ * @version 2.15.0
+ */
+static int stub_tool_result(Message& msg) {
+    auto name_it = msg.metadata.find("tool_name");
+    const std::string name = name_it != msg.metadata.end() ? name_it->second : "unknown";
+    const int chars = static_cast<int>(msg.content.size());
+    msg.metadata["original_content"] = msg.content;
+    auto path = msg.metadata.find("read_path");
+    msg.content = path != msg.metadata.end()
+        ? read_digest(name, path->second, msg.content)
+        : "[Previous: " + name + " result — " + std::to_string(chars) + " chars, pruned]";
+    return chars;
+}
+
+/**
  * @brief Replace old tool results with stubs.
  * @param ctx Loop context.
  * @param keep_recent Number of recent results to keep.
  * @return (pruned_count, freed_chars).
  * @req REQ-COMPACT-002
- * @version 2.0.0
+ *
+ * v2.15.0 (gh#254): stubs through stub_tool_result (digest for file
+ * reads; original kept in metadata on this path too).
+ * @version 2.15.0
  */
 std::pair<int, int> ContextManager::prune_tool_results(
     LoopContext& ctx,
@@ -80,16 +155,10 @@ std::pair<int, int> ContextManager::prune_tool_results(
     int freed = 0;
     for (size_t j = 0; j < cut; ++j) {
         auto& msg = ctx.messages[indices[j]];
-        if (msg.content.rfind("[Previous:", 0) == 0) {
+        if (already_stubbed(msg.content)) {
             continue;
         }
-        auto name_it = msg.metadata.find("tool_name");
-        std::string name = (name_it != msg.metadata.end())
-                             ? name_it->second : "unknown";
-        int chars = static_cast<int>(msg.content.size());
-        freed += chars;
-        msg.content = "[Previous: " + name + " result — "
-                    + std::to_string(chars) + " chars, pruned]";
+        freed += stub_tool_result(msg);  // gh#254: one stub builder
         ++pruned;
     }
 
@@ -118,7 +187,10 @@ std::pair<int, int> ContextManager::prune_tool_results(
  *
  * @param ctx Loop context.
  * @req REQ-COMPACT-002
- * @version 2.1.3-rc2
+ *
+ * v2.15.0 (gh#254): stubs through stub_tool_result, so a pruned file
+ * read becomes a deterministic digest; superseded stubs are skipped.
+ * @version 2.15.0
  */
 void ContextManager::prune_old_tool_results(LoopContext& ctx) {
     // Gate on context fill — below the warning threshold, pruning has
@@ -142,7 +214,7 @@ void ContextManager::prune_old_tool_results(LoopContext& ctx) {
         if (tn == msg.metadata.end()) {
             continue;
         }
-        if (msg.content.rfind("[Previous:", 0) == 0) {
+        if (already_stubbed(msg.content)) {
             continue;
         }
         auto ai = msg.metadata.find("added_at_iteration");
@@ -165,10 +237,7 @@ void ContextManager::prune_old_tool_results(LoopContext& ctx) {
         // legitimately fills the context window has its file:line
         // citations false-flagged as hallucinations because the stub
         // is the only evidence the validator sees.
-        msg.metadata["original_content"] = msg.content;
-        int chars = static_cast<int>(msg.content.size());
-        msg.content = "[Previous: " + tn->second + " result — "
-                    + std::to_string(chars) + " chars, pruned]";
+        (void)stub_tool_result(msg);  // gh#254: digest for file reads
         ++pruned;
     }
 

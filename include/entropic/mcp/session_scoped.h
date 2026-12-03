@@ -40,6 +40,8 @@
 
 #pragma once
 
+#include <entropic/types/run_scope.h>  // scope_is_under (gh#177)
+
 #include <cstddef>
 #include <mutex>
 #include <string>
@@ -103,6 +105,32 @@ public:
     bool release(const std::string& key) {
         std::lock_guard<std::mutex> lock(mutex_);
         return by_session_.erase(key) > 0;
+    }
+
+    /**
+     * @brief Forget `key`'s state and every scope nested under it (gh#177).
+     *
+     * A delegated child keeps its state under `key` + kStateScopeSep + its
+     * id, so dropping a session drops its children's state as well.
+     *
+     * @param key Session key or parent scope.
+     * @return Entries erased.
+     * @req REQ-LOOP-009
+     * @version 2.14.8
+     */
+    std::size_t release_under(const std::string& key) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::size_t n = 0;
+        auto it = by_session_.begin();
+        while (it != by_session_.end()) {
+            if (scope_is_under(it->first, key)) {
+                it = by_session_.erase(it);
+                ++n;
+            } else {
+                ++it;
+            }
+        }
+        return n;
     }
 
     /**

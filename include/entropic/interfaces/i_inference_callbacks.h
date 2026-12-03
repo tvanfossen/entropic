@@ -13,7 +13,10 @@
  * - Input strings (messages_json, params_json, prompt) are borrowed
  *   for the duration of the call only.
  *
- * @version 1.8.4
+ * v2.14.7 (gh#245, approved 2026-11-24): appends finish-aware generate
+ * entry points. Existing pointers are unchanged.
+ *
+ * @version 2.14.7
  */
 
 #pragma once
@@ -84,6 +87,56 @@ typedef int (*entropic_generate_streaming_fn)(
     void (*on_token)(const char* token, size_t len, void* user_data),
     void* token_user_data,
     int* cancel,
+    void* user_data);
+
+/**
+ * @brief Batch generate that also reports why generation stopped. (gh#245)
+ *
+ * Supersedes entropic_generate_fn and entropic_generate_with_cancel_fn for
+ * callers that need the finish reason; both remain for existing wirings.
+ *
+ * @param messages_json JSON array of messages.
+ * @param params_json Generation parameters JSON.
+ * @param[out] result_text Output: generated text. Caller frees (free_fn).
+ * @param[out] finish_reason Output: "stop", "length", ... Caller frees
+ *        (free_fn). May be left NULL on failure.
+ * @param cancel Optional cancel flag (NULL = not cancellable, which keeps
+ *        the speculative/MTP dispatch available, as entropic_generate_fn).
+ * @param user_data Opaque pointer to backend instance.
+ * @return 0 on success, error code on failure.
+ * @callback
+ * @version 2.14.7
+ */
+typedef int (*entropic_generate_ex_fn)(
+    const char* messages_json,
+    const char* params_json,
+    char** result_text,
+    char** finish_reason,
+    int* cancel,
+    void* user_data);
+
+/**
+ * @brief Streaming generate that also reports why generation stopped.
+ *        (gh#245)
+ * @param messages_json JSON array of messages.
+ * @param params_json Generation parameters JSON.
+ * @param on_token Callback invoked per token.
+ * @param token_user_data Opaque pointer for on_token callback.
+ * @param cancel Pointer to cancel flag (1 = cancel).
+ * @param[out] finish_reason Output: "stop", "length", ... Caller frees
+ *        (free_fn). May be left NULL on failure.
+ * @param user_data Opaque pointer to backend instance.
+ * @return 0 on success, error code on failure.
+ * @callback
+ * @version 2.14.7
+ */
+typedef int (*entropic_generate_streaming_ex_fn)(
+    const char* messages_json,
+    const char* params_json,
+    void (*on_token)(const char* token, size_t len, void* user_data),
+    void* token_user_data,
+    int* cancel,
+    char** finish_reason,
     void* user_data);
 
 /**
@@ -188,7 +241,10 @@ namespace entropic {
  * not on the inference library. The facade wires concrete implementations
  * at engine creation time.
  *
- * @version 1.8.4
+ * v2.14.7 (gh#245): generate_ex / generate_stream_ex appended. When set,
+ * the engine prefers them and reads the finish reason they report.
+ *
+ * @version 2.14.7
  */
 struct InferenceInterface {
     entropic_generate_fn generate = nullptr;                 ///< Batch generation
@@ -204,6 +260,8 @@ struct InferenceInterface {
     void* orchestrator_data = nullptr;                       ///< Opaque orchestrator pointer
     void* adapter_data = nullptr;                            ///< Opaque adapter pointer
     void* tool_prompt_data = nullptr;                        ///< Opaque pointer for get_tool_prompt (v2.0.4)
+    entropic_generate_ex_fn generate_ex = nullptr;           ///< Batch + finish reason (gh#245, v2.14.7)
+    entropic_generate_streaming_ex_fn generate_stream_ex = nullptr; ///< Streaming + finish reason (gh#245, v2.14.7)
 };
 
 } // namespace entropic

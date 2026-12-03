@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include <map>
 #include <entropic/inference/backend.h>
 #include <entropic/inference/adapter_manager.h>
 #include <entropic/inference/grammar_registry.h>
@@ -366,6 +367,20 @@ public:
     AdapterManager& adapter_manager() { return lora_manager_; }
 
     /**
+     * @brief Give the inference layer the handle's hook dispatch (gh#226).
+     *
+     * v2.14.7: nothing called InferenceBackend::set_hooks or
+     * AdapterManager::set_hook_interface in production, so ON_MODEL_LOAD,
+     * ON_MODEL_UNLOAD, ON_ADAPTER_SWAP and ON_VRAM_PRESSURE never fired.
+     * Applies to every pooled backend, the adapter manager, and role
+     * backends created later.
+     *
+     * @param hooks Hook dispatch.
+     * @version 2.14.7
+     */
+    void set_hooks(const HookInterface& hooks);
+
+    /**
      * @brief Access the grammar registry.
      * @return Reference to GrammarRegistry.
      * @utility
@@ -387,6 +402,34 @@ public:
      * @version 2.13.0
      */
     std::vector<GenerationRecord> generation_records() const;
+
+    /**
+     * @brief Start a session's run-scoped TTFT aggregate (gh#261, v2.15.0).
+     *
+     * The facade calls it when a turn is claimed, so run_ttft() covers
+     * exactly that session's current (or last) run.
+     *
+     * @param session_key Session ("" = default).
+     * @req REQ-INFER-008
+     * @version 2.15.0
+     */
+    void begin_run(const std::string& session_key);
+
+    /**
+     * @brief TTFT of each session's current or last run (gh#261, v2.15.0).
+     * @return Session -> aggregate.
+     * @req REQ-INFER-008
+     * @version 2.15.0
+     */
+    std::map<std::string, TtftStats> run_ttft() const;
+
+    /**
+     * @brief TTFT per tier since start (gh#261, v2.15.0).
+     * @return Tier -> aggregate.
+     * @req REQ-INFER-008
+     * @version 2.15.0
+     */
+    std::map<std::string, TtftStats> tier_ttft() const;
 
     /// @brief Ring capacity for generation_records().
     /// @version 2.13.0
@@ -533,6 +576,26 @@ public:
      */
     void set_residency_observer(ResidencyObserverFn cb);
 
+    /// @brief Receives each non-streaming generation's raw output (gh#260).
+    using RawOutputSinkFn = std::function<void(const std::string& tier,
+                                               const std::string& raw)>;
+
+    /**
+     * @brief Register the raw-output sink. Replaces the previous one.
+     *
+     * gh#260 (v2.15.0): session_model.log was written only from the
+     * streaming path, so a non-streaming host (every MTP host) had no raw
+     * model log. The sink is called once per non-streaming generation with
+     * the raw text (reasoning channel and tool-call markup included). The
+     * streaming path never calls it: it logs its own tokens. Configure-time
+     * only.
+     *
+     * @param sink Sink callable, or empty to clear.
+     * @utility
+     * @version 2.15.0
+     */
+    void set_raw_output_sink(RawOutputSinkFn sink);
+
     /**
      * @brief Serialize the current residency set as a JSON string.
      *
@@ -653,6 +716,26 @@ public:
     }
 
 private:
+    HookInterface hooks_{};  ///< Handle hook dispatch (gh#226)
+
+    /**
+     * @brief Apply a tier's named GPUResourceProfile (gh#228).
+     * @param tier_name Tier being admitted.
+     * @return false when the profile is not registered (tier refused).
+     * @version 2.14.7
+     */
+    bool apply_tier_profile(const std::string& tier_name);
+
+    /**
+     * @brief Fire ON_VRAM_PRESSURE (gh#226).
+     * @param action "refuse" or "evict".
+     * @param tier Tier refused, or the tier being evicted.
+     * @param detail Code name or reason.
+     * @version 2.14.7
+     */
+    void fire_vram_pressure(const char* action, const std::string& tier,
+                            const std::string& detail) const;
+
     /**
      * @brief Attach grammar provenance and append a metric record (gh#154).
      *
@@ -665,11 +748,14 @@ private:
      * @param result Completed result (mutated: `grammar` populated).
      * @param resolved_params Params as the backend saw them.
      * @param model Backend that ran the decode (may be null).
-     * @version 2.13.0
+     *
+     * v2.15.0 (gh#261): takes the tier, records tier/session/TTFT.
+     * @version 2.15.0
      */
     void record_generation(GenerationResult& result,
                            const GenerationParams& resolved_params,
-                           const InferenceBackend* model);
+                           const InferenceBackend* model,
+                           const std::string& tier);
 
     /**
      * @brief Shared tail of both non-streaming generate() overloads.
@@ -700,6 +786,9 @@ private:
 
     /* ── gh#154: bounded per-generation metric ring ──────── */
     mutable std::mutex records_mutex_;
+    /// gh#261 (v2.15.0): TTFT per session's current run / per tier (records_mutex_).
+    std::map<std::string, TtftStats> run_ttft_;
+    std::map<std::string, TtftStats> tier_ttft_;
     std::vector<GenerationRecord> generation_records_;
 
     /* ── Model pool (one backend per unique path) ────────── */
@@ -834,6 +923,17 @@ private:
      * @version 2.2.4
      */
     ResidencyObserverFn residency_observer_;
+    RawOutputSinkFn raw_output_sink_;  ///< gh#260: non-streaming raw output
+
+    /**
+     * @brief Send one non-streaming generation's raw output to the sink.
+     * @param tier Tier that generated it.
+     * @param result The generation.
+     * @utility
+     * @version 2.15.0
+     */
+    void emit_raw_output(const std::string& tier,
+                         const GenerationResult& result) const;
 
     /**
      * @brief Last residency-related error stash (cleared by facade).
@@ -1053,6 +1153,20 @@ private:
                             const GgufShape& shape,
                             const AutoPlacement& placement,
                             uint64_t file_bytes) const;
+
+    /**
+     * @brief Write a derived auto placement into the tier's config (gh#243).
+     * @param tier_name Tier being resolved.
+     * @param shape The model's shape.
+     * @param placement The placement to apply (known).
+     * @param file_bytes Size of the tier's GGUF.
+     * @utility
+     * @version 2.14.8
+     */
+    void apply_auto_placement(const std::string& tier_name,
+                              const GgufShape& shape,
+                              const AutoPlacement& placement,
+                              uint64_t file_bytes);
 
     /**
      * @brief Refuse an explicit config that provably cannot work (gh#148).

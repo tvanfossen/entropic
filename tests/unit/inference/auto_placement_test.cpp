@@ -376,3 +376,47 @@ SCENARIO("auto gives up ubatch before it gives up a layer",
         }
     }
 }
+
+// gh#243 (v2.14.8): "the shape was read and nothing fits" is a different
+// outcome from "the shape could not be read". The orchestrator treated both
+// as unreadable: it logged the wrong cause and overwrote gpu_layers with a
+// weights-only estimate that ignored vram_reserve_mb.
+SCENARIO("v2.14.8: nothing fitting is distinguished from an unreadable shape",
+         "[inference][vram][gh243][2.14.8][REQ-INFER-019]") {
+    FootprintInputs base;
+    base.context_length = 4096;
+    base.vram_reserve_mb = 512;
+    WHEN("the shape is known but the card is far too small") {
+        const AutoPlacement p =
+            derive_auto_placement(a4b_iq2(), base, 256ull * 1024 * 1024);
+        CHECK_FALSE(p.known);
+        CHECK(p.nothing_fits);
+        CHECK(entropic::auto_layers_action(p)
+              == entropic::AutoLayersAction::keep_config);
+    }
+    WHEN("the shape could not be read") {
+        const AutoPlacement p =
+            derive_auto_placement(GgufShape{}, base, 8ull << 30);
+        CHECK_FALSE(p.known);
+        CHECK_FALSE(p.nothing_fits);
+        CHECK(entropic::auto_layers_action(p)
+              == entropic::AutoLayersAction::weights_estimate);
+    }
+    WHEN("a placement fits") {
+        AutoPlacement p;
+        p.known = true;
+        CHECK(entropic::auto_layers_action(p)
+              == entropic::AutoLayersAction::apply);
+    }
+}
+
+SCENARIO("v2.14.8: the weights-only fallback charges the operator's reserve",
+         "[inference][vram][gh243][2.14.8][REQ-INFER-019]") {
+    constexpr uint64_t GiB = 1024ull * 1024 * 1024;
+    // 30 layers of 1 GiB; 10 GiB free less the fixed 2 GiB allowance = 8.
+    const int without = entropic::partial_gpu_layers_for(30 * GiB, 10 * GiB);
+    const int with4 = entropic::partial_gpu_layers_for(30 * GiB, 10 * GiB, 30,
+                                                       4 * GiB);
+    CHECK(without == 8);
+    CHECK(with4 == 4);
+}

@@ -14,10 +14,17 @@
  */
 
 #include "llama_cpp_backend.h"
+#include "grammar_triggers.h"
+#include "thinking_guard.h"
+
+#include <algorithm>
+#include <limits>
 #include <entropic/mcp/utf8_sanitize.h>
+#include "cpu_only_offload.h"  // gh#235: gpu_layers 0 is CPU-only
+#include "mtp_repack.h"       // gh#235: MTP tiers load unrepacked
+#include "cpu_threads.h"  // gh#228: physical-core thread defaults
 #include "generation_summary.h"  // gh#151: one summary line, both paths
 #include "grammar_source.h"
-#include "gemma4_required_grammar.h"  // v2.14.6: f072b10371 root mirror
 #include "gemma4_dropped_tool_text.h"  // v2.14.6: unread call spans stay visible
 #include "llama_cpp_sampler.h"
 #include "llama_cpp_tokenizer.h"
@@ -25,6 +32,7 @@
 #include "batch_kv_util.h"   // gh#158: batch sequence plan
 #include "context_fit.h"     // v2.13.0: prompt-vs-context admission gate
 #include "expert_offload_buft.h"  // gh#153 #42(iii): expert-tensor offload
+#include "special_text.h"  // gh#263
 #include "warm_keep_util.h"  // gh#96: common_prefix_len / warm_keep_cut
 #include "tool_call_markers.h"  // gh#103: family-aware tool-call close marker
 #include "batch_util.h"  // gh#98: batch_shared_prefix_len / batch_is_viable
@@ -39,9 +47,11 @@
 #include <speculative.h>
 #include <mtmd.h>
 #include <mtmd-helper.h>
+#include <llama-ext.h>  // gh#242: llama_get_memory_breakdown
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <cstdlib>  // std::atoi — GGUF expert_count arrives as a string
 #include <cstring>
@@ -49,6 +59,11 @@
 #include <stdexcept>
 
 namespace entropic {
+
+/// @brief The captured PEG arena (v2.15.0; see the header's declaration).
+struct PegArenaHolder {
+    common_peg_arena arena;  ///< Parser from the render's common_chat_params
+};
 
 /**
  * @brief Fill one cell of a multi-seq llama_batch (defined below).
@@ -124,7 +139,9 @@ void log_sampler_config(const GenerationParams& params) {
  * @param result Generation result (mutated: timing fields populated).
  * @param start_time Generation start time.
  * @utility
- * @version 2.12.2
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 void finalize_result(GenerationResult& result,
     std::chrono::steady_clock::time_point start_time)
@@ -141,7 +158,8 @@ void finalize_result(GenerationResult& result,
     // speculative path's cannot drift apart — the drift IS the defect.
     logger->info("{}", entropic::format_generation_summary(
         {result.token_count, result.finish_reason,
-         result.generation_time_ms, result.throughput_tok_s, 0, 0}));
+         result.generation_time_ms, result.throughput_tok_s, 0, 0,
+         result.ttft_ms}));  // gh#261
     logger->info("Content:\n{}", result.content);
 }
 
@@ -373,7 +391,7 @@ llama_model* load_tier_model(const char* path,
  *            `llama_model_default_params()`.
  * @return Default params overridden with the tier's GPU layers, mmap mode, split mode, main GPU and expert-offload buffer types.
  * @req REQ-INFER-027
- * @version 2.13.0
+ * @version 2.14.7 [reviewed 2]
  */
 llama_model_params build_load_mparams(
     const entropic::ModelConfig& cfg,
@@ -389,6 +407,15 @@ llama_model_params build_load_mparams(
     // gh#153 #42(iii) (v2.13.0, EXPERIMENTAL): routed-expert tensors to the
     // host so attention and its KV keep the VRAM. nullptr when off.
     m.tensor_buft_overrides = moe.data();
+    // v2.14.7 (gh#235): a CPU-only tier sees no GPU devices, so its context
+    // builds no CUDA backend and takes no VRAM.
+    static ggml_backend_dev_t kNoDevices[] = {nullptr};
+    if (cpu_only_devices(cfg.gpu_layers, cfg.offload_kqv,
+                         cfg.offload_kqv_explicit)) {
+        m.devices = kNoDevices;
+    }
+    // gh#235: an MTP tier loads unrepacked, or its drafts are all rejected.
+    m.use_extra_bufts = cfg.cpu_weight_repack;
     return m;
 }
 
@@ -433,7 +460,7 @@ int model_expert_count(const llama_model* model) {
  *
  * @param config Validated model config.
  * @return true on success.
- * @utility
+ * @req REQ-INFER-001
  * @version 2.13.0 [reviewed]
  */
 bool LlamaCppBackend::do_load(const ModelConfig& config) {
@@ -454,6 +481,33 @@ bool LlamaCppBackend::do_load(const ModelConfig& config) {
 }
 
 /**
+ * @brief The vocab's CONTROL and USER_DEFINED token texts by first byte (gh#263).
+ * @param vocab Vocab.
+ * @return First byte -> texts, longest first.
+ * @utility
+ * v2.15.0 (gh#263): returns the shared SpecialTexts type.
+ * @version 2.15.0 [reviewed 2]
+ */
+static SpecialTexts collect_special_texts(
+    const llama_vocab* vocab) {
+    SpecialTexts out;
+    const int n = vocab != nullptr ? llama_vocab_n_tokens(vocab) : 0;
+    const int wanted = LLAMA_TOKEN_ATTR_CONTROL | LLAMA_TOKEN_ATTR_USER_DEFINED;
+    for (int t = 0; n > t; ++t) {
+        const char* txt = llama_vocab_get_text(vocab, t);
+        if ((llama_vocab_get_attr(vocab, t) & wanted) == 0 || txt == nullptr
+            || txt[0] == '\0' || txt[1] == '\0') { continue; }
+        out[txt[0]].emplace_back(txt);
+    }
+    for (auto& [c, v] : out) {
+        std::sort(v.begin(), v.end(), [](const std::string& a, const std::string& b) {
+            return a.size() > b.size();
+        });
+    }
+    return out;
+}
+
+/**
  * @brief Bind vocab, tokenizer and arch flags to the loaded `model_`.
  *
  * Every successful tier-model load ends here (gh#148), so no path can
@@ -465,13 +519,20 @@ bool LlamaCppBackend::do_load(const ModelConfig& config) {
  * freeing the model so the borrow never dangles.
  *
  * @utility
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#263): also collects the vocab's special-token texts, and
+ * the SWA window warm-keep reuse is gated on.
+ * @version 2.15.0
  */
 void LlamaCppBackend::bind_model_handles() {
     vocab_ = llama_model_get_vocab(model_);
     is_recurrent_ = llama_model_is_recurrent(model_);
     is_hybrid_ = llama_model_is_hybrid(model_);  // gh#97: attn + recurrent/SSM
     tokenizer_ = std::make_unique<LlamaCppTokenizer>(vocab_);
+    special_texts_ = collect_special_texts(vocab_);  // gh#263
+    // v2.15.0: the window reuse is checked against, as llama.cpp's server
+    // computes it (swa_full is always false here, see make_ctx_params).
+    n_swa_reuse_ = (is_recurrent_ || is_hybrid_) ? 0 : llama_model_n_swa(model_);
 }
 
 /**
@@ -486,6 +547,34 @@ void LlamaCppBackend::bind_model_handles() {
  */
 namespace {
 /**
+ * @brief Thread counts and CPU-only offload flags for a context.
+ *
+ * gh#228 (v2.14.7): physical cores by default (hyperthreads measured
+ * slower), and n_threads_batch set at all; it stayed at llama.cpp's 4.
+ * gh#235 (v2.14.7): gpu_layers 0 is CPU-only. llama.cpp kept the KV cache
+ * (offload_kqv) and large host-tensor ops (op_offload) on the GPU, so a
+ * "CPU" handle took VRAM another handle had planned for.
+ *
+ * @param c Context params (mutated).
+ * @param cfg Tier config.
+ * @req REQ-INFER-019
+ * @version 2.14.7
+ */
+void apply_cpu_side_params(llama_context_params& c,
+                           const entropic::ModelConfig& cfg) {
+    static const int kPhysical = host_physical_cores();
+    const auto [gen, batch] = resolve_cpu_threads(cfg.n_threads,
+                                                  cfg.n_threads_batch,
+                                                  kPhysical);
+    c.n_threads = static_cast<int32_t>(gen);
+    c.n_threads_batch = static_cast<int32_t>(batch);
+    const auto [kqv, op] = resolve_offload(cfg.gpu_layers, cfg.offload_kqv,
+                                           cfg.offload_kqv_explicit);
+    c.offload_kqv = kqv;
+    if (!op) { c.op_offload = false; }  // else keep llama.cpp's default
+}
+
+/**
  * @brief Build llama_context_params from a ModelConfig.
  *
  * Extracted from `do_activate` in v2.2.9 to keep SLOC under the knots
@@ -496,7 +585,8 @@ namespace {
  * n_parallel>1 so the same-prefix batch fan-out's seq_cp is supported.
  *
  * @utility
- * @version 2.12.0
+ * v2.14.7 second change (gh#235): gpu_layers 0 keeps KV and ops on the CPU.
+ * @version 2.14.7 [reviewed 2]
  */
 llama_context_params build_cparams(const entropic::ModelConfig& cfg) {
     llama_context_params c = llama_context_default_params();
@@ -513,9 +603,7 @@ llama_context_params build_cparams(const entropic::ModelConfig& cfg) {
     if (cfg.n_ubatch > 0) {
         c.n_ubatch = static_cast<uint32_t>(cfg.n_ubatch);
     }
-    c.n_threads = cfg.n_threads > 0
-        ? static_cast<uint32_t>(cfg.n_threads)
-        : std::thread::hardware_concurrency();
+    apply_cpu_side_params(c, cfg);  // gh#228 threads, gh#235 offload
     c.flash_attn_type = cfg.flash_attn
         ? LLAMA_FLASH_ATTN_TYPE_ENABLED
         : LLAMA_FLASH_ATTN_TYPE_DISABLED;
@@ -523,7 +611,6 @@ llama_context_params build_cparams(const entropic::ModelConfig& cfg) {
     c.type_v = parse_kv_cache_type(cfg.cache_type_v);
     // gh#23 MVP item 8 (v2.3.20): offload_kqv. true (default) matches
     // llama.cpp's default — bit-identical for callers not opting out.
-    c.offload_kqv = cfg.offload_kqv;
     // gh#23 MVP items 9 + 10 (v2.3.21 + v2.3.22): RoPE frequency
     // overrides. Both 0.0 = use model's trained value — bit-identical.
     c.rope_freq_base = cfg.rope_freq_base;
@@ -558,12 +645,37 @@ llama_context_params build_cparams(const entropic::ModelConfig& cfg) {
  * v2.2.9 extracted the cparams builder to satisfy the SLOC gate.
  *
  * @return true on success.
- * @utility
- * @version 2.13.0
+ * @req REQ-INFER-001
+ * @version 2.14.7
  */
 bool LlamaCppBackend::do_activate() {
     if (!load_gpu_model()) { return false; }
-    return finish_activation();
+    return release_if_failed(finish_activation());  // gh#244
+}
+
+/**
+ * @brief Free a half-finished activation's buffers (gh#244).
+ *
+ * v2.14.7: when the weights loaded but the context could not be built
+ * (the v2.14.6 gate: 9.5 GB resident, then a 535 MB compute buffer
+ * refused), the model stayed allocated. Its device buffer was freed during
+ * static teardown, after the CUDA driver had shut down, and the host
+ * aborted on exit. A failed activation now frees everything it allocated
+ * before reporting, so nothing GPU-side is left for a destructor. The
+ * state machine still lets a later activate reload from the path.
+ *
+ * @param ok Whether the activation succeeded.
+ * @return ok, unchanged.
+ * @utility
+ * @version 2.14.7
+ */
+bool LlamaCppBackend::release_if_failed(bool ok) {
+    if (!ok) {
+        logger->error("Activation failed after the model loaded ({}); "
+                      "freeing its buffers now", last_error_);
+        do_unload();
+    }
+    return ok;
 }
 
 /**
@@ -574,7 +686,9 @@ bool LlamaCppBackend::do_activate() {
  *
  * @return true on success.
  * @utility
- * @version 2.13.0
+ *
+ * v2.15.0: fails when the configured mmproj does not initialise (gh#240).
+ * @version 2.15.0
  */
 bool LlamaCppBackend::finish_activation() {
     if (!create_inference_context()) { return false; }
@@ -584,8 +698,7 @@ bool LlamaCppBackend::finish_activation() {
     // so the borrow never dangles.
     sampler_factory_ = std::make_unique<LlamaCppSamplerFactory>(
         ctx_, vocab_);
-    init_mmproj_if_configured();
-    return true;
+    return init_mmproj_if_configured();  // gh#240: a bad mmproj fails here
 }
 
 /**
@@ -609,7 +722,7 @@ bool LlamaCppBackend::finish_activation() {
  * @return true on success; sets last_error_ on failure.
  * @req REQ-INFER-002
  * @req REQ-INFER-027
- * @version 2.13.0 [reviewed]
+ * @version 2.14.7
  */
 bool LlamaCppBackend::do_load_active(const ModelConfig& config) {
     // Outlives the load below — llama.cpp borrows the pattern strings.
@@ -630,12 +743,15 @@ bool LlamaCppBackend::do_load_active(const ModelConfig& config) {
     }
 
     bind_model_handles();
-    if (!expert_offload_admits(config)) { return false; }
-    logger->info("Model loaded into target residency: gpu_layers={}, "
-                 "{} tokens in vocab, recurrent={}",
-                 config.gpu_layers, llama_vocab_n_tokens(vocab_),
-                 is_recurrent_);
-    return finish_activation();
+    bool ok = expert_offload_admits(config);
+    if (ok) {
+        logger->info("Model loaded into target residency: gpu_layers={}, "
+                     "{} tokens in vocab, recurrent={}",
+                     config.gpu_layers, llama_vocab_n_tokens(vocab_),
+                     is_recurrent_);
+        ok = finish_activation();
+    }
+    return release_if_failed(ok);  // gh#244
 }
 
 /**
@@ -793,12 +909,15 @@ bool LlamaCppBackend::create_inference_context() {
  * diagnostic.
  *
  * @utility
- * @version 2.1.8
+ *
+ * v2.15.0: a projector that fails to initialise fails activation (gh#240).
+ * @return false (with last_error_ set) when a configured mmproj fails.
+ * @version 2.15.0
  */
-void LlamaCppBackend::init_mmproj_if_configured() {
+bool LlamaCppBackend::init_mmproj_if_configured() {
     if (config().mmproj_path.empty()) {
         has_vision_ = false;
-        return;
+        return true;
     }
     auto ctx_params = mtmd_context_params_default();
     ctx_params.use_gpu = (config().gpu_layers != 0);
@@ -809,15 +928,23 @@ void LlamaCppBackend::init_mmproj_if_configured() {
     mtmd_ctx_ = mtmd_init_from_file(
         config().mmproj_path.c_str(), model_, ctx_params);
     if (mtmd_ctx_ == nullptr) {
-        logger->error("mtmd_init_from_file failed for {} — "
-                      "continuing in text-only mode",
-                      config().mmproj_path.string());
+        // gh#240 (v2.15.0): an explicitly configured projector that does
+        // not load is a configuration error. Continuing text-only masked it,
+        // and each re-activation (a delegation round trip) loaded it again;
+        // on the old pin every attempt leaked its buffers until CUDA OOM
+        // aborted the host.
         has_vision_ = false;
-        return;
+        last_error_ = "mmproj " + config().mmproj_path.string()
+            + " could not be initialised for this model (most often its "
+              "embedding size does not match the text model); fix or remove "
+              "the tier's mmproj:";
+        logger->error("{}", last_error_);
+        return false;
     }
     has_vision_ = mtmd_support_vision(mtmd_ctx_);
     logger->info("mmproj loaded from {} — vision={}",
                  config().mmproj_path.string(), has_vision_);
+    return true;
 }
 
 /**
@@ -874,22 +1001,96 @@ static int effective_n_draft(int n_max) {
  * shared KV dimensions match. Idempotent when the live head already
  * matches head_path; otherwise tears the stale head down and rebuilds.
  *
- * @utility
- * @version 2.11.0
+ * v2.14.7 (gh#235): refused, with a typed error, for a target loaded with
+ * CPU weight repacking and some weights on the CPU. Every draft would be
+ * rejected and decode would crawl. The orchestrator loads MTP tiers
+ * unrepacked; this catches a caller that builds a backend directly.
+ *
+ * @param head_path Path to the MTP head GGUF.
+ * @param n_max Draft window.
+ * @return true when the head context is live; false, with last_error_, on a
+ *         refusal or a failed load.
+ * @req REQ-INFER-015
+ * @version 2.14.8
  */
 bool LlamaCppBackend::setup_mtp_draft(const std::string& head_path, int n_max) {
     mtp_n_max_ = effective_n_draft(n_max);
     if (mtp_draft_ctx_ != nullptr && mtp_head_path_ == head_path) {
         return true;  // live head already bound to this ctx_
     }
+    mtp_setup_error_ = ENTROPIC_ERROR_SPECULATIVE_INCOMPATIBLE_CONFIG;
+    const auto& cfg = config();
+    const bool gpu_present =
+        ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU) != nullptr
+        && !cpu_only_devices(cfg.gpu_layers, cfg.offload_kqv,
+                             cfg.offload_kqv_explicit);
+    if (cfg.cpu_weight_repack
+        && target_weights_on_cpu(cfg.gpu_layers, cfg.cpu_moe_layers,
+                                 llama_model_n_layer(model_), gpu_present)) {
+        last_error_ = "MTP needs the target loaded without CPU weight "
+                      "repacking (cpu_weight_repack: false) when any of its "
+                      "weights are on the CPU: repacked, every draft is "
+                      "rejected (gh#235)";
+        logger->error("{}", last_error_);
+        return false;
+    }
+    mtp_setup_error_ = ENTROPIC_ERROR_LOAD_FAILED;  // build_mtp_head refines
     teardown_mtp_draft();
     return build_mtp_head(head_path);
 }
 
 /**
+ * @brief Why a loaded head cannot drive the trunk, or "" (gh#221).
+ * @param trunk The trunk model.
+ * @param head The head model (nullptr: not loaded, nothing to compare).
+ * @param trunk_path Trunk GGUF, for the message.
+ * @param head_path Head GGUF, for the message.
+ * @return The mismatch, naming both files; "" when compatible.
+ * @req REQ-INFER-015
+ * @version 2.14.8
+ */
+static std::string mtp_pair_mismatch(const llama_model* trunk,
+                                     const llama_model* head,
+                                     const std::string& trunk_path,
+                                     const std::string& head_path) {
+    if (trunk == nullptr || head == nullptr) { return ""; }
+    return mtp_head_mismatch(
+        llama_model_n_embd(trunk), llama_model_n_embd_out(head),
+        llama_vocab_n_tokens(llama_model_get_vocab(trunk)),
+        llama_vocab_n_tokens(llama_model_get_vocab(head)),
+        trunk_path, head_path);
+}
+
+/**
+ * @brief Model params for an MTP head: placed, and repacked or not, as its
+ *        target is (gh#106, gh#235).
+ *
+ * The head shares the target's KV, so it sees the same devices. That was
+ * first blamed for the two-device CPU handle's 15 minutes of silence. The
+ * cause was CPU weight repacking (mtp_repack.h).
+ *
+ * @param cfg The target's model config.
+ * @return Params for llama_model_load_from_file.
+ * @req REQ-INFER-015
+ * @version 2.14.7
+ */
+static llama_model_params mtp_head_mparams(const entropic::ModelConfig& cfg) {
+    llama_model_params mparams = llama_model_default_params();
+    mparams.n_gpu_layers = cfg.gpu_layers;     // head is tiny — follow target
+    mparams.load_mode = LLAMA_LOAD_MODE_MMAP;  // mmap, never mlock
+    static ggml_backend_dev_t kNoDevices[] = {nullptr};
+    if (cpu_only_devices(cfg.gpu_layers, cfg.offload_kqv,
+                         cfg.offload_kqv_explicit)) {
+        mparams.devices = kNoDevices;
+    }
+    mparams.use_extra_bufts = cfg.cpu_weight_repack;
+    return mparams;
+}
+
+/**
  * @brief Load the MTP head GGUF + create its shared-KV context (gh#106).
  * @utility
- * @version 2.13.0
+ * @version 2.14.8
  */
 bool LlamaCppBackend::build_mtp_head(const std::string& head_path) {
     if (ctx_ == nullptr) {
@@ -903,11 +1104,13 @@ bool LlamaCppBackend::build_mtp_head(const std::string& head_path) {
                       "none configured";
         return false;
     }
-    llama_model_params mparams = llama_model_default_params();
-    mparams.n_gpu_layers = config().gpu_layers;  // head is tiny — follow target
-    mparams.load_mode = LLAMA_LOAD_MODE_MMAP;    // mmap, never mlock (was use_mmap=true)
+    llama_model_params mparams = mtp_head_mparams(config());
     mtp_draft_model_ = llama_model_load_from_file(head_path.c_str(), mparams);
-    if (mtp_draft_model_ != nullptr) {
+    // gh#221 (v2.14.8): check the pair before building a context, which is
+    // where a mismatched head reached GGML_ASSERT and killed the process.
+    const std::string mismatch = mtp_pair_mismatch(
+        model_, mtp_draft_model_, config().path.string(), head_path);
+    if (mtp_draft_model_ != nullptr && mismatch.empty()) {
         llama_context_params cparams = build_cparams(config());
         cparams.ctx_type = LLAMA_CONTEXT_TYPE_MTP;
         cparams.ctx_other = ctx_;   // share the target's KV memory
@@ -920,10 +1123,27 @@ bool LlamaCppBackend::build_mtp_head(const std::string& head_path) {
         logger->info("MTP head ready: {} (n_max={}, ctx_other=target, "
                      "shared-KV)", head_path, mtp_n_max_);
     } else {
-        last_error_ = "MTP head setup failed: " + head_path;
-        teardown_mtp_draft();
+        fail_mtp_setup(head_path, mismatch);
     }
     return ok;
+}
+
+/**
+ * @brief Record why MTP setup failed and tear the head down (gh#221).
+ * @param head_path Head GGUF.
+ * @param mismatch The head/trunk mismatch, or "" for a failed load.
+ * @utility
+ * @version 2.14.8
+ */
+void LlamaCppBackend::fail_mtp_setup(const std::string& head_path,
+                                     const std::string& mismatch) {
+    last_error_ = mismatch.empty() ? "MTP head setup failed: " + head_path
+                                   : mismatch;
+    mtp_setup_error_ = mismatch.empty()
+        ? ENTROPIC_ERROR_LOAD_FAILED
+        : ENTROPIC_ERROR_SPECULATIVE_INCOMPATIBLE_CONFIG;
+    logger->error("{}", last_error_);
+    teardown_mtp_draft();
 }
 
 /**
@@ -938,7 +1158,7 @@ bool LlamaCppBackend::build_mtp_head(const std::string& head_path) {
  * deactivation; a failed warm-reload now nulls the handle (recoverable
  * via the next activate, which reloads from scratch).
  *
- * @utility
+ * @req REQ-INFER-001
  * @version 2.12.0
  */
 void LlamaCppBackend::do_deactivate() {
@@ -983,7 +1203,7 @@ void LlamaCppBackend::do_deactivate() {
  * Extracted from do_deactivate to keep it under the knots ABC gate. On
  * success rebinds model_/vocab_/tokenizer_; on failure leaves model_ null
  * (recoverable — the next activate reloads from scratch).
- * @utility
+ * @req REQ-INFER-001
  * @version 2.13.0 [reviewed]
  */
 void LlamaCppBackend::reload_model_cpu_only() {
@@ -1008,7 +1228,7 @@ void LlamaCppBackend::reload_model_cpu_only() {
 /**
  * @brief Whole-file tier-model loads in this process (gh#148). See header.
  * @return Cumulative count.
- * @utility
+ * @req REQ-INFER-019
  * @version 2.13.0
  */
 std::uint64_t LlamaCppBackend::model_file_loads() {
@@ -1017,7 +1237,7 @@ std::uint64_t LlamaCppBackend::model_file_loads() {
 
 /**
  * @brief Reset the whole-file load counter (gh#148, test surface).
- * @utility
+ * @req REQ-INFER-019
  * @version 2.13.0
  */
 void LlamaCppBackend::reset_model_file_loads() {
@@ -1089,7 +1309,12 @@ void LlamaCppBackend::inject_sampler_factory_for_test(
  * second engine handle in the same process fail its GPU model load.
  *
  * @req REQ-INFER-002
- * @version 2.12.0
+ *
+ * gh#241 (v2.14.8): clears the lazy-grammar triggers with the grammar.
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 void LlamaCppBackend::do_unload() {
     // gh#108 (v2.9.1): serialise vs in-flight generate_mtp (see do_deactivate).
@@ -1106,11 +1331,13 @@ void LlamaCppBackend::do_unload() {
     parse_params_valid_ = false;
     parse_chat_format_ = 0;
     parse_generation_prompt_.clear();
-    parse_parser_.clear();
+    parse_parser_.reset();
     // gh#134 (v2.10.4): same reasoning — a reused backend must not apply the
     // previous model's tool-call grammar to a new model's decode.
     tool_grammar_.clear();
     tool_grammar_lazy_ = false;
+    tool_trigger_patterns_.clear();  // gh#241: same lifetime as the grammar
+    tool_trigger_tokens_.clear();
     if (prompt_cache_) {
         prompt_cache_->clear();
     }
@@ -1145,12 +1372,157 @@ void LlamaCppBackend::do_unload() {
 // ── Tokenization ───────────────────────────────────────────
 
 /**
+ * @brief Tokenize one piece of text against a vocab (gh#263).
+ * @param vocab Vocab.
+ * @param text Text.
+ * @param add_bos Add BOS/model special tokens.
+ * @param parse_special Parse special-token text into control tokens.
+ * @return Tokens; empty on failure.
+ * @utility
+ * @version 2.15.0
+ */
+static std::vector<llama_token> vocab_tokenize(const llama_vocab* vocab,
+                                               const std::string& text,
+                                               bool add_bos, bool parse_special) {
+    const auto len = static_cast<int32_t>(text.size());
+    int n = -llama_tokenize(vocab, text.c_str(), len, nullptr, 0, add_bos, parse_special);
+    std::vector<llama_token> out(static_cast<size_t>(n > 0 ? n : 0));
+    const int got = llama_tokenize(vocab, text.c_str(), len, out.data(),
+                                   static_cast<int32_t>(out.size()), add_bos, parse_special);
+    out.resize(got > 0 ? static_cast<size_t>(got) : 0);
+    return out;
+}
+
+/**
+ * @brief Whether tokens' pieces spell back exactly the text (gh#263).
+ * @param vocab Vocab.
+ * @param tokens Tokens.
+ * @param text Expected text.
+ * @return true when the concatenated pieces equal text (BOS/EOS excluded).
+ * @utility
+ * @version 2.15.0
+ */
+static bool pieces_spell(const llama_vocab* vocab,
+                         const std::vector<llama_token>& tokens,
+                         const std::string& text) {
+    std::string spelled;
+    spelled.reserve(text.size());
+    for (auto t : tokens) {
+        if (t == llama_vocab_bos(vocab) && spelled.empty()) { continue; }
+        spelled += common_token_to_piece(vocab, t, true);
+    }
+    return spelled == text;
+}
+
+/**
+ * @brief Tokenize message text so no special token can match (gh#263).
+ *
+ * llama_tokenize matches USER_DEFINED tokens even with parse_special off,
+ * so each occurrence of a special token's text is split after its first
+ * code point: the model reads the literal characters, never the token.
+ *
+ * @param vocab Vocab.
+ * @param text Message text.
+ * @param specials First byte -> special texts.
+ * @param add_bos Add BOS (first part only).
+ * @return Tokens.
+ * @utility
+ * v2.15.0 (gh#263): scans with the shared special_text.h helpers.
+ * @version 2.15.0 [reviewed 2]
+ */
+static std::vector<llama_token> literal_tokenize(
+    const llama_vocab* vocab, const std::string& text,
+    const SpecialTexts& specials, bool add_bos) {
+    std::vector<llama_token> out;
+    auto add = [&](const std::string& piece) {
+        auto t = vocab_tokenize(vocab, piece, add_bos && out.empty(), false);
+        out.insert(out.end(), t.begin(), t.end());
+    };
+    size_t pos = 0;
+    while (text.size() > pos) {
+        const size_t hit = next_special(text, pos, specials);
+        const size_t end = hit == std::string::npos ? text.size() : hit;
+        if (end > pos) { add(text.substr(pos, end - pos)); }
+        if (hit == std::string::npos) { break; }
+        const size_t cp = utf8_len(static_cast<unsigned char>(text[hit]));
+        add(text.substr(hit, cp));  // the split: the rest no longer matches whole
+        pos = hit + cp;
+    }
+    return out;
+}
+
+/**
+ * @brief Record a rendered prompt's parts (gh#263). See header.
+ * @param rendered Rendered prompt.
+ * @param parts Its parts.
+ * @utility
+ * @version 2.15.0
+ */
+void LlamaCppBackend::remember_prompt_parts(const std::string& rendered,
+                                            PromptParts parts) const {
+    size_t inputs = 0;
+    for (const auto& p : parts) { inputs += p.second ? 1 : 0; }
+    logger->info("gh#263: rendered prompt has {} part(s), {} from messages",
+                 parts.size(), inputs);
+    if (inputs == 0) { return; }
+    constexpr size_t kMaxRemembered = 16;
+    std::lock_guard<std::mutex> lock(prompt_parts_mutex_);
+    for (auto it = prompt_parts_.begin(); it != prompt_parts_.end(); ++it) {
+        if (it->first == rendered) { prompt_parts_.erase(it); break; }
+    }
+    prompt_parts_.emplace_back(rendered, std::move(parts));
+    while (prompt_parts_.size() > kMaxRemembered) { prompt_parts_.pop_front(); }
+}
+
+/**
+ * @brief Tokenize a rendered prompt part by part (gh#263). See header.
+ * @param text Rendered prompt.
+ * @param add_special Add BOS on the first part.
+ * @return Tokens, or nullopt.
+ * @utility
+ * @version 2.15.0
+ */
+std::optional<std::vector<llama_token>> LlamaCppBackend::tokenize_by_parts(
+    const std::string& text, bool add_special) const {
+    PromptParts parts;
+    {
+        std::lock_guard<std::mutex> lock(prompt_parts_mutex_);
+        for (auto it = prompt_parts_.rbegin(); it != prompt_parts_.rend(); ++it) {
+            if (it->first == text) { parts = it->second; break; }
+        }
+    }
+    std::optional<std::vector<llama_token>> result;
+    if (vocab_ != nullptr && !parts.empty()) {
+        std::vector<llama_token> out;
+        for (size_t i = 0; i < parts.size(); ++i) {
+            const bool bos = add_special && i == 0;
+            auto piece = parts[i].second
+                ? literal_tokenize(vocab_, parts[i].first, special_texts_, bos)
+                : vocab_tokenize(vocab_, parts[i].first, bos, true);
+            out.insert(out.end(), piece.begin(), piece.end());
+        }
+        if (pieces_spell(vocab_, out, text)) {
+            result = std::move(out);
+        } else {
+            logger->warn("gh#263: per-part tokenization does not reproduce the "
+                         "prompt ({} parts, {} bytes); tokenizing it whole, so "
+                         "special tokens typed in messages parse as control tokens",
+                         parts.size(), text.size());
+        }
+    }
+    return result;
+}
+
+/**
  * @brief Tokenize text using model vocabulary.
  * @param text Input text.
  * @param add_special Add BOS/EOS special tokens.
  * @return Vector of token IDs.
  * @utility
- * @version 1.8.2
+ *
+ * v2.15.0 (gh#263): a prompt this backend rendered tokenizes part by part,
+ * so special tokens typed in messages stay literal text.
+ * @version 2.15.0
  */
 std::vector<llama_token> LlamaCppBackend::tokenize(
     const std::string& text, bool add_special) const
@@ -1160,6 +1532,8 @@ std::vector<llama_token> LlamaCppBackend::tokenize(
     // Returns empty when no tokenizer is wired — matches the prior
     // failure-path return shape.
     if (!tokenizer_) { return {}; }
+    // gh#263 (v2.15.0): a prompt rendered here keeps message text literal.
+    if (auto by_parts = tokenize_by_parts(text, add_special)) { return *by_parts; }
     auto ids = tokenizer_->tokenize(text, add_special);
     // llama_token is int32_t; vector conversion is a copy through
     // iterators since the value type matches.
@@ -1220,7 +1594,7 @@ std::vector<int32_t> LlamaCppBackend::tokenize_text(
  * @param tokens Token IDs to evaluate.
  * @param n_tokens Number of tokens (minimum 2).
  * @return LogprobResult with per-transition logprobs and perplexity.
- * @utility
+ * @req REQ-INFER-024
  * @version 1.10.2
  */
 LogprobResult LlamaCppBackend::do_evaluate_logprobs(
@@ -1275,7 +1649,7 @@ LogprobResult LlamaCppBackend::do_evaluate_logprobs(
  * concurrent demand (≤ n_parallel for a valid batch).
  *
  * @return Unused seq_id (starts at 1, 0 is generation).
- * @utility
+ * @req REQ-INFER-024
  * @version 2.8.0
  */
 llama_seq_id LlamaCppBackend::allocate_temp_seq_id() {
@@ -1291,7 +1665,7 @@ llama_seq_id LlamaCppBackend::allocate_temp_seq_id() {
 /**
  * @brief Release a temporary sequence ID back to the pool.
  * @param seq_id The seq_id to release.
- * @utility
+ * @req REQ-INFER-024
  * @version 1.10.2
  */
 void LlamaCppBackend::release_temp_seq_id(llama_seq_id seq_id) {
@@ -1309,7 +1683,7 @@ void LlamaCppBackend::release_temp_seq_id(llama_seq_id seq_id) {
  * @param next_token Token to score.
  * @param n_vocab Vocabulary size.
  * @return log P(next_token | context).
- * @utility
+ * @req REQ-INFER-024
  * @version 1.9.10
  */
 float LlamaCppBackend::extract_token_logprob(
@@ -1562,6 +1936,20 @@ static std::string concat_messages_fallback(
 }
 
 /**
+ * @brief A rendered prompt's parts as (text, is_input) pairs (gh#263).
+ * @param prompt Upstream rendered prompt.
+ * @return Its parts, in order.
+ * @utility
+ * @version 2.15.0
+ */
+static PromptParts prompt_parts_of(const common_chat_prompt& prompt) {
+    PromptParts parts;
+    parts.reserve(prompt.parts.size());
+    for (const auto& p : prompt.parts) { parts.emplace_back(p.text, p.is_input); }
+    return parts;
+}
+
+/**
  * @brief Render the GGUF chat template for messages (gh#86/gh#87).
  *
  * The legacy (tool-less) render path: delegates to the shared
@@ -1579,7 +1967,13 @@ static std::string concat_messages_fallback(
  * @param params Generation parameters (enable_thinking honored).
  * @return Formatted prompt string.
  * @utility
- * @version 2.10.4
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ *
+ * v2.15.0 (gh#263): records the render's prompt parts, so special tokens
+ * typed in messages tokenize as literal text.
+ * @version 2.15.0 [reviewed 2]
  */
 std::string LlamaCppBackend::apply_chat_template(
     const std::vector<Message>& messages,
@@ -1587,8 +1981,10 @@ std::string LlamaCppBackend::apply_chat_template(
 {
     // No tools staged, so tool_choice is moot — pass false.
     auto rendered = render_common_chat(model_, messages, params, {}, false);
-    return rendered ? rendered->prompt
-                    : apply_chat_template_lowlevel(messages);
+    std::string out = rendered ? rendered->prompt.str()
+                               : apply_chat_template_lowlevel(messages);
+    if (rendered) { remember_prompt_parts(out, prompt_parts_of(rendered->prompt)); }  // gh#263
+    return out;
 }
 
 /**
@@ -1633,42 +2029,127 @@ void LlamaCppBackend::set_active_tools(const std::string& tools_json) {
 }
 
 /**
- * @brief The render's tool-call grammar, with the Gemma 4 REQUIRED root fixed.
+ * @brief The render's tool-call grammar.
  *
- * v2.14.6: at the pinned llama.cpp the Gemma 4 REQUIRED root
- * (`start message* scan-to-toolcall tool-call`) accepts any text and only
- * masks EOG until a valid call appears, so a call in the wrong string syntax
- * runs to max_tokens. Upstream fixed it in f072b10371; this mirrors that fix
- * (see gemma4_required_grammar.h). A root of any other shape is left alone
- * and reported, since a newer pin may already carry the fix.
+ * v2.15.0: upstream's own. The v2.14.6 Gemma 4 REQUIRED root patch mirrored
+ * llama.cpp f072b10371, which the f6d944f6d pin carries; it never changed a
+ * grammar any more and warned on every REQUIRED render, so it was removed
+ * (maintainer decision 2026-11-30).
  *
- * @param rendered Render output (format + grammar).
- * @param require_tool_call Tier's tool_choice=REQUIRED flag.
+ * @param rendered Render output.
+ * @param require_tool_call Tier's tool_choice=REQUIRED flag (unused since
+ *        v2.15.0; upstream builds the REQUIRED grammar itself).
  * @return The grammar to store as tool_grammar_.
  * @req REQ-INFER-008
- * @version 2.14.6
+ * @version 2.15.0
  */
 static std::string tool_grammar_for(const common_chat_params& rendered,
                                     bool require_tool_call) {
-    std::string grammar = rendered.grammar;
-    const bool gemma4_required = require_tool_call && !grammar.empty()
-        && rendered.format == COMMON_CHAT_FORMAT_PEG_GEMMA4;
-    if (gemma4_required) {
-        std::string patched = entropic::patch_gemma4_required_root(grammar);
-        if (patched != grammar) {
-            logger->info("Gemma 4 REQUIRED tool grammar: root rewritten to "
-                         "'{}' (mirrors llama.cpp f072b10371)",
-                         entropic::gemma4_required_root_fixed_shape());
-            grammar = std::move(patched);
-        } else {
-            logger->warn("Gemma 4 REQUIRED tool grammar: root is not the "
-                         "expected pre-f072b10371 shape, so it is left "
-                         "unpatched (a newer llama.cpp pin may already carry "
-                         "f072b10371). Root line found: '{}'",
-                         entropic::gbnf_root_line(grammar));
-        }
+    (void)require_tool_call;  // kept for the call sites' contract
+    return rendered.grammar;
+}
+
+/**
+ * @brief Log what a tooled render captured (see header).
+ * @param n_tools Tools staged for the render.
+ * @utility
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * v2.15.0 (gh#259): names the tool choice.
+ * @version 2.15.0 [reviewed 2]
+ */
+void LlamaCppBackend::log_tool_render(size_t n_tools) const {
+    // v2.15.0 (gh#259): the tool choice is named, so a forced-call tier is
+    // observable from the log (appended, so existing parsers keep working).
+    logger->info("render_with_tools: format={}, {} tool(s), captured "
+                 "parser ({}), grammar ({} bytes, lazy={}, {} "
+                 "trigger(s)), tool_choice={}", last_chat_format_, n_tools,
+                 last_parser_ ? "yes" : "no", tool_grammar_.size(),
+                 tool_grammar_lazy_, tool_trigger_count(),
+                 require_tool_call_ ? "required" : "auto");
+    // gh#138: the silent failure a consumer cannot see. A tier asking for
+    // tool_choice=REQUIRED whose render yields no grammar is unconstrained
+    // — the flag is set, tools are staged, and nothing enforces the call.
+    // Loud, because the alternative is what gh#138 actually experienced:
+    // prose-only turns with no diagnostic anywhere.
+    if (require_tool_call_ && tool_grammar_.empty()) {
+        logger->error(
+            "require_tool_call is set for this tier but the chat template "
+            "derived NO tool-call grammar from {} staged tool(s) "
+            "(format={}). The turn will decode unconstrained and may end "
+            "in prose with no tool call. This template may not support "
+            "tool_choice=REQUIRED.",
+            n_tools, last_chat_format_);
     }
-    return grammar;
+}
+
+/**
+ * @brief How many triggers the last tooled render captured (gh#241).
+ * @return Pattern plus token triggers.
+ * @req REQ-INFER-008
+ * @version 2.14.8
+ */
+size_t LlamaCppBackend::tool_trigger_count() const {
+    return tool_trigger_patterns_.size() + tool_trigger_tokens_.size();
+}
+
+/**
+ * @brief The staged tool-call grammar as the samplers take it (gh#241).
+ * @return GBNF ("" when no tools staged), lazy, prefill and triggers.
+ * @req REQ-INFER-008
+ * @version 2.14.8
+ */
+ToolCallGrammar LlamaCppBackend::staged_tool_grammar() const {
+    ToolCallGrammar tool;
+    tool.gbnf = active_tool_grammar();
+    tool.lazy = tool_grammar_lazy_;
+    tool.generation_prompt = parse_generation_prompt_;
+    tool.trigger_patterns = tool_trigger_patterns_;
+    tool.trigger_tokens = tool_trigger_tokens_;
+    return tool;
+}
+
+/**
+ * @brief Keep what a tooled render produced, and return its prompt (v2.15.0).
+ *
+ * Extracted from render_with_tools (ABC gate): the format, generation prompt
+ * and parser for parse_response (gh#105 snapshot), the tool grammar and its
+ * triggers (gh#134, gh#241), and the prompt's parts for tokenize (gh#263).
+ *
+ * @param r The tooled render.
+ * @param n_tools Tools staged (for the log line).
+ * @return The rendered prompt string.
+ * @utility
+ * @version 2.15.0
+ */
+std::string LlamaCppBackend::capture_tooled_render(const common_chat_params& r,
+                                                   size_t n_tools) {
+    last_chat_format_ = static_cast<int>(r.format);
+    last_generation_prompt_ = r.generation_prompt;
+    last_parser_ = std::make_shared<const PegArenaHolder>(
+        PegArenaHolder{r.parser});
+    have_chat_params_ = true;
+    // gh#105: snapshot this TOOLED render for the engine's later re-parse.
+    // A toolless interleave (validator critique) clears have_chat_params_
+    // but NOT this snapshot, so parse_response still decodes the main call.
+    parse_chat_format_ = last_chat_format_;
+    parse_generation_prompt_ = last_generation_prompt_;
+    parse_parser_ = last_parser_;
+    parse_params_valid_ = true;
+    // gh#134 (v2.10.4): keep the tool-call grammar the render derived from
+    // the staged schemas. Discarding it is why tools-staged tiers decode
+    // unconstrained today.
+    tool_grammar_ = tool_grammar_for(r, require_tool_call_);
+    tool_grammar_lazy_ = r.grammar_lazy;
+    // gh#241 (v2.14.8): keep what arms a lazy grammar, or it never binds.
+    auto triggers = lazy_trigger_lists(r.grammar_triggers);
+    tool_trigger_patterns_ = std::move(triggers.patterns);
+    tool_trigger_tokens_ = std::move(triggers.tokens);
+    std::string prompt = r.prompt.str();  // v2.15.0: common_chat_prompt
+    remember_prompt_parts(prompt, prompt_parts_of(r.prompt));  // gh#263
+    log_tool_render(n_tools);
+    return prompt;
 }
 
 /**
@@ -1693,7 +2174,19 @@ static std::string tool_grammar_for(const common_chat_params& rendered,
  * @return Formatted prompt string; the low-level template render when
  *         common_chat could not be applied (no capture is written then).
  * @req REQ-INFER-009
- * @version 2.14.6
+ *
+ * v2.14.7: the thought-free root (a20f51f) was reverted. With thinking off,
+ * gemma4's generation prompt already holds a closed, empty thought channel,
+ * which the (thought | ) alternative accepts; the thought-free root
+ * rejected its own prefill (test-gh87-backend-common-chat). Thinking-off is
+ * enforced by with_thinking_guard instead.
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ *
+ * v2.15.0: the tooled-render capture moved to capture_tooled_render
+ * (ABC gate), which also records the prompt parts (gh#263).
+ * @version 2.15.0 [reviewed 2]
  */
 std::string LlamaCppBackend::render_with_tools(
     const std::vector<Message>& messages,
@@ -1705,41 +2198,7 @@ std::string LlamaCppBackend::render_with_tools(
                                        require_tool_call_);
     std::string prompt;
     if (rendered) {
-        last_chat_format_ = static_cast<int>(rendered->format);
-        last_generation_prompt_ = rendered->generation_prompt;
-        last_parser_ = rendered->parser;
-        have_chat_params_ = true;
-        // gh#105: snapshot this TOOLED render for the engine's later re-parse.
-        // A toolless interleave (validator critique) clears have_chat_params_
-        // but NOT this snapshot, so parse_response still decodes the main call.
-        parse_chat_format_ = last_chat_format_;
-        parse_generation_prompt_ = last_generation_prompt_;
-        parse_parser_ = last_parser_;
-        parse_params_valid_ = true;
-        // gh#134 (v2.10.4): keep the tool-call grammar the render derived from
-        // the staged schemas. Discarding it is why tools-staged tiers decode
-        // unconstrained today.
-        tool_grammar_ = tool_grammar_for(*rendered, require_tool_call_);
-        tool_grammar_lazy_ = rendered->grammar_lazy;
-        prompt = rendered->prompt;
-        logger->info("render_with_tools: format={}, {} tool(s), captured "
-                     "parser ({} bytes), grammar ({} bytes, lazy={})",
-                     last_chat_format_, tools.size(), last_parser_.size(),
-                     tool_grammar_.size(), tool_grammar_lazy_);
-        // gh#138: the silent failure a consumer cannot see. A tier asking for
-        // tool_choice=REQUIRED whose render yields no grammar is unconstrained
-        // — the flag is set, tools are staged, and nothing enforces the call.
-        // Loud, because the alternative is what gh#138 actually experienced:
-        // prose-only turns with no diagnostic anywhere.
-        if (require_tool_call_ && tool_grammar_.empty()) {
-            logger->error(
-                "require_tool_call is set for this tier but the chat template "
-                "derived NO tool-call grammar from {} staged tool(s) "
-                "(format={}). The turn will decode unconstrained and may end "
-                "in prose with no tool call. This template may not support "
-                "tool_choice=REQUIRED.",
-                tools.size(), last_chat_format_);
-        }
+        prompt = capture_tooled_render(*rendered, tools.size());
     } else {
         // gh#137: this fallback CANNOT honor enable_thinking — the low-level
         // llama_chat_apply_template API has no slot for it. Saying so is the
@@ -1911,6 +2370,22 @@ static void keep_dropped_tool_text(const std::string& raw,
 }
 
 /**
+ * @brief Text as parser input carrying its token ids (v2.15.0).
+ *
+ * llama.cpp f6d944f6d's PEG chat parsers match special tokens by id. A
+ * vocab-less input (no model loaded) falls back to plain text.
+ *
+ * @param text Text to wrap.
+ * @return The tokenized input.
+ * @utility
+ * @version 2.15.0
+ */
+common_chat_input LlamaCppBackend::chat_input(const std::string& text) const {
+    return vocab_ != nullptr ? common_chat_input_tokenize(vocab_, text)
+                             : common_chat_input(text);
+}
+
+/**
  * @brief Parse a raw emission via the last captured render params (gh#87).
  *
  * MUST load() the serialized PEG arena — the parser_params ctor copies
@@ -1929,7 +2404,7 @@ static void keep_dropped_tool_text(const std::string& raw,
  * @return Parsed tool calls + cleaned content + reasoning; when no render
  *         ever captured params, the raw text as content with no calls.
  * @req REQ-INFER-009
- * @version 2.14.6
+ * @version 2.15.0
  */
 LlamaCppBackend::CommonChatResult LlamaCppBackend::parse_response(
     const std::string& raw) const
@@ -1944,10 +2419,15 @@ LlamaCppBackend::CommonChatResult LlamaCppBackend::parse_response(
     }
     common_chat_parser_params pp;
     pp.format = static_cast<common_chat_format>(parse_chat_format_);
-    pp.generation_prompt = parse_generation_prompt_;
-    pp.parser.load(parse_parser_);  // mandatory — see header
+    // v2.15.0 (llama.cpp f6d944f6d): inputs are common_chat_input, and the
+    // parser is the captured arena object (save/load were removed). The PEG
+    // parsers now match special tokens by TOKEN ID, so both the generation
+    // prompt and the output are tokenized against the vocab, as upstream's
+    // own apply path does; plain text (no ids) fails every token rule.
+    pp.generation_prompt = chat_input(parse_generation_prompt_);
+    if (parse_parser_) { pp.parser = parse_parser_->arena; }  // mandatory
     try {
-        auto msg = common_chat_parse(raw, /*is_partial=*/false, pp);
+        auto msg = common_chat_parse(chat_input(raw), /*is_partial=*/false, pp);
         result.content = msg.content;
         result.reasoning_content = msg.reasoning_content;
         // gh#106: Gemma 4 QAT reasoning channels common_chat doesn't parse.
@@ -2008,6 +2488,55 @@ std::string LlamaCppBackend::apply_chat_template_lowlevel(
 // ── Sampler ────────────────────────────────────────────────
 
 /**
+ * @brief Params with thinking-off enforced (see header).
+ * @param params Generation params.
+ * @return A copy, with the ban added when thinking is off.
+ * @req REQ-INFER-006
+ * @version 2.14.7
+ */
+GenerationParams LlamaCppBackend::with_thinking_guard(
+    const GenerationParams& params) const {
+    GenerationParams out = params;
+    if (!params.enable_thinking && vocab_ != nullptr) {
+        const auto ban = thinking_off_ban(
+            [this](const std::string& t) { return tokenize_special(t); },
+            [this](int32_t t) {
+                // Control OR user-defined: Qwen3.5's <think> is an added
+                // user-defined token, not a control token. Either way a
+                // single token spelling the marker is never ordinary text.
+                const auto a = static_cast<int>(llama_vocab_get_attr(vocab_, t));
+                return (a & (LLAMA_TOKEN_ATTR_CONTROL
+                             | LLAMA_TOKEN_ATTR_USER_DEFINED)) != 0;
+            });
+        for (int32_t t : ban) {
+            out.logit_bias[t] = -std::numeric_limits<float>::infinity();
+        }
+    }
+    return out;
+}
+
+/**
+ * @brief Tokenize with special tokens parsed (see header).
+ * @param text Text.
+ * @return Token ids.
+ * @utility
+ * @version 2.14.7
+ */
+std::vector<int32_t> LlamaCppBackend::tokenize_special(
+    const std::string& text) const {
+    std::vector<int32_t> out;
+    if (vocab_ != nullptr) {
+        std::vector<llama_token> buf(text.size() + 8);
+        const int n = llama_tokenize(vocab_, text.c_str(),
+                                     static_cast<int32_t>(text.size()),
+                                     buf.data(), static_cast<int32_t>(buf.size()),
+                                     /*add_special=*/false, /*parse_special=*/true);
+        if (n > 0) { out.assign(buf.begin(), buf.begin() + n); }
+    }
+    return out;
+}
+
+/**
  * @brief Build a Sampler for one generation via the v2.3.10 seam.
  *
  * Pre-v2.3.10 this method built a `llama_sampler*` chain inline.
@@ -2035,7 +2564,11 @@ std::string LlamaCppBackend::apply_chat_template_lowlevel(
  * @return Owned Sampler, or nullptr if no factory installed or the tool
  *         grammar cannot be applied.
  * @utility
- * @version 2.14.6
+ *
+ * gh#241 (v2.14.8): hands the factory the staged grammar with its triggers.
+ *
+ * v2.14.7: thinking off is enforced through with_thinking_guard.
+ * @version 2.14.8 [reviewed 2]
  */
 std::unique_ptr<Sampler> LlamaCppBackend::create_sampler(
     const GenerationParams& params) const
@@ -2049,12 +2582,12 @@ std::unique_ptr<Sampler> LlamaCppBackend::create_sampler(
     }
     auto* production =
         dynamic_cast<LlamaCppSamplerFactory*>(sampler_factory_.get());
+    // v2.14.7: thinking off is enforced (the reasoning-open token banned).
+    const GenerationParams guarded = with_thinking_guard(params);
     if (production == nullptr || tool_grammar.empty()) {
-        return sampler_factory_->create(params);
+        return sampler_factory_->create(guarded);
     }
-    return production->create(
-        params, ToolCallGrammar{tool_grammar, tool_grammar_lazy_,
-                                parse_generation_prompt_});
+    return production->create(guarded, staged_tool_grammar());  // gh#241
 }
 
 // ── Decode loop ────────────────────────────────────────────
@@ -2157,7 +2690,7 @@ std::string LlamaCppBackend::step_token(
  * @param on_token Per-token callback (nullptr for batch).
  * @param cancel Cancel flag (nullptr for batch).
  * @return GenerationResult.
- * @utility
+ * @req REQ-INFER-004
  * @version 2.8.0
  */
 GenerationResult LlamaCppBackend::decode_loop(
@@ -2204,7 +2737,9 @@ GenerationResult LlamaCppBackend::decode_loop(
  *         finish_reason "cancelled" and ENTROPIC_ERROR_CANCELLED when the
  *         flag was observed set, "stop"/"length"/"error" otherwise.
  * @req REQ-INFER-005
- * @version 2.14.6
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::generate_after_prefill(
     Sampler& sampler,
@@ -2227,7 +2762,7 @@ GenerationResult LlamaCppBackend::generate_after_prefill(
 
         auto status = step_token(sampler, generated, on_token, stop);
         if (status == "continue") {
-            ++n_generated;
+            if (++n_generated == 1) { result.ttft_ms = ttft_elapsed(); }  // gh#261
         } else {
             result.finish_reason = (status == "error") ? "error" : "stop";
             if (status == "error") {
@@ -2265,7 +2800,8 @@ GenerationResult LlamaCppBackend::generate_after_prefill(
 
 /**
  * @brief Build a single error GenerationResult (gh#98 batch failures).
- * @utility
+ * @return A GenerationResult carrying the error.
+ * @req REQ-INFER-018
  * @version 2.8.0
  */
 static GenerationResult batch_error_result(const std::string& msg) {
@@ -2293,7 +2829,7 @@ static void fill_batch_cell(llama_batch& b, int k, llama_token tok,
 /**
  * @brief Build per-request sampler chains + KV sequence ids (gh#98).
  * @return false if any sampler chain could not be built.
- * @utility
+ * @req REQ-INFER-018
  * @version 2.13.0
  */
 bool LlamaCppBackend::prepare_batch_seqs(
@@ -2324,7 +2860,8 @@ bool LlamaCppBackend::prepare_batch_seqs(
 
 /**
  * @brief Prefill the shared prefix into seq 0 and seq_cp it to the others.
- * @utility
+ * @return false when a decode or sequence copy failed.
+ * @req REQ-INFER-018
  * @version 2.13.0
  */
 bool LlamaCppBackend::prefill_shared_and_fanout(
@@ -2352,7 +2889,8 @@ bool LlamaCppBackend::prefill_shared_and_fanout(
  *
  * Each sequence's suffix tokens are decoded at their real positions; only the
  * last token of each carries logits, recorded as that seq's first sample idx.
- * @utility
+ * @return false when the batch decode failed.
+ * @req REQ-INFER-018
  * @version 2.8.0
  */
 bool LlamaCppBackend::prefill_batch_suffixes(
@@ -2388,8 +2926,10 @@ bool LlamaCppBackend::prefill_batch_suffixes(
 
 /**
  * @brief Sample + accept + classify each still-active sequence (gh#98).
- * @utility
- * @version 2.8.0
+ * @req REQ-INFER-018
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 void LlamaCppBackend::sample_batch_active(std::vector<BatchSeq>& seqs) {
     for (auto& s : seqs) {
@@ -2404,7 +2944,7 @@ void LlamaCppBackend::sample_batch_active(std::vector<BatchSeq>& seqs) {
             continue;
         }
         s.out.push_back(tok);
-        ++s.n_gen;
+        if (++s.n_gen == 1) { s.ttft_ms = ttft_elapsed(); }  // gh#261
         if (s.n_gen >= s.max_tokens) { s.active = false; s.finish = "length"; }
     }
 }
@@ -2416,7 +2956,7 @@ void LlamaCppBackend::sample_batch_active(std::vector<BatchSeq>& seqs) {
  * tokens — the multi-seq throughput win. `last_gen_decode_calls_` counts the
  * decodes (≈ longest output), the observable that batching engaged (vs N·len
  * for a serial fallback).
- * @utility
+ * @req REQ-INFER-018
  * @version 2.8.0
  */
 void LlamaCppBackend::run_batch_gen_loop(
@@ -2444,8 +2984,11 @@ void LlamaCppBackend::run_batch_gen_loop(
 
 /**
  * @brief Detokenize each sequence into a GenerationResult (gh#98).
- * @utility
- * @version 2.8.0
+ * @return One GenerationResult per request, in request order.
+ * @req REQ-INFER-018
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 std::vector<GenerationResult> LlamaCppBackend::build_batch_results(
     std::vector<BatchSeq>& seqs) {
@@ -2455,6 +2998,7 @@ std::vector<GenerationResult> LlamaCppBackend::build_batch_results(
         GenerationResult r;
         for (llama_token t : s.out) { r.content += detokenize(t); }
         r.token_count = s.n_gen;
+        r.ttft_ms = s.ttft_ms;  // gh#261
         r.finish_reason = s.finish;
         out.push_back(std::move(r));
     }
@@ -2463,7 +3007,7 @@ std::vector<GenerationResult> LlamaCppBackend::build_batch_results(
 
 /**
  * @brief Release every batch sequence's temp seq_id (seq 0 excluded, gh#98).
- * @utility
+ * @req REQ-INFER-018
  * @version 2.13.0
  */
 void LlamaCppBackend::release_temp_seqs(std::vector<BatchSeq>& seqs) {
@@ -2486,7 +3030,8 @@ void LlamaCppBackend::release_temp_seqs(std::vector<BatchSeq>& seqs) {
  * own grammar). `last_prefill_tokens_` holds `shared + Σ suffix` (prefix
  * prefilled once); `last_gen_decode_calls_` holds the batched step count.
  *
- * @utility
+ * @return One GenerationResult per request, in request order.
+ * @req REQ-INFER-018
  * @version 2.13.0
  */
 std::vector<GenerationResult> LlamaCppBackend::run_batched_decode(
@@ -2543,7 +3088,7 @@ std::vector<GenerationResult> LlamaCppBackend::run_batched_decode(
  * @param params Per-request generation params.
  * @param cancel Cancel flag.
  * @return One result per request, in input order.
- * @utility
+ * @req REQ-INFER-018
  * @version 2.8.0
  */
 std::vector<GenerationResult> LlamaCppBackend::do_generate_batch(
@@ -2984,6 +3529,48 @@ bool LlamaCppBackend::run_prefill_cached(
 }
 
 /**
+ * @brief Milliseconds since this generation started (gh#261, v2.15.0).
+ *
+ * The start is set where each generation path takes its t0, so a first
+ * token's value is prefill plus the first sample: time to first token.
+ *
+ * @return Elapsed ms.
+ * @utility
+ * @version 2.15.0
+ */
+double LlamaCppBackend::ttft_elapsed() const {
+    return entropic::log::elapsed_ms(ttft_t0_, entropic::log::now());
+}
+
+/**
+ * @brief How many resident tokens this prompt may reuse, SWA-gated (v2.15.0).
+ *
+ * warm_keep_cut checks the matched prefix and occupancy; swa_reuse_ok then
+ * refuses a cut whose attended positions the cache no longer holds
+ * (llama.cpp's own server rule). Found through gh#254: a supersede stub
+ * rewrites early history, the cut lands far before the tail, and Gemma 4's
+ * windowed SWA layers had evicted those positions in the last prefill.
+ *
+ * @param tokens Incoming prompt.
+ * @return The cut; 0 = cold prefill.
+ * @utility
+ * @version 2.15.0
+ */
+std::size_t LlamaCppBackend::reusable_cut(const std::vector<llama_token>& tokens) const {
+    const auto seq = static_cast<llama_seq_id>(active_slot_);
+    auto* mem = llama_get_memory(ctx_);
+    const long pos_max = static_cast<long>(llama_memory_seq_pos_max(mem, seq));
+    std::size_t cut = warm_keep_cut(residency_.resident(active_slot_), tokens, pos_max);
+    const long pos_min = static_cast<long>(llama_memory_seq_pos_min(mem, seq));
+    if (cut > 0 && !swa_reuse_ok(cut, pos_min, n_swa_reuse_)) {
+        logger->info("Warm-keep: KV no longer holds what a reuse at {} attends to "
+                     "(pos_min={}, n_swa={}); cold prefill", cut, pos_min, n_swa_reuse_);
+        cut = 0;
+    }
+    return cut;
+}
+
+/**
  * @brief gh#96 (v2.7.5): incremental prefill against resident KV.
  *
  * See header. The seq_rm here operates on LIVE (never state-restored) KV
@@ -3013,7 +3600,10 @@ bool LlamaCppBackend::run_prefill_cached(
  * @param tokens Full incoming token sequence.
  * @return true if reuse handled the prefill; false to fall back (no KV change).
  * @utility
- * @version 2.12.0
+ *
+ * v2.15.0: the cut comes from reusable_cut, which also refuses a reuse whose
+ * positions a windowed SWA cache has already evicted.
+ * @version 2.15.0
  */
 bool LlamaCppBackend::try_warm_reuse(const std::vector<llama_token>& tokens) {
     if (!prompt_cache_config_.warm_keep || ctx_ == nullptr) {
@@ -3024,10 +3614,7 @@ bool LlamaCppBackend::try_warm_reuse(const std::vector<llama_token>& tokens) {
     // prompt scored a non-zero common prefix and reused destructively.
     const int slot = active_slot_;
     auto* mem = llama_get_memory(ctx_);
-    long pos_max = static_cast<long>(
-        llama_memory_seq_pos_max(mem, static_cast<llama_seq_id>(slot)));
-    std::size_t cut = warm_keep_cut(residency_.resident(slot), tokens,
-                                    pos_max);
+    const std::size_t cut = reusable_cut(tokens);  // v2.15.0: SWA-gated
     if (cut == 0) {
         return false;  // nothing reusable — cold prefill
     }
@@ -3157,7 +3744,8 @@ namespace {
 
 /**
  * @brief True when any message carries an IMAGE content part.
- * @utility
+ * @return true when any message has an image part.
+ * @req REQ-INFER-025
  * @version 2.1.8
  */
 bool any_image_in(const std::vector<Message>& messages) {
@@ -3176,7 +3764,7 @@ bool any_image_in(const std::vector<Message>& messages) {
  *
  * @param messages Original messages.
  * @return New message vector with image parts removed.
- * @utility
+ * @req REQ-INFER-025
  * @version 2.1.8
  */
 std::vector<Message> strip_image_parts(
@@ -3274,6 +3862,42 @@ void log_rendered_markers(const std::string& prompt, size_t images) {
 } // anonymous namespace
 
 /**
+ * @brief The render mtmd tokenizes, with typed special tokens defanged (gh#263).
+ *
+ * Maintainer decision 2026-11-30: mtmd cannot take our token ids, so message
+ * parts get a zero-width space inside each special-token text; template parts
+ * (and the media marker, which is not a vocab token) are untouched.
+ *
+ * @param prompt Rendered prompt.
+ * @return The text for mtmd; the prompt itself when its parts are unknown.
+ * @utility
+ * @version 2.15.0 [reviewed 2]
+ */
+std::string LlamaCppBackend::defang_for_mtmd(const std::string& prompt) const {
+    PromptParts parts;
+    {
+        std::lock_guard<std::mutex> lock(prompt_parts_mutex_);
+        for (auto it = prompt_parts_.rbegin(); it != prompt_parts_.rend(); ++it) {
+            if (it->first == prompt) { parts = it->second; break; }
+        }
+    }
+    std::string out;
+    for (const auto& [text, is_input] : parts) {
+        out += is_input ? defang_specials(text, special_texts_) : text;
+    }
+    if (parts.empty()) {
+        logger->warn("gh#263: vision prompt not rendered here; special tokens "
+                     "typed in messages parse as control tokens");
+        out = prompt;
+    } else if (out.size() != prompt.size()) {
+        // Each defang adds one 3-byte U+200B.
+        logger->info("gh#263: {} special-token text(s) in messages defanged for mtmd",
+                     (out.size() - prompt.size()) / 3);
+    }
+    return out;
+}
+
+/**
  * @brief mtmd prefill helper (v2.1.8) — tokenize + eval chunks.
  *
  * Wraps mtmd_tokenize + mtmd_helper_eval_chunks. KV cache is cleared
@@ -3284,7 +3908,9 @@ void log_rendered_markers(const std::string& prompt, size_t images) {
  * positional form had silently become text_len=1 after a pin bump.
  *
  * @utility
- * @version 2.14.6
+ *
+ * v2.15.0 (gh#263): tokenizes defang_for_mtmd(prompt).
+ * @version 2.15.0
  */
 entropic_error_t LlamaCppBackend::mtmd_prefill(
     const std::string& prompt,
@@ -3298,8 +3924,11 @@ entropic_error_t LlamaCppBackend::mtmd_prefill(
     // parse_special=false: mtmd tokenized ONE character, found no media
     // marker, and every image generate failed (rc=2). Naming the fields
     // turns the next layout change into a compile error.
-    ::mtmd_input_text mt{.text = prompt.c_str(),
-                         .text_len = prompt.size(),
+    // gh#263 (v2.15.0): mtmd takes text, not token ids, so special-token text
+    // typed in messages is defanged in the render it tokenizes.
+    const std::string text = defang_for_mtmd(prompt);
+    ::mtmd_input_text mt{.text = text.c_str(),
+                         .text_len = text.size(),
                          .add_special = true,
                          .parse_special = true};
     auto* chunks = mtmd_input_chunks_init();
@@ -3342,7 +3971,9 @@ entropic_error_t LlamaCppBackend::mtmd_prefill(
  * @return GenerationResult; finish_reason "cancelled" with
  *         ENTROPIC_ERROR_CANCELLED when the flag was observed set.
  * @req REQ-INFER-005
- * @version 2.13.2
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::run_sampling_loop(
     const GenerationParams& params,
@@ -3372,7 +4003,10 @@ GenerationResult LlamaCppBackend::run_sampling_loop(
         }
         auto status = step_token(
             *sampler, generated, on_token, stop);
-        if (status == "continue") { ++n_generated; continue; }
+        if (status == "continue") {
+            if (++n_generated == 1) { result.ttft_ms = ttft_elapsed(); }  // gh#261
+            continue;
+        }
         result.finish_reason = (status == "error") ? "error" : "stop";
         if (status == "error") {
             result.error_code = ENTROPIC_ERROR_GENERATE_FAILED;
@@ -3397,7 +4031,9 @@ GenerationResult LlamaCppBackend::run_sampling_loop(
  * @return GenerationResult; ENTROPIC_ERROR_IMAGE_LOAD_FAILED when a bitmap
  *         could not be built, or the prefill's own error code.
  * @req REQ-INFER-025
- * @version 2.14.6
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::generate_multimodal(
     const std::vector<Message>& messages,
@@ -3406,6 +4042,7 @@ GenerationResult LlamaCppBackend::generate_multimodal(
     std::atomic<bool>* cancel)
 {
     auto t0 = entropic::log::now();
+    ttft_t0_ = t0;  // gh#261
     invalidate_all_resident_kv();  // gh#96: mtmd_prefill mutates seq 0 out-of-band
     std::vector<::mtmd_bitmap*> bitmaps;
     auto marked = substitute_image_markers(
@@ -3487,7 +4124,7 @@ void LlamaCppBackend::bind_session_slot(const GenerationParams& params) {
  * @param messages Conversation history.
  * @param params Generation parameters.
  * @return GenerationResult.
- * @utility
+ * @req REQ-INFER-004
  * @version 2.12.0
  */
 GenerationResult LlamaCppBackend::do_generate(
@@ -3510,14 +4147,18 @@ GenerationResult LlamaCppBackend::do_generate(
 
 /**
  * @brief Text-only generate body (v2.1.8, extracted for knots SLOC).
- * @utility
- * @version 2.13.2
+ * @return The generation result.
+ * @req REQ-INFER-004
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::do_generate_text_only(
     const std::vector<Message>& messages,
     const GenerationParams& params)
 {
     auto t0 = entropic::log::now();
+    ttft_t0_ = t0;  // gh#261
     std::string prompt = render_prompt(messages, params);
     auto tokens = tokenize(prompt, true);
     std::string sys = extract_system_prompt(messages);
@@ -3543,7 +4184,9 @@ GenerationResult LlamaCppBackend::do_generate_text_only(
     while (n_generated < params.max_tokens) {
         auto status = step_token(
             *sampler, generated, no_cb, stop);
-        if (status == "continue") { ++n_generated; }
+        if (status == "continue") {
+            if (++n_generated == 1) { result.ttft_ms = ttft_elapsed(); }  // gh#261
+        }
         else {
             result.finish_reason =
                 (status == "error") ? "error" : "stop";
@@ -3566,7 +4209,8 @@ GenerationResult LlamaCppBackend::do_generate_text_only(
  * a null on_token (it already polls cancel). Text-only branch goes
  * through `do_generate_text_only(messages, params, cancel)`.
  *
- * @utility
+ * @return The generation result.
+ * @req REQ-INFER-004
  * @version 2.4.2
  */
 GenerationResult LlamaCppBackend::do_generate(
@@ -3602,7 +4246,9 @@ GenerationResult LlamaCppBackend::do_generate(
  * @return GenerationResult; finish_reason "cancelled" with
  *         ENTROPIC_ERROR_CANCELLED when the flag was observed set.
  * @req REQ-INFER-005
- * @version 2.13.2
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::do_generate_text_only(
     const std::vector<Message>& messages,
@@ -3610,6 +4256,7 @@ GenerationResult LlamaCppBackend::do_generate_text_only(
     std::atomic<bool>& cancel)
 {
     auto t0 = entropic::log::now();
+    ttft_t0_ = t0;  // gh#261
     std::string prompt = render_prompt(messages, params);
     auto tokens = tokenize(prompt, true);
     std::string sys = extract_system_prompt(messages);
@@ -3639,7 +4286,9 @@ GenerationResult LlamaCppBackend::do_generate_text_only(
         }
         auto status = step_token(
             *sampler, generated, no_cb, stop);
-        if (status == "continue") { ++n_generated; }
+        if (status == "continue") {
+            if (++n_generated == 1) { result.ttft_ms = ttft_elapsed(); }  // gh#261
+        }
         else {
             result.finish_reason =
                 (status == "error") ? "error" : "stop";
@@ -3662,7 +4311,7 @@ GenerationResult LlamaCppBackend::do_generate_text_only(
  * @param on_token Per-token callback.
  * @param cancel Atomic cancel flag.
  * @return GenerationResult.
- * @utility
+ * @req REQ-INFER-004
  * @version 2.1.8
  */
 GenerationResult LlamaCppBackend::do_generate_streaming(
@@ -3693,7 +4342,9 @@ GenerationResult LlamaCppBackend::do_generate_streaming(
  * @return GenerationResult; finish_reason "cancelled" with
  *         ENTROPIC_ERROR_CANCELLED when the flag was observed set.
  * @req REQ-INFER-005
- * @version 2.13.2
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::do_generate_streaming_text_only(
     const std::vector<Message>& messages,
@@ -3702,6 +4353,7 @@ GenerationResult LlamaCppBackend::do_generate_streaming_text_only(
     std::atomic<bool>& cancel)
 {
     auto t0 = entropic::log::now();
+    ttft_t0_ = t0;  // gh#261
     auto prompt = render_prompt(messages, params);
     auto tokens = tokenize(prompt, true);
     auto sys = extract_system_prompt(messages);
@@ -3727,7 +4379,9 @@ GenerationResult LlamaCppBackend::do_generate_streaming_text_only(
         }
         auto status = step_token(
             *sampler, generated, on_token, stop);
-        if (status == "continue") { ++n_generated; }
+        if (status == "continue") {
+            if (++n_generated == 1) { result.ttft_ms = ttft_elapsed(); }  // gh#261
+        }
         else {
             result.finish_reason =
                 (status == "error") ? "error" : "stop";
@@ -3751,7 +4405,7 @@ GenerationResult LlamaCppBackend::do_generate_streaming_text_only(
  * `generate_speculative_with_draft` directly. (v2.1.11, gh#36)
  *
  * @return GenerationResult with NOT_SUPPORTED.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11 [reviewed]
  */
 GenerationResult LlamaCppBackend::do_generate_speculative(
@@ -3780,19 +4434,18 @@ namespace {
  *
  * @param cps Sampling params (mutated).
  * @param params Incoming generation params (carries a request grammar).
- * @param tool_grammar GBNF the render derived from the staged tool schemas.
- * @param tool_grammar_lazy Whether that grammar arms on a trigger.
- * @param generation_prompt Render prefill, required by the TOOL_CALLS type.
+ * @param tool The staged tool-call grammar: GBNF, lazy flag, render
+ *        prefill (required by the TOOL_CALLS type) and, gh#241, the
+ *        triggers a lazy grammar arms on.
  * @req REQ-INFER-008
- * @version 2.13.0
+ * @version 2.14.8
  * @utility
  */
 static void apply_grammar_source(
     common_params_sampling& cps,
     const GenerationParams& params,
-    const std::string& tool_grammar,
-    bool tool_grammar_lazy,
-    const std::string& generation_prompt) {
+    const ToolCallGrammar& tool) {
+    const std::string& tool_grammar = tool.gbnf;
     // gh#108 (v2.10.0): propagate GBNF grammar to the MTP sampler chain so
     // grammar-constrained tiers are correctly enforced under speculative.mtp.
     //
@@ -3824,7 +4477,11 @@ static void apply_grammar_source(
         // type skips prefill and the grammar would reject from token one.
         cps.grammar = common_grammar(COMMON_GRAMMAR_TYPE_TOOL_CALLS,
                                      tool_grammar);
-        cps.grammar_lazy = tool_grammar_lazy;
+        cps.grammar_lazy = tool.lazy;
+        // gh#241 (v2.14.8): the triggers a lazy grammar arms on. Without them
+        // common_sampler built a lazy grammar that could never bind.
+        cps.grammar_triggers = to_common_triggers(tool.trigger_patterns,
+                                                  tool.trigger_tokens);
         // REQUIRED, not optional: common_sampler_init only prefills when
         // generation_prompt is non-empty (sampling.cpp:268, :285). Without it
         // the grammar sampler never accepts the tokens the chat template
@@ -3832,7 +4489,7 @@ static void apply_grammar_source(
         // very first sampled token — surfacing as GENERATE_FAILED with empty
         // content rather than as a grammar error. Measured exactly that on
         // gemma4 before this line existed.
-        cps.generation_prompt = generation_prompt;
+        cps.generation_prompt = tool.generation_prompt;
         // gh#138: the ONLY observable that the tool-call grammar is in force.
         // The orchestration line reports params.grammar, which is the REQUEST
         // grammar — it prints "unconstrained" even when this grammar is
@@ -3842,8 +4499,7 @@ static void apply_grammar_source(
         // answered gh#138 from the reporter's own logs.
         logger->info(
             "Tool-call grammar applied: {} bytes, lazy={}, prefill={} bytes",
-            tool_grammar.size(), tool_grammar_lazy,
-            generation_prompt.size());
+            tool_grammar.size(), tool.lazy, tool.generation_prompt.size());
     } else if (!tool_grammar.empty()) {
         // Tools were staged and a grammar derived, but the request grammar
         // won the precedence rule — say so rather than letting the tool
@@ -3872,25 +4528,23 @@ static void apply_grammar_source(
  * generation_prompt prefilled — never as _USER.
  *
  * @param params Entropic generation params.
- * @param tool_grammar Render-derived tool-call GBNF ("" when none).
- * @param tool_grammar_lazy Whether the tool grammar arms on trigger.
- * @param generation_prompt Render prefill, required by the TOOL_CALLS type.
+ * @param tool Staged tool-call grammar ("" gbnf when none), with its lazy
+ *        flag, render prefill and triggers (gh#241).
  * @return Populated common_params_sampling carrying the winning grammar (if
  *         any) plus every sampler knob, gated so defaults leave the chain
  *         shape unchanged.
  * @req REQ-INFER-006
  * @req REQ-INFER-008
- * @version 2.10.4
+ *
+ * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
+ * @version 2.14.8
  */
 common_params_sampling to_common_sampling(
     const GenerationParams& params,
-    const std::string& tool_grammar,
-    bool tool_grammar_lazy,
-    const std::string& generation_prompt) {
+    const ToolCallGrammar& tool) {
     common_params_sampling cps;
     cps.temp = params.temperature;
-    apply_grammar_source(cps, params, tool_grammar, tool_grammar_lazy,
-                         generation_prompt);
+    apply_grammar_source(cps, params, tool);
     cps.top_k = params.top_k;
     cps.top_p = params.top_p;
     cps.penalty_repeat = params.repeat_penalty;
@@ -3950,7 +4604,7 @@ common_params_sampling to_common_sampling(
  * @param ctx llama_context to prefill.
  * @param tokens Full input token sequence.
  * @return true on success, false on llama_decode failure.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 bool spec_prefill_minus_last(
@@ -4007,7 +4661,9 @@ struct SpeculativeRunState {
     common_sampler* smpl = nullptr;
     llama_context* ctx_tgt = nullptr;
     llama_context* ctx_dft = nullptr;
-    llama_batch batch_tgt{};
+    // v2.15.0 (llama.cpp f6d944f6d): common_speculative_process takes a
+    // common_batch; the old llama_batch helpers are gone.
+    common_batch batch_tgt;
     bool batch_initialized = false;
     llama_seq_id seq_id = 0;
     int n_past = 0;
@@ -4017,6 +4673,8 @@ struct SpeculativeRunState {
     std::string generated;
     std::vector<std::string> stop;  ///< gh#108: stop seqs (effective_stop); empty for gh#36
     int n_generated = 0;
+    /// gh#261 (v2.15.0): when the first token was accepted (epoch = none).
+    std::chrono::steady_clock::time_point first_token_at{};
     /// gh#144 (v2.12.0): prompt tokens actually pushed through llama_decode
     /// during this run's prefill. The MTP path counted NOTHING, so
     /// last_prefill_tokens() read 0 for every MTP turn and there was no way
@@ -4046,30 +4704,32 @@ struct SpeculativeRunState {
  * @brief Free everything allocated by the kernel.
  * @param state Kernel state.
  * @utility
- * @version 2.1.11
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 static void spec_cleanup(SpeculativeRunState& state) {
     if (state.spec) { common_speculative_free(state.spec); }
     if (state.smpl) { common_sampler_free(state.smpl); }
-    if (state.batch_initialized) {
-        llama_batch_free(state.batch_tgt);
-    }
+    state.batch_initialized = false;  // common_batch frees itself (RAII)
 }
 
 /**
  * @brief Build the target batch [id_last, draft0, ..., draftN-1].
  * @param state Kernel state.
- * @utility
- * @version 2.1.11
+ * @req REQ-INFER-016
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 static void spec_build_batch(SpeculativeRunState& state) {
-    common_batch_clear(state.batch_tgt);
-    common_batch_add(state.batch_tgt, state.id_last,
-                     state.n_past, {state.seq_id}, true);
+    state.batch_tgt.clear();
+    state.batch_tgt.add(state.id_last, state.n_past, state.seq_id, true);
     int pos = state.n_past + 1;
     for (auto draft_token : state.draft) {
-        common_batch_add(state.batch_tgt, draft_token, pos,
-                         {state.seq_id}, true);
+        state.batch_tgt.add(draft_token, pos, state.seq_id, true);
         ++pos;
     }
 }
@@ -4078,12 +4738,16 @@ static void spec_build_batch(SpeculativeRunState& state) {
  * @brief Decode the speculative batch on both contexts. Populates
  *        state.error_* on failure.
  * @return true on success, false on decode failure.
- * @utility
- * @version 2.1.11 [reviewed]
+ * @req REQ-INFER-016
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 static bool spec_decode_both(SpeculativeRunState& state) {
     spec_build_batch(state);
-    int rc_tgt = llama_decode(state.ctx_tgt, state.batch_tgt);
+    int rc_tgt = llama_process(state.ctx_tgt, LLAMA_PROCESS_TYPE_DECODE,
+                               state.batch_tgt.get());
     if (rc_tgt != 0) {
         logger->error("Speculative target decode failed: rc={}, "
                       "n_past={}, draft_size={}",
@@ -4093,7 +4757,8 @@ static bool spec_decode_both(SpeculativeRunState& state) {
         state.finish_reason = "error";
         return false;
     }
-    int rc_dft = llama_decode(state.ctx_dft, state.batch_tgt);
+    int rc_dft = llama_process(state.ctx_dft, LLAMA_PROCESS_TYPE_DECODE,
+                               state.batch_tgt.get());
     if (rc_dft != 0) {
         logger->error("Speculative draft decode failed: rc={}, "
                       "n_past={}, draft_size={}",
@@ -4109,7 +4774,7 @@ static bool spec_decode_both(SpeculativeRunState& state) {
 /**
  * @brief Trigger draft generation via common_speculative_draft.
  * @return Number of draft tokens proposed.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.13.0
  */
 static int spec_run_draft(SpeculativeRunState& state) {
@@ -4135,8 +4800,11 @@ static int spec_run_draft(SpeculativeRunState& state) {
  *  - "length"  reached max_tokens
  *  - "cancel"  cancel flag set (sets error_code=CANCELLED)
  *
- * @utility
- * @version 2.9.2
+ * @return The stop signal: "" to continue, or eos, stop, length or cancel.
+ * @req REQ-INFER-016
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 static std::string spec_emit_token(
     SpeculativeRunState& state, llama_token id,
@@ -4147,7 +4815,7 @@ static std::string spec_emit_token(
     std::string signal;
     state.prompt_tgt.push_back(state.id_last);
     state.id_last = id;
-    state.n_generated++;
+    if (++state.n_generated == 1) { state.first_token_at = entropic::log::now(); }  // gh#261
     if (llama_vocab_is_eog(vocab, id)) {
         state.has_eos = true;
         state.finish_reason = "stop";
@@ -4184,7 +4852,7 @@ static std::string spec_emit_token(
  */
 /**
  * @brief Snapshot draft state before drafting (when use_ckpt_dft).
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 static void spec_ckpt_save_dft(SpeculativeRunState& state) {
@@ -4204,7 +4872,7 @@ static void spec_ckpt_save_dft(SpeculativeRunState& state) {
 /**
  * @brief Snapshot target state right before the target decode of
  *        the speculative batch (when use_ckpt_tgt + non-empty draft).
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 static void spec_ckpt_save_tgt(SpeculativeRunState& state) {
@@ -4218,7 +4886,7 @@ static void spec_ckpt_save_tgt(SpeculativeRunState& state) {
 /**
  * @brief Restore the draft's pre-draft state so the upcoming
  *        target-batch decode on the draft re-fills cleanly.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 static void spec_ckpt_restore_dft(SpeculativeRunState& state) {
@@ -4237,7 +4905,7 @@ static void spec_ckpt_restore_dft(SpeculativeRunState& state) {
  *        outer loop to re-decode with the partial accept as the new
  *        draft. Matches speculative-simple's partial-acceptance
  *        path lines 258-281.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 static void spec_rollback_partial(
@@ -4280,7 +4948,7 @@ static void spec_rollback_partial(
  * no-op (their KV is restored via the checkpoint dance in
  * `spec_rollback_partial` instead).
  *
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11 [reviewed]
  */
 static void spec_trim_rejected_drafts(SpeculativeRunState& state) {
@@ -4293,7 +4961,8 @@ static void spec_trim_rejected_drafts(SpeculativeRunState& state) {
 /**
  * @brief Walk accepted ids, emit tokens via callback, update state.
  *        Returns true if the outer loop should stop.
- * @utility
+ * @return true when the outer loop should stop.
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 static bool spec_commit_accepted(
@@ -4328,7 +4997,7 @@ static bool spec_commit_accepted(
  *
  * @param state Speculative run state.
  * @return Number of tokens drafted this round.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.3.7
  */
 static int spec_prepare_draft(SpeculativeRunState& state) {
@@ -4346,7 +5015,8 @@ static int spec_prepare_draft(SpeculativeRunState& state) {
 
 /**
  * @brief Run one speculative accept round; return false to stop.
- * @utility
+ * @return false when the loop should stop.
+ * @req REQ-INFER-016
  * @version 2.3.7
  */
 static bool spec_accept_round(
@@ -4405,7 +5075,7 @@ static bool spec_accept_round(
  * NO-seq_rm targets/drafts cannot be supported.
  *
  * @return Empty string on success, diagnostic on failure.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11 [reviewed]
  */
 static std::string spec_check_preconditions(
@@ -4464,19 +5134,21 @@ static std::string spec_check_preconditions(
  * @param n_draft_max Draft cap (<=0 → 16).
  * @param draft_path Draft model path (gates DRAFT_SIMPLE upstream).
  * @return Empty on success, diagnostic on failure.
- * @utility
- * @version 2.10.4
+ * @req REQ-INFER-016
+ *
+ * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 static std::string spec_init_sampler_and_decoder(
     SpeculativeRunState& state, llama_model* model_tgt,
     const GenerationParams& params, int n_draft_max,
     const std::string& draft_path,
-    const std::string& tool_grammar,   // gh#134 (v2.10.4)
-    bool tool_grammar_lazy,
-    const std::string& generation_prompt) {
+    const ToolCallGrammar& tool) {   // gh#134; gh#241: one bundle
     auto common_sampling =
-        to_common_sampling(params, tool_grammar, tool_grammar_lazy,
-                           generation_prompt);
+        to_common_sampling(params, tool);
     state.smpl = common_sampler_init(model_tgt, common_sampling);
     if (!state.smpl) { return "common_sampler_init failed"; }
 
@@ -4497,7 +5169,7 @@ static std::string spec_init_sampler_and_decoder(
     }
 
     common_speculative_begin(state.spec, state.seq_id, state.prompt_tgt);
-    state.batch_tgt = llama_batch_init(llama_n_batch(state.ctx_tgt), 0, 1);
+    state.batch_tgt = common_batch(state.ctx_tgt);
     state.batch_initialized = true;
     // Checkpoint flow lights up when either context can only do
     // FULL-sequence removal. Mirrors speculative-simple's
@@ -4511,16 +5183,18 @@ static std::string spec_init_sampler_and_decoder(
 
 /**
  * @brief Initialize speculative run state (prefill + sampler + decoder).
- * @utility
- * @version 2.10.4
+ * @return "" on success, otherwise the error message.
+ * @req REQ-INFER-016
+ *
+ * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
+ * @version 2.14.8
  */
 static std::string spec_init_run(
     SpeculativeRunState& state, llama_model* model_tgt,
     const std::vector<llama_token>& tokens,
     const GenerationParams& params, int n_draft_max,
     const std::string& draft_path,
-    const std::string& tool_grammar, bool tool_grammar_lazy,
-    const std::string& generation_prompt) {
+    const ToolCallGrammar& tool) {
     state.id_last = tokens.back();
     state.prompt_tgt.assign(tokens.begin(), tokens.end() - 1);
     state.n_past = static_cast<int>(tokens.size()) - 1;
@@ -4534,12 +5208,12 @@ static std::string spec_init_run(
     }
     return spec_init_sampler_and_decoder(
         state, model_tgt, params, n_draft_max, draft_path,
-        tool_grammar, tool_grammar_lazy, generation_prompt);
+        tool);
 }
 
 /**
  * @brief Run the accept-round loop until completion / EOS / cancel.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 static void spec_run_loop(
@@ -4573,7 +5247,9 @@ static void spec_run_loop(
  * @brief Assemble final GenerationResult + log metrics. Helper to
  *        keep the public entry under SLOC ≤ 50.
  * @utility
- * @version 2.12.2
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 static GenerationResult spec_finalize(
     SpeculativeRunState& state,
@@ -4598,6 +5274,9 @@ static GenerationResult spec_finalize(
     // so the gh#88 envelope recovery and fenced-JSON fallbacks are unaffected.
     result.content = entropic::mcp::sanitize_utf8(state.generated);
     result.token_count = state.n_generated;
+    if (state.first_token_at.time_since_epoch().count() != 0) {  // gh#261
+        result.ttft_ms = entropic::log::elapsed_ms(t0, state.first_token_at);
+    }
     // gh#144 (v2.12.0): carry the prefill count out of the speculative path,
     // which previously reported nothing and left last_prefill_tokens() at 0
     // for every MTP turn.
@@ -4628,7 +5307,7 @@ static GenerationResult spec_finalize(
     logger->info("{}", entropic::format_generation_summary(
         {result.token_count, result.finish_reason,
          result.generation_time_ms, result.throughput_tok_s,
-         state.n_drafted, state.n_accepted}));
+         state.n_drafted, state.n_accepted, result.ttft_ms}));  // gh#261
     // The original line is KEPT, not replaced: it is an existing log
     // contract and at least one consumer parses these logs. It carries the
     // same numbers, so this costs one line and breaks nobody.
@@ -4682,8 +5361,10 @@ static GenerationResult spec_finalize(
  * @param draft_path Draft model path.
  * @param t0 Start timestamp for timing.
  * @return GenerationResult.
- * @utility
- * @version 2.10.4
+ * @req REQ-INFER-016
+ *
+ * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
+ * @version 2.14.8
  */
 static GenerationResult spec_run_from_tokens(
     llama_context* ctx_tgt, llama_context* ctx_dft, llama_model* model_tgt,
@@ -4692,15 +5373,13 @@ static GenerationResult spec_run_from_tokens(
     std::atomic<bool>& cancel, int n_draft_max,
     const std::string& draft_path,
     std::chrono::steady_clock::time_point t0,
-    const std::string& tool_grammar, bool tool_grammar_lazy,
-    const std::string& generation_prompt) {
+    const ToolCallGrammar& tool) {
     SpeculativeRunState state;
     state.ctx_tgt = ctx_tgt;
     state.ctx_dft = ctx_dft;
     auto init_err = spec_init_run(state, model_tgt, tokens, params,
                                   n_draft_max, draft_path,
-                                  tool_grammar, tool_grammar_lazy,
-                                  generation_prompt);
+                                  tool);
     if (!init_err.empty()) {
         spec_cleanup(state);
         return spec_error(ENTROPIC_ERROR_GENERATE_FAILED,
@@ -4717,8 +5396,15 @@ static GenerationResult spec_run_from_tokens(
  * v2.14.6: reads the tool grammar through active_tool_grammar(), so a
  * toolless call is not handed the sticky capture of an earlier tooled one.
  *
- * @utility
- * @version 2.14.6
+ * @return The generation result.
+ * @req REQ-INFER-016
+ *
+ * gh#241 (v2.14.8): passes staged_tool_grammar(), triggers included.
+ *
+ * v2.14.7: thinking off is enforced through with_thinking_guard.
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::generate_speculative_with_draft(
     const std::vector<Message>& messages,
@@ -4730,6 +5416,7 @@ GenerationResult LlamaCppBackend::generate_speculative_with_draft(
     const std::string& draft_path)
 {
     auto t0 = entropic::log::now();
+    ttft_t0_ = t0;  // gh#261
     invalidate_all_resident_kv();  // gh#96: speculative path manages seq 0 itself
     auto pre_err = spec_check_preconditions(
         is_active(), draft.is_active(), ctx_, draft.ctx_);
@@ -4751,10 +5438,10 @@ GenerationResult LlamaCppBackend::generate_speculative_with_draft(
                          "n_draft_max={}",
                          tokens.size(), params.max_tokens, n_draft_max);
             result = spec_run_from_tokens(
-                ctx_, draft.ctx_, model_, tokens, params, on_token,
+                ctx_, draft.ctx_, model_, tokens,
+                with_thinking_guard(params), on_token,  // v2.14.7
                 cancel, n_draft_max, draft_path, t0,
-                active_tool_grammar(), tool_grammar_lazy_,   // v2.14.6
-                parse_generation_prompt_);
+                staged_tool_grammar());   // v2.14.6; gh#241 triggers
         }
     }
     return result;
@@ -4782,7 +5469,7 @@ namespace {
  * The impl reads dp.id_last/n_past + the carried pending_h; the draft
  * tokens land in state.draft.
  * @return Number of draft tokens proposed.
- * @utility
+ * @req REQ-INFER-015
  * @version 2.13.0
  */
 int mtp_run_draft(SpeculativeRunState& state, int n_max) {
@@ -4805,12 +5492,16 @@ int mtp_run_draft(SpeculativeRunState& state, int n_max) {
  * very same batch (it harvests the rows the next draft needs). The
  * caller never decodes ctx_dft (shared-KV: process() skips it).
  * @return true on success; sets state.error_* on failure.
- * @utility
- * @version 2.9.0
+ * @req REQ-INFER-015
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 bool mtp_decode_and_process(SpeculativeRunState& state) {
     spec_build_batch(state);  // [id_last@n_past, draft@n_past+1 ...]
-    if (llama_decode(state.ctx_tgt, state.batch_tgt) != 0) {
+    if (llama_process(state.ctx_tgt, LLAMA_PROCESS_TYPE_DECODE,
+                      state.batch_tgt.get()) != 0) {
         state.error_code = ENTROPIC_ERROR_GENERATE_FAILED;
         state.error_message = "MTP target decode failed";
         state.finish_reason = "error";
@@ -4866,25 +5557,47 @@ bool mtp_accept_round(
  *
  * Built with common_batch_add (full seq metadata) — process() asserts
  * n_seq_id[k]==1, which llama_batch_get_one cannot satisfy.
- * @utility
- * @version 2.9.0
+ * @return false when the target decode or the MTP process step failed.
+ * @req REQ-INFER-015
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 bool mtp_process_chunk(SpeculativeRunState& state, int off, int chunk) {
-    common_batch_clear(state.batch_tgt);
+    state.batch_tgt.clear();
     for (int j = 0; j < chunk; ++j) {
-        common_batch_add(state.batch_tgt, state.prompt_tgt[off + j],
-                         off + j, {state.seq_id}, false);
+        state.batch_tgt.add(state.prompt_tgt[off + j], off + j,
+                            state.seq_id, false);
     }
-    if (llama_decode(state.ctx_tgt, state.batch_tgt) != 0) { return false; }
+    if (llama_process(state.ctx_tgt, LLAMA_PROCESS_TYPE_DECODE,
+                      state.batch_tgt.get()) != 0) { return false; }
     return common_speculative_process(state.spec, state.batch_tgt);
+}
+
+/**
+ * @brief Milliseconds since @p t0.
+ * @param t0 Start time.
+ * @return Elapsed milliseconds.
+ * @utility
+ * @version 2.14.7
+ */
+static long long ms_since(std::chrono::steady_clock::time_point t0) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - t0).count();
 }
 
 /**
  * @brief Prefill prompt-minus-last on ctx_tgt, processing each chunk so
  *        pending_h is seeded before the first draft.
+ *
+ * v2.14.7 (gh#235): logs each chunk. A CPU-only MTP handle went silent for
+ * 15 minutes after "MTP: N input tokens" with no way to tell prefill from
+ * decode.
+ *
  * @return true on success.
- * @utility
- * @version 2.9.0
+ * @req REQ-INFER-015
+ * @version 2.14.7
  */
 bool mtp_prefill_and_seed(SpeculativeRunState& state, int start = 0) {
     int total = static_cast<int>(state.prompt_tgt.size());
@@ -4893,12 +5606,15 @@ bool mtp_prefill_and_seed(SpeculativeRunState& state, int start = 0) {
     // resident and provably unchanged — the caller matched them against the
     // KV's own occupancy before choosing the cut.
     int n_batch = llama_n_batch(state.ctx_tgt);
+    const auto t0 = std::chrono::steady_clock::now();
     for (int off = start; off < total; off += n_batch) {
         int chunk = std::min(n_batch, total - off);
         if (!mtp_process_chunk(state, off, chunk)) { return false; }
         // gh#144 (v2.12.0): count what this path actually decodes, so
         // last_prefill_tokens() is meaningful under speculative.mtp.
         state.n_prefilled += chunk;
+        logger->info("[MTP] prefill {}/{} tokens, {} ms", off + chunk, total,
+                     ms_since(t0));
     }
     return true;
 }
@@ -4910,17 +5626,19 @@ bool mtp_prefill_and_seed(SpeculativeRunState& state, int start = 0) {
  * here, so no mparams.path (unlike gh#36's DRAFT_SIMPLE gate).
  * @return Empty on success, diagnostic on failure.
  * @utility
- * @version 2.10.4
+ *
+ * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
+ *
+ * v2.15.0: llama.cpp f6d944f6d API migration (common_chat_prompt,
+ * the PEG arena kept as an object, common_batch + llama_process).
+ * @version 2.15.0
  */
 std::string mtp_init_decoder(
     SpeculativeRunState& state, llama_model* model_tgt,
     const GenerationParams& params, int n_max,
-    const std::string& tool_grammar,   // gh#134 (v2.10.4)
-    bool tool_grammar_lazy,
-    const std::string& generation_prompt) {
+    const ToolCallGrammar& tool) {   // gh#134; gh#241: one bundle
     auto common_sampling =
-        to_common_sampling(params, tool_grammar, tool_grammar_lazy,
-                           generation_prompt);
+        to_common_sampling(params, tool);
     state.smpl = common_sampler_init(model_tgt, common_sampling);
     if (!state.smpl) { return "common_sampler_init failed"; }
     common_params_speculative sp;
@@ -4934,7 +5652,7 @@ std::string mtp_init_decoder(
         state.smpl = nullptr;
         return "common_speculative_init (MTP) failed";
     }
-    state.batch_tgt = llama_batch_init(llama_n_batch(state.ctx_tgt), 0, 1);
+    state.batch_tgt = common_batch(state.ctx_tgt);
     state.batch_initialized = true;
     return "";
 }
@@ -4946,14 +5664,15 @@ std::string mtp_init_decoder(
  * verified in round 1). Clears only ctx_tgt's memory — ctx_dft shares it.
  * @return Empty on success, diagnostic on failure.
  * @utility
- * @version 2.10.4
+ *
+ * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
+ * @version 2.14.8
  */
 std::string mtp_init_run(
     SpeculativeRunState& state, llama_model* model_tgt,
     const std::vector<llama_token>& tokens,
     const GenerationParams& params, int n_max,
-    const std::string& tool_grammar, bool tool_grammar_lazy,
-    const std::string& generation_prompt, int reuse_cut) {
+    const ToolCallGrammar& tool, int reuse_cut) {
     state.id_last = tokens.back();
     state.prompt_tgt.assign(tokens.begin(), tokens.end() - 1);
     state.n_past = static_cast<int>(tokens.size()) - 1;
@@ -4978,9 +5697,7 @@ std::string mtp_init_run(
     } else {
         llama_memory_clear(mem, true);
     }
-    auto err = mtp_init_decoder(state, model_tgt, params, n_max,
-                                tool_grammar, tool_grammar_lazy,
-                                generation_prompt);
+    auto err = mtp_init_decoder(state, model_tgt, params, n_max, tool);
     if (!err.empty()) { return err; }
     if (!mtp_prefill_and_seed(state, reuse_cut)) {
         return "MTP prefill/process failed";
@@ -4989,16 +5706,46 @@ std::string mtp_init_run(
     return "";
 }
 
+/// @brief MTP decode progress is logged every this many generated tokens.
+constexpr int kMtpProgressEvery = 32;
+
+/**
+ * @brief Log MTP decode progress when another kMtpProgressEvery tokens are done.
+ * @param state Run state.
+ * @param t0 Decode start.
+ * @param[in,out] next Token count at which to log next.
+ * @utility
+ * @version 2.14.7
+ */
+static void mtp_log_progress(const SpeculativeRunState& state,
+                             std::chrono::steady_clock::time_point t0,
+                             int& next) {
+    if (next > state.n_generated) { return; }
+    const long long ms = ms_since(t0);
+    logger->info("[MTP] decode: generated={} drafted={} accepted={} {} ms "
+                 "({:.1f} tok/s)", state.n_generated, state.n_drafted,
+                 state.n_accepted, ms,
+                 ms > 0 ? 1000.0 * state.n_generated / static_cast<double>(ms)
+                        : 0.0);
+    next = state.n_generated + kMtpProgressEvery;
+}
+
 /**
  * @brief Run the MTP accept-round loop until completion / EOS / cancel.
- * @utility
- * @version 2.9.0
+ *
+ * v2.14.7 (gh#235): logs progress every kMtpProgressEvery tokens.
+ *
+ * @req REQ-INFER-015
+ * @version 2.14.7
  */
 void mtp_run_loop(
     SpeculativeRunState& state, int n_max, const llama_vocab* vocab,
     int max_tokens, std::function<void(std::string_view)>& on_token,
     std::atomic<bool>& cancel) {
+    const auto t0 = std::chrono::steady_clock::now();
+    int next_log = kMtpProgressEvery;
     while (state.n_generated < max_tokens) {
+        mtp_log_progress(state, t0, next_log);
         if (cancel.load(std::memory_order_acquire)) {
             state.error_code = ENTROPIC_ERROR_CANCELLED;
             state.finish_reason = "cancelled";
@@ -5018,7 +5765,9 @@ void mtp_run_loop(
 /**
  * @brief MTP kernel over already-tokenized input.
  * @utility
- * @version 2.10.4
+ *
+ * gh#241 (v2.14.8): takes the staged ToolCallGrammar, triggers included.
+ * @version 2.14.8
  */
 GenerationResult mtp_run_from_tokens(
     llama_context* ctx_tgt, llama_context* ctx_dft, llama_model* model_tgt,
@@ -5027,15 +5776,13 @@ GenerationResult mtp_run_from_tokens(
     std::atomic<bool>& cancel, int n_max,
     const std::vector<std::string>& stop,
     std::chrono::steady_clock::time_point t0,
-    const std::string& tool_grammar, bool tool_grammar_lazy,
-    const std::string& generation_prompt, int reuse_cut) {
+    const ToolCallGrammar& tool, int reuse_cut) {
     SpeculativeRunState state;
     state.ctx_tgt = ctx_tgt;
     state.ctx_dft = ctx_dft;
     state.stop = stop;  // gh#108: MTP honors stop sequences (effective_stop)
     auto init_err = mtp_init_run(state, model_tgt, tokens, params, n_max,
-                                 tool_grammar, tool_grammar_lazy,
-                                 generation_prompt, reuse_cut);
+                                 tool, reuse_cut);
     if (!init_err.empty()) {
         spec_cleanup(state);
         return spec_error(ENTROPIC_ERROR_GENERATE_FAILED,
@@ -5073,7 +5820,7 @@ GenerationResult mtp_run_from_tokens(
  *         knob), or LOAD_FAILED (head GGUF would not load). Never a signal
  *         to fall back to plain decode.
  * @req REQ-INFER-015
- * @version 2.11.0
+ * @version 2.14.8
  */
 GenerationResult LlamaCppBackend::mtp_guard(
     const GenerationParams& params,
@@ -5107,7 +5854,9 @@ GenerationResult LlamaCppBackend::mtp_guard(
             + ") exceeds n_batch (" + std::to_string(llama_n_batch(ctx_))
             + "); reduce n_draft or raise n_batch");
     } else if (!setup_mtp_draft(head_path, n_max)) {
-        r = spec_error(ENTROPIC_ERROR_LOAD_FAILED, last_error_);
+        // gh#221: a mismatched or mis-loaded pair is a config error; only a
+        // head that would not load is LOAD_FAILED.
+        r = spec_error(mtp_setup_error_, last_error_);
     }
     return r;
 }
@@ -5128,18 +5877,16 @@ GenerationResult LlamaCppBackend::mtp_guard(
  * @param tokens Full incoming prompt.
  * @return Tokens reusable from the front; 0 when nothing is.
  * @utility
- * @version 2.12.0
+ *
+ * v2.15.0: through reusable_cut (SWA-gated).
+ * @version 2.15.0
  */
 int LlamaCppBackend::mtp_reuse_cut(
     const std::vector<llama_token>& tokens) const {
     if (!prompt_cache_config_.warm_keep || ctx_ == nullptr) {
         return 0;
     }
-    const auto seq = static_cast<llama_seq_id>(active_slot_);
-    const long pos_max = static_cast<long>(
-        llama_memory_seq_pos_max(llama_get_memory(ctx_), seq));
-    const std::size_t cut = warm_keep_cut(
-        residency_.resident(active_slot_), tokens, pos_max);
+    const std::size_t cut = reusable_cut(tokens);  // v2.15.0: SWA-gated
     return static_cast<int>(
         std::min(cut, tokens.empty() ? std::size_t{0} : tokens.size() - 1));
 }
@@ -5162,7 +5909,13 @@ int LlamaCppBackend::mtp_reuse_cut(
  *         this route owns the outcome and never degrades to plain decode.
  * @req REQ-INFER-015
  * @req REQ-INFER-005
- * @version 2.14.6
+ *
+ * gh#241 (v2.14.8): passes staged_tool_grammar(), triggers included.
+ *
+ * v2.14.7: thinking off is enforced through with_thinking_guard.
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::generate_mtp(
     const std::vector<Message>& messages,
@@ -5173,6 +5926,7 @@ GenerationResult LlamaCppBackend::generate_mtp(
     int n_max)
 {
     auto t0 = entropic::log::now();
+    ttft_t0_ = t0;  // gh#261
     std::lock_guard<std::mutex> lk(mtp_mutex_);  // serialise vs teardown
     GenerationResult result = mtp_guard(params, on_token, head_path, n_max);
     if (result.error_code != ENTROPIC_OK) {
@@ -5192,11 +5946,11 @@ GenerationResult LlamaCppBackend::generate_mtp(
     logger->info("MTP: {} input tokens, reusing {}, max_tokens={}, n_max={}",
                  tokens.size(), reuse_cut, params.max_tokens, mtp_n_max_);
     auto mtp_result = mtp_run_from_tokens(
-        ctx_, mtp_draft_ctx_, model_, tokens, params,
+        ctx_, mtp_draft_ctx_, model_, tokens,
+        with_thinking_guard(params),  // v2.14.7: thinking off enforced
         on_token, cancel, mtp_n_max_,
         effective_stop(params), t0,  // gh#108: honor stops
-        active_tool_grammar(), tool_grammar_lazy_,   // gh#134; v2.14.6
-        parse_generation_prompt_, reuse_cut);
+        staged_tool_grammar(), reuse_cut);   // gh#134; gh#241
     // gh#144 (v2.12.0): publish it so last_prefill_tokens() is meaningful
     // under speculative.mtp, exactly as it is on the plain decode path.
     last_prefill_tokens_ = mtp_result.prefill_tokens;
@@ -5216,14 +5970,17 @@ GenerationResult LlamaCppBackend::generate_mtp(
  * @param prompt Raw prompt string.
  * @param params Generation parameters.
  * @return GenerationResult.
- * @utility
- * @version 2.12.0
+ * @req REQ-INFER-004
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult LlamaCppBackend::do_complete(
     const std::string& prompt,
     const GenerationParams& params)
 {
     auto t0 = entropic::log::now();
+    ttft_t0_ = t0;  // gh#261
     invalidate_all_resident_kv();  // gh#96: decode_loop/run_prefill mutate seq 0
     auto tokens = tokenize(prompt, false);
 
@@ -5299,7 +6056,7 @@ bool LlamaCppBackend::do_supports(BackendCapability cap) const {
 /**
  * @brief Return backend name.
  * @return "llama.cpp".
- * @utility
+ * @req REQ-INFER-024
  * @version 1.9.13
  */
 std::string LlamaCppBackend::do_backend_name() const {
@@ -5307,10 +6064,34 @@ std::string LlamaCppBackend::do_backend_name() const {
 }
 
 /**
+ * @brief Device (non-host) memory a llama context holds (gh#242).
+ *
+ * llama_get_memory_breakdown (llama-ext.h, used by llama.cpp's own
+ * common/fit.cpp) reports the model, context and compute bytes per buffer
+ * type. Host buffer types are CPU memory and are excluded.
+ *
+ * @param ctx Context, or nullptr.
+ * @return Bytes in device buffers; 0 for nullptr or a CPU-only context.
+ * @utility
+ * @version 2.15.0
+ */
+static uint64_t device_memory_bytes(const llama_context* ctx) {
+    uint64_t total = 0;
+    if (ctx != nullptr) {
+        for (const auto& [buft, mb] : llama_get_memory_breakdown(ctx)) {
+            if (!ggml_backend_buft_is_host(buft)) { total += mb.total(); }
+        }
+    }
+    return total;
+}
+
+/**
  * @brief Populate backend metadata from llama.cpp model.
  * @return BackendInfo with model-specific details.
- * @utility
- * @version 1.9.13
+ * @req REQ-INFER-024
+ *
+ * v2.15.0 (gh#242): vram_bytes is the device memory the contexts hold.
+ * @version 2.15.0
  */
 BackendInfo LlamaCppBackend::do_info() const {
     BackendInfo bi;
@@ -5329,7 +6110,10 @@ BackendInfo LlamaCppBackend::do_info() const {
         bi.max_context_length =
             is_recurrent() ? -1 : config().context_length;
         bi.parameter_count = llama_model_n_params(model_);
-        bi.vram_bytes = 0;
+        // gh#242 (v2.15.0): was hard-coded 0, so the model suite's leak watch
+        // could never fire (and missed #240). Device buffers of the target's
+        // context and of the MTP head's.
+        bi.vram_bytes = device_memory_bytes(ctx_) + device_memory_bytes(mtp_draft_ctx_);
         bi.ram_bytes = llama_model_size(model_);
 
         char desc[256] = {};
@@ -5343,7 +6127,7 @@ BackendInfo LlamaCppBackend::do_info() const {
  * @brief Clear KV cache or recurrent hidden state.
  * @param seq_id Sequence ID, or -1 for all sequences.
  * @return true on success.
- * @utility
+ * @req REQ-INFER-024
  * @version 1.9.13
  */
 bool LlamaCppBackend::do_clear_state(int seq_id) {
@@ -5372,7 +6156,7 @@ bool LlamaCppBackend::do_clear_state(int seq_id) {
  * @param seq_id llama sequence id (the C API path passes 0).
  * @param buffer Output; resized to the exact state size.
  * @return true when llama.cpp emitted the full sized blob.
- * @utility
+ * @req REQ-INFER-024
  * @version 2.4.0
  */
 bool LlamaCppBackend::do_save_state(
@@ -5399,7 +6183,7 @@ bool LlamaCppBackend::do_save_state(
  * @return true when llama_state_seq_set_data reports a non-zero
  *         accepted size (per the llama.cpp contract: positive=ok,
  *         zero=failed to load).
- * @utility
+ * @req REQ-INFER-024
  * @version 2.4.0
  */
 bool LlamaCppBackend::do_restore_state(

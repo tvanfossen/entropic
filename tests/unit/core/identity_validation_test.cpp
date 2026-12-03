@@ -90,7 +90,7 @@ TEST_CASE("valid names accepted", "[identity_validation]") {
     REQUIRE(mgr->create(make_config("x123")) == ENTROPIC_OK);
 }
 
-TEST_CASE("uppercase name rejected", "[identity_validation]") {
+TEST_CASE("uppercase name rejected", "[identity_validation][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     auto mgr = make_mgr(grammar_reg);
 
@@ -98,7 +98,7 @@ TEST_CASE("uppercase name rejected", "[identity_validation]") {
             == ENTROPIC_ERROR_INVALID_CONFIG);
 }
 
-TEST_CASE("name with spaces rejected", "[identity_validation]") {
+TEST_CASE("name with spaces rejected", "[identity_validation][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     auto mgr = make_mgr(grammar_reg);
 
@@ -106,7 +106,7 @@ TEST_CASE("name with spaces rejected", "[identity_validation]") {
             == ENTROPIC_ERROR_INVALID_CONFIG);
 }
 
-TEST_CASE("leading digit rejected", "[identity_validation]") {
+TEST_CASE("leading digit rejected", "[identity_validation][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     auto mgr = make_mgr(grammar_reg);
 
@@ -114,7 +114,7 @@ TEST_CASE("leading digit rejected", "[identity_validation]") {
             == ENTROPIC_ERROR_INVALID_CONFIG);
 }
 
-TEST_CASE("empty name rejected", "[identity_validation]") {
+TEST_CASE("empty name rejected", "[identity_validation][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     auto mgr = make_mgr(grammar_reg);
 
@@ -122,7 +122,7 @@ TEST_CASE("empty name rejected", "[identity_validation]") {
             == ENTROPIC_ERROR_INVALID_CONFIG);
 }
 
-TEST_CASE("name too long rejected", "[identity_validation]") {
+TEST_CASE("name too long rejected", "[identity_validation][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     auto mgr = make_mgr(grammar_reg);
 
@@ -131,7 +131,7 @@ TEST_CASE("name too long rejected", "[identity_validation]") {
             == ENTROPIC_ERROR_INVALID_CONFIG);
 }
 
-TEST_CASE("reserved names rejected", "[identity_validation]") {
+TEST_CASE("reserved names rejected", "[identity_validation][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     auto mgr = make_mgr(grammar_reg);
 
@@ -141,7 +141,7 @@ TEST_CASE("reserved names rejected", "[identity_validation]") {
     }
 }
 
-TEST_CASE("special chars rejected", "[identity_validation]") {
+TEST_CASE("special chars rejected", "[identity_validation][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     auto mgr = make_mgr(grammar_reg);
 
@@ -153,7 +153,7 @@ TEST_CASE("special chars rejected", "[identity_validation]") {
 
 // ── Focus validation ─────────────────────────────────────
 
-TEST_CASE("empty focus rejected", "[identity_validation]") {
+TEST_CASE("empty focus rejected", "[identity_validation][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     auto mgr = make_mgr(grammar_reg);
 
@@ -167,7 +167,7 @@ TEST_CASE("empty focus rejected", "[identity_validation]") {
 // ── Grammar ID validation ────────────────────────────────
 
 TEST_CASE("nonexistent grammar_id rejected",
-          "[identity_validation]") {
+          "[identity_validation][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     auto mgr = make_mgr(grammar_reg);
 
@@ -208,7 +208,7 @@ TEST_CASE("phase empty name rejected", "[identity_validation]") {
 }
 
 TEST_CASE("phase negative tokens rejected",
-          "[identity_validation]") {
+          "[identity_validation][REQ-IDEN-002]") {
     GrammarRegistry grammar_reg;
     auto mgr = make_mgr(grammar_reg);
 

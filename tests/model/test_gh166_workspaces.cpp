@@ -142,7 +142,7 @@ WorkspaceTurn run_workspace_turns(entropic_handle_t h,
 }  // namespace
 
 SCENARIO("gh#166: two workspaces on one handle do not read each other's "
-         "files, concurrently", "[model][gh166][workspace]")
+         "files, concurrently", "[model][gh166][workspace][REQ-MCP-027]")
 {
     GIVEN("one resident model and two repositories") {
         auto gguf = entropic::test::facade::model_gguf(

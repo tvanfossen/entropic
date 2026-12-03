@@ -47,12 +47,20 @@ struct ConversationState {
     ///        authoritative and re-prefillable.
     int64_t last_activity_epoch_s = 0;
 
+    /// @brief gh#224 (v2.15.0): this session's storage conversation row.
+    ///        Created on the session's first run, reused by every later
+    ///        turn, cleared with the history.
+    std::string conversation_id;
+
     /**
      * @brief Drop the history (a new session under the same key).
+     *
+     * v2.15.0 (gh#224): also drops the storage row id, so the new session
+     * gets a row of its own.
      * @utility
-     * @version 2.12.0
+     * @version 2.15.0
      */
-    void clear() { messages.clear(); }
+    void clear() { messages.clear(); conversation_id.clear(); }
 
     /**
      * @brief Number of messages held.

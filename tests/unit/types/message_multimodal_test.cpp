@@ -14,7 +14,7 @@ using entropic::Message;
 
 // ── Message struct backward compatibility ───────────────────
 
-TEST_CASE("Text-only message has empty content_parts", "[message]") {
+TEST_CASE("Text-only message has empty content_parts", "[message][REQ-TYPE-006]") {
     Message msg;
     msg.role = "user";
     msg.content = "hello";
@@ -33,7 +33,7 @@ TEST_CASE("Default-constructed Message has empty content_parts",
 
 // ── Multimodal Message construction ─────────────────────────
 
-TEST_CASE("Message with content_parts populated", "[message]") {
+TEST_CASE("Message with content_parts populated", "[message][REQ-TYPE-006]") {
     Message msg;
     msg.role = "user";
 
@@ -55,7 +55,7 @@ TEST_CASE("Message with content_parts populated", "[message]") {
     REQUIRE(msg.content_parts[1].type == ContentPartType::IMAGE);
 }
 
-TEST_CASE("Message content_parts with data URI", "[message]") {
+TEST_CASE("Message content_parts with data URI", "[message][REQ-TYPE-006]") {
     Message msg;
     msg.role = "user";
 
@@ -78,7 +78,7 @@ TEST_CASE("Message content_parts with data URI", "[message]") {
 
 // ── Metadata unaffected ─────────────────────────────────────
 
-TEST_CASE("Multimodal message preserves metadata", "[message]") {
+TEST_CASE("Multimodal message preserves metadata", "[message][REQ-TYPE-006]") {
     Message msg;
     msg.role = "user";
     msg.content = "test";

@@ -97,7 +97,7 @@ struct Placeholder {
 }  // namespace
 
 SCENARIO("gh#154 a tier grammar that is not registered refuses the run",
-         "[gh154][v2.13.0][inference][orchestrator][grammar][failure-mode]")
+         "[gh154][v2.13.0][inference][orchestrator][grammar][failure-mode][REQ-INFER-007]")
 {
     Placeholder fake("refuse");
     entropic::ModelOrchestrator orch;
@@ -187,7 +187,7 @@ SCENARIO("gh#154 a tier grammar that is not registered refuses the run",
 
 SCENARIO("gh#154 registering the tier's grammar after configure opens the "
          "gate",
-         "[gh154][v2.13.0][inference][orchestrator][grammar]")
+         "[gh154][v2.13.0][inference][orchestrator][grammar][REQ-INFER-007]")
 {
     Placeholder fake("register");
     entropic::ModelOrchestrator orch;
@@ -221,7 +221,7 @@ SCENARIO("gh#154 registering the tier's grammar after configure opens the "
 }
 
 SCENARIO("gh#154 a REQUEST-level grammar_key miss still fails open",
-         "[gh154][v2.13.0][inference][orchestrator][grammar]")
+         "[gh154][v2.13.0][inference][orchestrator][grammar][REQ-INFER-007]")
 {
     // The deliberate asymmetry. A tier stem is static config and the tier
     // is selected by the engine, so a miss there is a broken deployment.

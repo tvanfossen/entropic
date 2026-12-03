@@ -5,12 +5,17 @@
  * @version 1.8.6
  */
 
+#include <set>
 #include <entropic/core/engine.h>
 #include <entropic/core/delegation.h>
 #include <entropic/core/delegate_hook_payload.h>
 #include <entropic/core/sandbox.h>
 #include <entropic/mcp/utf8_sanitize.h>
 #include <entropic/types/logging.h>
+
+#include "message_json.h"
+#include "completion_gate.h"
+#include "turn_failure.h"
 #include <entropic/types/run_scope.h>
 #include <entropic/types/tool_result.h>
 
@@ -24,6 +29,11 @@
 static auto logger = entropic::log::get("core.engine");
 
 namespace entropic {
+
+namespace {
+/// @brief gh#231 (v2.15.0): the grammar THIS thread's next run is bound to.
+thread_local std::string t_run_grammar;
+}  // namespace
 
 // ── Hook dispatch helpers ────────────────────────────────
 
@@ -96,15 +106,22 @@ static void fire_loop_iteration_hook(const HookInterface& hooks,
  * @brief Build + fire the ON_CONTEXT_ASSEMBLE info hook.
  * @param hooks Hook interface.
  * @param ctx Loop context.
+ * @param usage (used_tokens, max_tokens) of the assembled context.
  * @req REQ-HOOK-002
- * @version 2.3.7
+ *
+ * v2.15.0 (gh#230): carries session_key, used_tokens and max_tokens.
+ * @version 2.15.0
  */
 static void fire_context_assemble_hook(const HookInterface& hooks,
-                                       const LoopContext& ctx) {
-    std::string json = "{\"message_count\":"
-        + std::to_string(ctx.messages.size()) + "}";
-    fire_hook_info(hooks, ENTROPIC_HOOK_ON_CONTEXT_ASSEMBLE,
-                   json.c_str());
+                                       const LoopContext& ctx,
+                                       std::pair<int, int> usage) {
+    // gh#230 (v2.15.0): the token counts and the tier's budget too.
+    nlohmann::json j;
+    j["message_count"] = ctx.messages.size();
+    j["session_key"] = ctx.session_key;
+    j["used_tokens"] = usage.first;
+    j["max_tokens"] = usage.second;
+    fire_hook_info(hooks, ENTROPIC_HOOK_ON_CONTEXT_ASSEMBLE, j.dump().c_str());
 }
 
 // Forward declaration
@@ -131,7 +148,7 @@ static double now_seconds() {
  * @param loop_config Loop configuration.
  * @param compaction_config Compaction configuration.
  * @utility
- * @version 2.12.0
+ * @version 2.14.8
  */
 AgentEngine::AgentEngine(
     const InferenceInterface& inference,
@@ -156,6 +173,12 @@ AgentEngine::AgentEngine(
     // never erased.
     conversations_[""];
     register_directive_handlers();
+    // gh#255 (v2.14.8): every generation applies the locked tier's active
+    // phase, read from tier info.
+    response_generator_.set_phase_resolver(
+        [this](const std::string& tier, const std::string& phase) {
+            return resolve_phase(tier, phase);
+        });
 }
 
 /**
@@ -284,6 +307,26 @@ const TierResolutionInterface& AgentEngine::tier_resolution() const {
 }
 
 /**
+ * @brief Bring the identity loop limits in line with the locked tier (gh#185).
+ * @param ctx Loop context.
+ * @req REQ-IDEN-001
+ * @version 2.14.8
+ */
+void AgentEngine::sync_identity_overrides(LoopContext& ctx) {
+    if (ctx.locked_tier.empty() || ctx.locked_tier == ctx.overrides_tier) {
+        return;
+    }
+    ctx.effective_max_iterations = ctx.baseline_max_iterations;
+    ctx.effective_max_tool_calls_per_turn = ctx.baseline_max_tool_calls_per_turn;
+    apply_identity_overrides(ctx);
+    logger->info("[override] tier '{}' -> '{}': max_iterations={} "
+                 "max_tool_calls_per_turn={}", ctx.overrides_tier,
+                 ctx.locked_tier, ctx.effective_max_iterations,
+                 ctx.effective_max_tool_calls_per_turn);
+    ctx.overrides_tier = ctx.locked_tier;
+}
+
+/**
  * @brief Apply per-identity max_iterations / max_tool_calls_per_turn overrides.
  *
  * Reads override values from TierResolutionInterface.get_tier_param for
@@ -384,10 +427,13 @@ int AgentEngine::resolve_max_tool_calls(const LoopContext& ctx) const {
  * @req REQ-IDEN-001
  * @req REQ-LOOP-001
  * @req REQ-COMPACT-002
- * @version 2.13.0
+ * @version 2.14.8
  */
 void AgentEngine::begin_loop_preamble(LoopContext& ctx) {
-    apply_identity_overrides(ctx);
+    // gh#185 (v2.14.8): the baseline a tier without overrides reverts to.
+    ctx.baseline_max_iterations = ctx.effective_max_iterations;
+    ctx.baseline_max_tool_calls_per_turn = ctx.effective_max_tool_calls_per_turn;
+    sync_identity_overrides(ctx);
     reinject_context_anchors(ctx);
     if (ctx.metrics.start_time == 0.0) {
         ctx.metrics.start_time = now_seconds();
@@ -403,7 +449,7 @@ void AgentEngine::begin_loop_preamble(LoopContext& ctx) {
  * @req REQ-LOOP-006
  * @req REQ-COMPACT-002
  * @req REQ-IDEN-001
- * @version 2.13.0
+ * @version 2.14.8
  */
 void AgentEngine::run_loop(LoopContext& ctx, bool inherit_interrupt) {
     // gh#158 (v2.13.0): publish THIS run's cancel token to THIS thread, so
@@ -424,6 +470,10 @@ void AgentEngine::run_loop(LoopContext& ctx, bool inherit_interrupt) {
     loop(ctx);
     ctx.metrics.end_time = now_seconds();
     accumulate_per_tier(ctx);
+    if (!ctx.state_scope.empty()) {  // gh#177: a child's anchors end with it
+        std::lock_guard<std::mutex> guard(anchors_mutex_);
+        context_anchors_.erase(ctx.state_scope);
+    }
 }
 
 /**
@@ -466,7 +516,11 @@ void AgentEngine::clear_pause_for_fresh_turn() {
  * @req REQ-LOOP-002
  * @req REQ-COMPACT-002
  * @req REQ-IDEN-001
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#224): the run's close-out (metrics, then persistence only
+ * for a turn that did not fail) is finish_run.
+ * v2.15.0 (gh#231): a grammar-bound run carries its grammar in ctx.metadata.
+ * @version 2.15.0 [reviewed 2]
  */
 std::vector<Message> AgentEngine::run(std::vector<Message> messages,
                                       const std::string& tier_override) {
@@ -490,6 +544,7 @@ std::vector<Message> AgentEngine::run(std::vector<Message> messages,
     ctx.metrics.start_time = now_seconds();
 
     init_session_conversation(ctx);
+    if (!t_run_grammar.empty()) { ctx.metadata["run_grammar"] = t_run_grammar; }  // gh#231
 
     // A fresh top-level turn always starts un-interrupted and un-paused;
     // only a child loop inherits (gh#81). That asymmetry is why these two
@@ -505,18 +560,65 @@ std::vector<Message> AgentEngine::run(std::vector<Message> messages,
 
     loop(ctx);
 
+    finish_run(ctx);
+    return ctx.messages;
+}
+
+/**
+ * @brief Close out a top-level run: metrics, then persistence (v2.15.0).
+ *
+ * Extracted from run (ABC gate). The failure is recorded first, so a failed
+ * turn (rolled back by settle_turn) is never persisted (gh#224).
+ *
+ * @param ctx Finished loop context.
+ * @utility
+ * @version 2.15.0
+ */
+void AgentEngine::finish_run(LoopContext& ctx) {
     ctx.metrics.end_time = now_seconds();
     accumulate_run_metrics(ctx);
+    if (last_turn_failure().empty()) { persist_run_conversation(ctx); }
     logger->info("Loop complete: {} iterations, {}ms",
                  ctx.metrics.iterations, ctx.metrics.duration_ms());
-    return ctx.messages;
+}
+
+/**
+ * @brief Save a finished run's messages to its root conversation (gh#224).
+ *
+ * v2.14.7: init_session_conversation created the row, and nothing ever
+ * filled it. Each run owns its own row, so the run's full transcript is
+ * saved once, when the loop ends.
+ *
+ * @param ctx Finished loop context.
+ * @req REQ-DELEG-002
+ *
+ * v2.15.0 (gh#224): the row is the session's, and the save replaces its
+ * messages; run() skips it for a failed turn.
+ * @version 2.15.0
+ */
+void AgentEngine::persist_run_conversation(const LoopContext& ctx) {
+    if (storage_.save_conversation == nullptr || ctx.conversation_id.empty()) {
+        return;
+    }
+    if (storage_.save_conversation(ctx.conversation_id.c_str(),
+                                   messages_to_storage_json(ctx.messages)
+                                       .c_str(),
+                                   storage_.user_data)) {
+        logger->info("Saved conversation {} ({} messages)",
+                     ctx.conversation_id, ctx.messages.size());
+    } else {
+        logger->error("Saving conversation {} failed", ctx.conversation_id);
+    }
 }
 
 /**
  * @brief Create the root conversation row for a run (gh#48).
  * @param ctx Loop context.
  * @req REQ-DELEG-002
- * @version 2.3.7
+ *
+ * v2.15.0 (gh#224): the row belongs to the SESSION, created on its first
+ * run and reused by every later turn (it was one row per run).
+ * @version 2.15.0
  */
 void AgentEngine::init_session_conversation(LoopContext& ctx) {
     // gh#48 (v2.1.12): create the root conversation row when storage
@@ -527,67 +629,21 @@ void AgentEngine::init_session_conversation(LoopContext& ctx) {
     // and every `INSERT INTO delegations` violates the FK silently,
     // making `entropic.followup` return empty across an entire session.
     if (storage_.create_conversation == nullptr) { return; }
+    // gh#224 (v2.15.0): one row per session, reused by every later turn.
+    auto& convo = active_conversation();
+    if (!convo.conversation_id.empty()) {
+        ctx.conversation_id = convo.conversation_id;
+        return;
+    }
     std::string conv_id;
     if (storage_.create_conversation("session", conv_id, storage_.user_data)
         && !conv_id.empty()) {
+        convo.conversation_id = conv_id;
         ctx.conversation_id = std::move(conv_id);
     } else {
         logger->warn("Storage create_conversation failed at run() init; "
                      "delegations will not persist this session (gh#48)");
     }
-}
-
-/**
- * @brief The sentence a caller can act on, for each known failure reason.
- * @param reason failure_reason recorded by the loop.
- * @return The explanation, or "" for a reason with none (reported by name).
- * @utility
- * @version 2.14.6
- */
-static std::string failure_explanation(const std::string& reason) {
-    static const std::unordered_map<std::string, std::string> kWhy = {
-        {"zero_tool_calls_with_explicit_completion",
-         ": the tier must end every turn with a tool call "
-         "(explicit_completion), and it answered without one through every "
-         "retry"},
-        {"context_overflow",
-         ": the prompt does not fit the tier's context window"},
-        {"generation_failed",
-         ": generation failed on every retry — see the inference log for "
-         "the backend error"},
-        {"empty_response",
-         ": the model replied with nothing — no answer and no tool call — "
-         "through every retry"},
-    };
-    const auto it = kWhy.find(reason);
-    return it == kWhy.end() ? std::string{} : it->second;
-}
-
-/**
- * @brief Describe a failed top-level turn for its caller (gh#209/#212).
- *
- * Reads the reason the loop recorded when it entered ERROR; known reasons
- * get a sentence a caller can act on (failure_explanation), any other is
- * reported by name.
- *
- * @param ctx Finished loop context.
- * @return "" unless the run ended in ERROR.
- * @utility
- * @version 2.14.6
- */
-static std::string describe_turn_failure(const LoopContext& ctx) {
-    std::string why;
-    if (ctx.state == AgentState::ERROR) {
-        auto meta = [&ctx](const char* key) {
-            auto it = ctx.metadata.find(key);
-            return it == ctx.metadata.end() ? std::string{} : it->second;
-        };
-        const auto reason = meta("failure_reason");
-        why = (reason.empty() ? std::string("unknown") : reason)
-            + " (tier '" + meta("failure_tier") + "')"
-            + failure_explanation(reason);
-    }
-    return why;
 }
 
 /**
@@ -642,6 +698,45 @@ std::vector<Message> AgentEngine::last_failed_turn() const {
 }
 
 /**
+ * @brief Keep a turn's supersede stubs in the stored history (gh#254).
+ *
+ * settle_turn commits only the messages a run appended, so a re-read's
+ * "[superseded: ...]" stub of an EARLIER message was dropped at the end of
+ * every turn and the stored copy came back next turn. A stub is carried
+ * back only where both sides hold the same read (read_key), so a run whose
+ * history changed shape (compaction) cannot misplace one.
+ *
+ * @param convo Stored conversation.
+ * @param result The run's messages.
+ * @param sent_len How many messages the run was given.
+ * @utility
+ * @version 2.15.0
+ */
+static void carry_back_superseded(ConversationState& convo,
+                                  const std::vector<Message>& result,
+                                  size_t sent_len) {
+    const size_t n = std::min({sent_len, result.size(), convo.messages.size()});
+    int carried = 0;
+    for (size_t i = 0; n > i; ++i) {
+        const auto& r = result[i];
+        auto& c = convo.messages[i];
+        auto rk = r.metadata.find("read_key");
+        auto ck = c.metadata.find("read_key");
+        const bool same_read = rk != r.metadata.end() && ck != c.metadata.end()
+            && rk->second == ck->second;
+        if (same_read && r.content.rfind("[superseded:", 0) == 0
+            && c.content != r.content) {
+            c = r;
+            ++carried;
+        }
+    }
+    if (carried > 0) {
+        logger->info("gh#254: {} superseded read(s) kept in the stored history",
+                     carried);
+    }
+}
+
+/**
  * @brief Keep a finished turn, or roll a failed one back — see header.
  * @param convo Session conversation.
  * @param result Run's full message list.
@@ -649,7 +744,9 @@ std::vector<Message> AgentEngine::last_failed_turn() const {
  * @param sent_len Session size after them.
  * @return true when kept.
  * @utility
- * @version 2.14.5
+ *
+ * v2.15.0 (gh#254): carries supersede stubs back into the stored history.
+ * @version 2.15.0
  */
 bool AgentEngine::settle_turn(ConversationState& convo,
                               const std::vector<Message>& result,
@@ -666,6 +763,7 @@ bool AgentEngine::settle_turn(ConversationState& convo,
         std::lock_guard<std::mutex> guard(metrics_mutex_);
         failed_turns_[active_session_key()] = std::move(turn);
     } else {
+        carry_back_superseded(convo, result, sent_len);  // gh#254
         for (size_t i = sent_len; i < result.size(); ++i) {
             convo.messages.push_back(result[i]);
         }
@@ -740,6 +838,41 @@ static std::string last_substantive_assistant(const LoopContext& ctx) {
 }
 
 /**
+ * @brief A run's tool results as handback lines, oldest first (v2.15.0).
+ *
+ * For a forced stop whose agent wrote no text: what each tool call did,
+ * marked completed or failed by its result_kind, so a parent is not told
+ * "no output" over work that was done (a sassafras-class trace: a lesson
+ * created, then reported to the user as failed). Bounded: the last 8
+ * results, each its first line up to 200 characters.
+ *
+ * @param ctx Loop context.
+ * @return "- tool (completed|failed): text" lines; "" when no tool ran.
+ * @utility
+ * @version 2.15.0
+ */
+static std::string tool_record(const LoopContext& ctx) {
+    constexpr size_t kMaxResults = 8;
+    constexpr size_t kLineCap = 200;
+    std::vector<std::string> lines;
+    for (const auto& m : ctx.messages) {
+        auto name = m.metadata.find("tool_name");
+        if (name == m.metadata.end()) { continue; }
+        auto kind = m.metadata.find("result_kind");
+        const bool ok = kind == m.metadata.end()
+            || kind->second == "ok" || kind->second == "ok_empty";
+        const std::string first = m.content.substr(0, m.content.find('\n'));
+        lines.push_back("- " + name->second + (ok ? " (completed): " : " (failed): ")
+                        + first.substr(0, kLineCap));
+    }
+    const size_t from = lines.size() > kMaxResults ? lines.size() - kMaxResults : 0;
+    std::string out;
+    for (size_t i = from; lines.size() > i; ++i) { out += lines[i] + "\n"; }
+    if (!out.empty()) { out.pop_back(); }
+    return out;
+}
+
+/**
  * @brief Build an engine-forced stop's final assistant content.
  *
  * Shared by BOTH engine-authored terminals — the iteration cap (gh#169)
@@ -793,7 +926,10 @@ static std::string annotate_hard_stop(const std::string& carried,
  * @param terminal_reason Value written to metadata["terminal_reason"].
  * @req REQ-LOOP-002
  * @req REQ-LOOP-005
- * @version 2.13.0
+ *
+ * v2.15.0: when the agent wrote no text but called tools, the content is
+ * its tool record (tool_record) and cap_carried_content is "tool_results".
+ * @version 2.15.0
  */
 void AgentEngine::finish_with_carried_output(
     LoopContext& ctx,
@@ -801,13 +937,19 @@ void AgentEngine::finish_with_carried_output(
     const std::string& stop_noun,
     const std::string& terminal_reason) {
     std::string carried = last_substantive_assistant(ctx);
+    // v2.15.0: a child that only called tools wrote no text; its tool record
+    // is then the work it did, and the parent must hear it.
+    const std::string record = carried.empty() ? tool_record(ctx) : std::string{};
     Message forced;
     forced.role = "assistant";
-    forced.content = annotate_hard_stop(carried, reason, stop_noun);
+    forced.content = record.empty()
+        ? annotate_hard_stop(carried, reason, stop_noun)
+        : "[" + reason + " — the agent wrote no closing summary. Its tool "
+          "results, oldest first:\n" + record + "]";
     ctx.messages.push_back(std::move(forced));
     ctx.metadata["terminal_reason"] = terminal_reason;
     ctx.metadata["cap_carried_content"] =
-        carried.empty() ? "false" : "true";
+        !carried.empty() ? "true" : (record.empty() ? "false" : "tool_results");
     set_state(ctx, AgentState::COMPLETE);
 }
 
@@ -836,7 +978,9 @@ void AgentEngine::force_iteration_cap_completion(LoopContext& ctx) {
  * @param ctx Loop context.
  * @req REQ-LOOP-002
  * @req REQ-HOOK-002
- * @version 2.13.0 [reviewed]
+ *
+ * v2.15.0 (gh#232): a delegation child is saved after every iteration.
+ * @version 2.15.0
  */
 void AgentEngine::loop(LoopContext& ctx) {
     fire_loop_start_hook(hooks_, ctx);  // ON_LOOP_START (v1.9.1)
@@ -850,6 +994,10 @@ void AgentEngine::loop(LoopContext& ctx) {
         }
 
         execute_iteration(ctx);
+        // gh#232 (v2.15.0): a delegation child is saved after every
+        // completed iteration, so a crash mid-chain leaves its turns to
+        // resume from (it was saved once, after the child loop).
+        if (ctx.delegation_depth > 0) { persist_run_conversation(ctx); }
 
         if (ctx.state == AgentState::ERROR) {
             break;
@@ -877,11 +1025,53 @@ void AgentEngine::loop(LoopContext& ctx) {
 }
 
 /**
+ * @brief Fire ON_CONTEXT_USAGE with the session's numbers (gh#230).
+ * @param ctx Loop context.
+ * @req REQ-HOOK-002
+ * @version 2.15.0
+ */
+void AgentEngine::fire_context_usage_hook(const LoopContext& ctx) const {
+    const auto [used, max] = context_usage(ctx.messages);
+    nlohmann::json j;
+    j["session_key"] = ctx.session_key;
+    j["used_tokens"] = used;
+    j["max_tokens"] = max;
+    j["message_count"] = ctx.messages.size();
+    fire_hook_info(hooks_, ENTROPIC_HOOK_ON_CONTEXT_USAGE, j.dump().c_str());
+}
+
+/**
+ * @brief Refresh, prune and compact the context before a generation.
+ *
+ * Fires ON_CONTEXT_USAGE when pruning or compaction changed the context
+ * (gh#230), then ON_CONTEXT_ASSEMBLE with the token counts.
+ *
+ * @param ctx Loop context.
+ * @req REQ-LOOP-003
+ * @req REQ-HOOK-002
+ * @version 2.15.0
+ */
+void AgentEngine::prepare_iteration_context(LoopContext& ctx) {
+    context_manager_.refresh_context_limit(ctx, 0);
+    const size_t before = ctx.messages.size();
+    context_manager_.prune_old_tool_results(ctx);
+    context_manager_.check_compaction(ctx);
+    if (ctx.messages.size() != before) { fire_context_usage_hook(ctx); }  // gh#230
+    fire_context_assemble_hook(hooks_, ctx, context_usage(ctx.messages));
+}
+
+/**
  * @brief Execute a single loop iteration.
  * @param ctx Loop context.
  * @req REQ-LOOP-003
  * @req REQ-HOOK-002
- * @version 2.3.7
+ *
+ * v2.15.0 (gh#230): fires ON_CONTEXT_USAGE after each generation and
+ * after a compaction that changed the context.
+ *
+ * v2.15.0 (gh#233): a paused session waits at the generation boundary.
+ * Context preparation moved to prepare_iteration_context (ABC limit).
+ * @version 2.15.0 [reviewed 3]
  */
 void AgentEngine::execute_iteration(LoopContext& ctx) {
     logger->info("[LOOP] iter {}/{} state={} msgs={}",
@@ -891,15 +1081,13 @@ void AgentEngine::execute_iteration(LoopContext& ctx) {
                  ctx.messages.size());
 
     fire_loop_iteration_hook(hooks_, ctx);  // ON_LOOP_ITERATION (v1.9.1)
-
-    context_manager_.refresh_context_limit(ctx, 0);
-    context_manager_.prune_old_tool_results(ctx);
-    context_manager_.check_compaction(ctx);
-
-    fire_context_assemble_hook(hooks_, ctx);  // ON_CONTEXT_ASSEMBLE (v1.9.1)
-
+    prepare_iteration_context(ctx);
     set_state(ctx, AgentState::EXECUTING);
 
+    // gh#233 (v2.15.0): a paused session waits here, at the boundary. An
+    // interrupt while paused returns without generating, and the loop's own
+    // stop check then ends the run as interrupted.
+    if (wait_while_session_paused(ctx)) { return; }
     // Hook: PRE_GENERATE — can cancel (v1.9.1)
     if (fire_pre_hook(ENTROPIC_HOOK_PRE_GENERATE, ctx.metrics.iterations)) {
         set_state(ctx, AgentState::COMPLETE);
@@ -907,8 +1095,10 @@ void AgentEngine::execute_iteration(LoopContext& ctx) {
     }
 
     auto result = response_generator_.generate_response(ctx);
+    sync_identity_overrides(ctx);  // gh#185: the router may just have locked it
     dispatch_post_generate(ctx, result);
     process_generation_result(ctx, result);
+    fire_context_usage_hook(ctx);  // gh#230: usage after this generation
 }
 
 /**
@@ -928,14 +1118,103 @@ static std::string tool_calls_to_json(const std::vector<ToolCall>& calls) {
 }
 
 /**
+ * @brief End a grammar-bound run at its generation (gh#231, v2.15.0).
+ *
+ * The constrained output IS the answer: kept verbatim, never parsed for
+ * tool calls, and no explicit completion is owed.
+ *
+ * @param ctx Loop context.
+ * @param result The generation.
+ * @return true when this run was grammar-bound (and is now COMPLETE).
+ * @utility
+ * @version 2.15.0
+ */
+bool AgentEngine::finish_single_shot(LoopContext& ctx, GenerateResult& result) {
+    const bool bound = ctx.metadata.count("run_grammar") > 0;
+    if (bound) {
+        logger->info("[ITER] grammar-bound run: {} chars, finish={}; output is the answer",
+                     result.content.size(), result.finish_reason);
+        ctx.messages.push_back(Message{"assistant", result.content});
+        set_state(ctx, AgentState::COMPLETE);
+    }
+    return bound;
+}
+
+/**
+ * @brief Run one turn whose single generation is bound to a grammar (gh#231).
+ * @param input User input.
+ * @param gbnf GBNF grammar.
+ * @return The conversation after the turn.
+ * @req REQ-INFER-008
+ * @version 2.15.0
+ */
+std::vector<Message> AgentEngine::run_turn_with_grammar(const std::string& input,
+                                                        const std::string& gbnf) {
+    struct Bind {
+        explicit Bind(const std::string& g) { t_run_grammar = g; }
+        ~Bind() { t_run_grammar.clear(); }
+    } bind(gbnf);
+    return run_turn(input);
+}
+
+/**
+ * @brief Run a generation's tool calls, or decide what a call-free one means.
+ *
+ * Extracted from process_generation_result (ABC gate, v2.15.0).
+ * - A call cut off at the output limit is never run (reject_truncated_calls).
+ *   The first such generation gets a retry: the model is told to send a
+ *   shorter call. A second in a row is decided as gh#245 decides any reply
+ *   cut at the limit (output_budget_exhausted), so it cannot loop.
+ * - Otherwise the calls run (gh#232: a child is saved first). With no call,
+ *   evaluate_no_tool_decision decides.
+ *
+ * @param ctx Loop context.
+ * @param cleaned The generation's text, calls stripped.
+ * @param calls The parsed calls.
+ * @param finish_reason The generation's finish reason.
+ * @return true when a tool really executed (gh#84: resets the budget).
+ * @req REQ-LOOP-003
+ * @version 2.15.0
+ */
+bool AgentEngine::dispatch_or_decide(LoopContext& ctx, const std::string& cleaned,
+                                     const std::vector<ToolCall>& calls,
+                                     const std::string& finish_reason) {
+    bool made_progress = false;
+    if (!calls.empty() && finish_reason == "length") {
+        reject_truncated_calls(ctx, calls);
+        const int cuts = 1 + std::stoi(ctx.metadata.count("truncated_calls") > 0
+                                       ? ctx.metadata["truncated_calls"] : "0");
+        ctx.metadata["truncated_calls"] = std::to_string(cuts);
+        if (cuts >= 2) { evaluate_no_tool_decision(ctx, cleaned, finish_reason); }
+    } else if (!calls.empty() && tool_exec_.process_tool_calls != nullptr) {
+        ctx.metadata.erase("truncated_calls");
+        if (ctx.delegation_depth > 0) { persist_run_conversation(ctx); }  // gh#232
+        made_progress = process_tool_results(ctx, calls);
+        if (made_progress) {  // gh#123 / v2.14.6: a real call clears the debt
+            ctx.metadata["zero_tool_call_retries"] = "0";
+            ctx.metadata.erase("force_tool_call");
+        }
+    } else {
+        ctx.metadata.erase("truncated_calls");
+        evaluate_no_tool_decision(ctx, cleaned, finish_reason);
+    }
+    return made_progress;
+}
+
+/**
  * @brief Turn a generation result into the next loop state.
  * @param ctx Loop context.
  * @param result Generation result.
  * @req REQ-LOOP-003
- * @version 2.14.6 [reviewed]
+ *
+ * v2.15.0 (gh#232): a child is saved before its tool calls run.
+ * v2.15.0 (gh#231): a grammar-bound run ends at its first generation.
+ * v2.15.0: a call from a length-cut generation is answered, not run.
+ * @version 2.15.0 [reviewed 3]
  */
 void AgentEngine::process_generation_result(LoopContext& ctx,
                                             GenerateResult& result) {
+    if (finish_single_shot(ctx, result)) { return; }  // gh#231
     auto [cleaned, tool_calls] = parse_tool_calls(result.content);
     logger->info("[ITER] finish={}, {} tool call(s), {} chars",
                  result.finish_reason, tool_calls.size(),
@@ -953,23 +1232,8 @@ void AgentEngine::process_generation_result(LoopContext& ctx,
     }
     ctx.messages.push_back(std::move(assistant_msg));
 
-    bool made_tool_call =
-        !tool_calls.empty() && tool_exec_.process_tool_calls != nullptr;
-    // gh#84 (v2.5.1): the budget resets on genuine progress, not on a
-    // merely-parsed call — process_tool_results reports whether any
-    // tool actually executed (ok / ok_empty).
-    bool made_progress = false;
-    if (made_tool_call) {
-        made_progress = process_tool_results(ctx, tool_calls);
-        // gh#123: reset retry counter so a genuine tool call clears prior
-        // consecutive-empty-turn debt.
-        if (made_progress) {
-            ctx.metadata["zero_tool_call_retries"] = "0";
-            ctx.metadata.erase("force_tool_call");  // v2.14.6: complied
-        }
-    } else {
-        evaluate_no_tool_decision(ctx, cleaned, result.finish_reason);
-    }
+    const bool made_progress = dispatch_or_decide(ctx, cleaned, tool_calls,
+                                                  result.finish_reason);
 
     // gh#80 (v2.5.0): charge the thinking budget before dispatch so a
     // budget-triggered terminal is honored by dispatch_pending_or_halt.
@@ -1169,12 +1433,14 @@ void AgentEngine::evaluate_no_tool_decision(
  * operator after a model that was never given a chance to answer. The
  * single-exit shape is what keeps this at one return.
  *
+ * v2.14.7 (gh#245): "length" fails the turn as output_budget_exhausted.
+ *
  * @param ctx Loop context.
  * @param finish_reason Generation finish reason.
  * @return true if a terminal reason was handled (caller returns).
  * @req REQ-LOOP-006
  * @req REQ-INFER-026
- * @version 2.13.0
+ * @version 2.14.7
  */
 bool AgentEngine::handle_terminal_finish_reasons(
     LoopContext& ctx, const std::string& finish_reason) {
@@ -1191,11 +1457,39 @@ bool AgentEngine::handle_terminal_finish_reasons(
                       ctx.locked_tier);
         set_state(ctx, AgentState::ERROR);
     } else if (finish_reason == "length") {
-        logger->info("[DECISION] length, continuing");
+        // gh#245 (v2.14.7, option (c)): the turn was cut at max_output_tokens.
+        // "continuing" was unreachable (the interface carried no finish
+        // reason) and would only have re-generated; a forced call cut the
+        // same way can never parse, so the nudge ladder would burn every
+        // retry on calls that cannot fit. Fail it, typed and loud.
+        ctx.metadata["failure_reason"] = "output_budget_exhausted";
+        ctx.metadata["failure_tier"] = ctx.locked_tier;
+        logger->error("[DECISION] tier '{}' reply hit max_output_tokens "
+                      "before it finished — failing the turn "
+                      "(output_budget_exhausted) instead of retrying a "
+                      "reply that cannot fit", ctx.locked_tier);
+        set_state(ctx, AgentState::ERROR);
     } else {
         handled = false;
     }
     return handled;
+}
+
+/**
+ * @brief Split a comma-separated list (the get_tier_param form).
+ * @param csv Comma-separated names.
+ * @return The names, in order.
+ * @utility
+ * @version 2.14.8
+ */
+static std::vector<std::string> split_csv(const std::string& csv) {
+    std::vector<std::string> out;
+    std::stringstream in(csv);
+    std::string item;
+    while (std::getline(in, item, ',')) {
+        if (!item.empty()) { out.push_back(item); }
+    }
+    return out;
 }
 
 /**
@@ -1224,18 +1518,29 @@ int AgentEngine::empty_turn_ceiling(const std::string& tier) const {
  * @param ctx Loop context.
  * @param owes_call true when the tier requires explicit completion.
  * @return The [SYSTEM] correction text.
- * @utility
- * @version 2.14.6
+ * @req REQ-LOOP-004
+ * @version 2.14.8
  */
 std::string AgentEngine::empty_turn_nudge(const LoopContext& ctx,
                                           bool owes_call) const {
-    std::string tools_hint =
-        "(entropic.complete, entropic.delegate, or entropic.inspect)";
+    // gh#213 (v2.14.8): name only the concluding tools this tier can call.
+    // The hint used to be the whole allowlist, or a default that named
+    // entropic.inspect, which concludes nothing.
+    std::optional<std::vector<std::string>> allowed;
     if (tier_res_.get_tier_param != nullptr) {
-        auto allowed = tier_res_.get_tier_param(
+        auto csv = tier_res_.get_tier_param(
             ctx.locked_tier, "allowed_tools", tier_res_.user_data);
-        if (!allowed.empty()) { tools_hint = "(" + allowed + ")"; }
+        if (!csv.empty()) { allowed = split_csv(csv); }
     }
+    // With none callable (configure refuses that; only a direct engine
+    // caller reaches it), name the tools the tier has (gh#121).
+    auto named = callable_concluding_tools(allowed);
+    if (named.empty() && allowed) { named = *allowed; }
+    std::string tools_hint;
+    for (const auto& t : named) {
+        tools_hint += (tools_hint.empty() ? "(" : ", ") + t;
+    }
+    tools_hint += tools_hint.empty() ? "" : ")";
     return owes_call
         ? "[SYSTEM] Your previous response contained no tool call. "
           "You must end every turn with exactly one tool call "
@@ -1361,6 +1666,62 @@ bool AgentEngine::is_delegation_repeat_blocked(
     return target == ctx.last_failed_delegation_target
         && ctx.consecutive_failed_delegations
                >= loop_config_.max_consecutive_failed_delegations;
+}
+
+/**
+ * @brief Key for the gh#187 per-pair counters.
+ * @param target Target tier.
+ * @param task Task text.
+ * @return "target\ntask".
+ * @utility
+ * @version 2.14.7
+ */
+static std::string delegation_pair_key(const std::string& target,
+                                       const std::string& task) {
+    return target + "\n" + task;
+}
+
+/**
+ * @brief gh#187: the earlier failure when this exact delegation keeps failing.
+ * @return The latest failure summary at or past the cap; "" otherwise.
+ * @req REQ-DELEG-001
+ * @version 2.14.7
+ */
+std::string AgentEngine::delegation_pair_block_reason(
+    const LoopContext& ctx, const std::string& target,
+    const std::string& task) const {
+    const auto key = delegation_pair_key(target, task);
+    auto it = ctx.delegation_pair_failures.find(key);
+    const bool blocked = it != ctx.delegation_pair_failures.end()
+        && it->second >= loop_config_.max_consecutive_failed_delegations;
+    auto why = ctx.delegation_pair_reasons.find(key);
+    return (!blocked || why == ctx.delegation_pair_reasons.end())
+        ? std::string{} : why->second;
+}
+
+/**
+ * @brief Record a finished delegation for the gh#64 and gh#187 guards.
+ * @req REQ-DELEG-001
+ * @version 2.14.7
+ */
+void AgentEngine::record_delegation_outcome(
+    LoopContext& ctx, const std::string& target, const std::string& task,
+    const DelegationResult& result) const {
+    const auto key = delegation_pair_key(target, task);
+    if (result.success) {
+        ctx.last_failed_delegation_target.clear();
+        ctx.consecutive_failed_delegations = 0;
+        ctx.delegation_pair_failures.erase(key);
+        ctx.delegation_pair_reasons.erase(key);
+        return;
+    }
+    ctx.consecutive_failed_delegations =
+        target == ctx.last_failed_delegation_target
+            ? ctx.consecutive_failed_delegations + 1 : 1;
+    ctx.last_failed_delegation_target = target;
+    ++ctx.delegation_pair_failures[key];
+    ctx.delegation_pair_reasons[key] =
+        result.summary.empty() ? std::string("(no summary)") : result.summary;
 }
 
 /**
@@ -1621,6 +1982,17 @@ std::pair<int, int> AgentEngine::context_usage(
 }
 
 /**
+ * @brief The key a loop's anchors live under (gh#177, v2.14.8).
+ * @param ctx Loop context.
+ * @return The child's own state scope, else the session key.
+ * @utility
+ * @version 2.14.8
+ */
+static const std::string& anchor_scope(const LoopContext& ctx) {
+    return ctx.state_scope.empty() ? ctx.session_key : ctx.state_scope;
+}
+
+/**
  * @brief Reinject all cached context anchors.
  *
  * gh#158 (v2.13.0): iterates a SNAPSHOT taken under `anchors_mutex_`, not
@@ -1630,15 +2002,19 @@ std::pair<int, int> AgentEngine::context_usage(
  * — which this calls per entry — takes the same mutex, so holding it across
  * the loop would self-deadlock on a non-recursive lock.
  *
+ * v2.14.7: only THIS session's anchors. The map was handle-wide, so one
+ * session's todo anchor reached every other session's turn.
+ *
  * @param ctx Loop context.
  * @req REQ-COMPACT-002
- * @version 2.13.0
+ * @version 2.14.8
  */
 void AgentEngine::reinject_context_anchors(LoopContext& ctx) {
     std::unordered_map<std::string, std::string> snapshot;
     {
         std::lock_guard<std::mutex> guard(anchors_mutex_);
-        snapshot = context_anchors_;
+        auto it = context_anchors_.find(anchor_scope(ctx));
+        if (it != context_anchors_.end()) { snapshot = it->second; }
     }
     for (const auto& [key, content] : snapshot) {
         ContextAnchorDirective d(key, content);
@@ -1679,7 +2055,7 @@ void AgentEngine::register_directive_handlers() {
 
 /**
  * @brief Handle stop_processing directive.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.8.4
  */
 void AgentEngine::dir_stop(
@@ -1690,8 +2066,11 @@ void AgentEngine::dir_stop(
 
 /**
  * @brief Handle tier_change directive.
+ *
+ * v2.14.8 (gh#185): re-applies the new tier's identity loop limits.
+ *
  * @req REQ-IDEN-003
- * @version 1.8.4
+ * @version 2.14.8
  */
 void AgentEngine::dir_tier_change(
     LoopContext& ctx, const Directive& d, DirectiveResult& r) {
@@ -1699,6 +2078,7 @@ void AgentEngine::dir_tier_change(
     ctx.locked_tier = tc.tier;
     r.tier_changed = true;
     logger->info("[DIRECTIVE] tier_change: {}", tc.tier);
+    sync_identity_overrides(ctx);  // gh#185: re-scope the loop limits
 }
 
 /**
@@ -1789,7 +2169,7 @@ void AgentEngine::dir_complete(
 
 /**
  * @brief Handle clear_self_todos directive (no-op).
- * @utility
+ * @req REQ-MCP-024
  * @version 1.8.4
  */
 void AgentEngine::dir_clear_todos(
@@ -1799,7 +2179,7 @@ void AgentEngine::dir_clear_todos(
 
 /**
  * @brief Handle inject_context directive.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.8.4
  */
 void AgentEngine::dir_inject(
@@ -1835,8 +2215,10 @@ void AgentEngine::dir_prune(
  * raced on the map. The lock is held for the map operation only — never
  * across `remove_anchor_messages`, which walks the run's own messages.
  *
+ * v2.14.7: stored under the run's session key (see reinject_context_anchors).
+ *
  * @req REQ-COMPACT-002
- * @version 2.13.0
+ * @version 2.14.8
  */
 void AgentEngine::dir_anchor(
     LoopContext& ctx, const Directive& d, DirectiveResult&) {
@@ -1844,7 +2226,7 @@ void AgentEngine::dir_anchor(
     if (ca.content.empty()) {
         {
             std::lock_guard<std::mutex> guard(anchors_mutex_);
-            context_anchors_.erase(ca.key);
+            context_anchors_[anchor_scope(ctx)].erase(ca.key);
         }
         remove_anchor_messages(ctx, ca.key);
         logger->info("Removed anchor: {}", ca.key);
@@ -1852,7 +2234,7 @@ void AgentEngine::dir_anchor(
     }
     {
         std::lock_guard<std::mutex> guard(anchors_mutex_);
-        context_anchors_[ca.key] = ca.content;
+        context_anchors_[anchor_scope(ctx)][ca.key] = ca.content;
     }
     remove_anchor_messages(ctx, ca.key);
     Message anchor;
@@ -1866,19 +2248,58 @@ void AgentEngine::dir_anchor(
 
 /**
  * @brief Handle phase_change directive.
- * @utility
- * @version 1.8.4
+ *
+ * v2.14.8 (gh#255): the phase must be "default" or one the locked tier
+ * declares; ResponseGenerator applies it to every later generation. An
+ * undeclared phase is refused rather than set, because a set but unknown
+ * phase would silently change nothing.
+ *
+ * @req REQ-IDEN-004
+ * @version 2.14.8
  */
 void AgentEngine::dir_phase(
-    LoopContext& ctx, const Directive& d, DirectiveResult&) {
+    LoopContext& ctx, const Directive& d, DirectiveResult& result) {
     const auto& pc = static_cast<const PhaseChangeDirective&>(d);
+    bool known = pc.phase == "default"
+              || resolve_phase(ctx.locked_tier, pc.phase).has_value();
+    if (!known) {
+        refuse_phase_change(ctx, pc.phase, result);
+        return;
+    }
+    logger->info("[DIRECTIVE] phase_change: tier '{}' {} -> {}",
+                 ctx.locked_tier, ctx.active_phase, pc.phase);
     ctx.active_phase = pc.phase;
-    logger->info("[DIRECTIVE] phase_change: {}", pc.phase);
+}
+
+/**
+ * @brief Refuse a phase the locked tier does not declare (gh#255).
+ * @param ctx Loop context.
+ * @param phase Requested phase.
+ * @param result Directive result (receives the message).
+ * @req REQ-IDEN-004
+ * @version 2.14.8
+ */
+void AgentEngine::refuse_phase_change(const LoopContext& ctx,
+                                      const std::string& phase,
+                                      DirectiveResult& result) const {
+    auto names = declared_phases(ctx.locked_tier);
+    std::string list;
+    for (const auto& n : names) { list += (list.empty() ? "" : ", ") + n; }
+    if (list.empty()) { list = "default (none declared)"; }
+    logger->error("[DIRECTIVE] phase_change refused: tier '{}' does not "
+                  "declare phase '{}' (declared: {}); '{}' stays active",
+                  ctx.locked_tier, phase, list, ctx.active_phase);
+    Message m;
+    m.role = "user";
+    m.content = "[PHASE] phase '" + phase + "' is not declared for tier '"
+              + ctx.locked_tier + "'. Declared phases: " + list
+              + ". The active phase is still '" + ctx.active_phase + "'.";
+    result.injected_messages.push_back(std::move(m));
 }
 
 /**
  * @brief Handle notify_presenter directive.
- * @utility
+ * @req REQ-MCP-024
  * @version 1.8.4
  */
 void AgentEngine::dir_notify(
@@ -2022,18 +2443,100 @@ void AgentEngine::defang_meta_action_envelope(Message& msg) const {
 }
 
 /**
+ * @brief Whether a tool result is an entropic.complete the hook rejected.
+ *
+ * dir_complete leaves the state short of COMPLETE when the ON_COMPLETE
+ * hook rejects, so a complete result seen after the calls ran while the
+ * loop is not complete is a rejection (v2.14.7).
+ *
+ * @param ctx Loop context, after the calls ran.
+ * @param msg Tool-result message.
+ * @return true for a rejected completion's result.
+ * @utility
+ * @version 2.14.7
+ */
+static bool is_rejected_completion(const LoopContext& ctx,
+                                   const Message& msg) {
+    auto tn = msg.metadata.find("tool_name");
+    return tn != msg.metadata.end() && tn->second == "entropic.complete"
+        && ctx.state != AgentState::COMPLETE;
+}
+
+/**
+ * @brief Whether a tool result counts as progress (gh#84, v2.5.1).
+ * @param msg Tool-result message.
+ * @return true for result_kind ok / ok_empty.
+ * @utility
+ * @version 2.14.7
+ */
+static bool is_progress_result(const Message& msg) {
+    auto it = msg.metadata.find("result_kind");
+    return it != msg.metadata.end()
+        && (it->second == "ok" || it->second == "ok_empty");
+}
+
+/**
+ * @brief Shape one tool result for the transcript (v2.14.7).
+ * @param engine Engine (for the fold and the envelope de-fang).
+ * @param ctx Loop context.
+ * @param msg Tool-result message (content may be rewritten).
+ * @return false when the result was folded into the assistant message and
+ *         must not be shown on its own.
+ * @utility
+ * @version 2.14.7
+ */
+static bool shape_tool_result(AgentEngine& engine, LoopContext& ctx,
+                              Message& msg) {
+    bool show = true;
+    if (is_rejected_completion(ctx, msg)) {
+        msg.content = "(engine: entropic.complete was rejected by the host's "
+                      "review; the turn is not finished. Revise using its "
+                      "feedback, then call entropic.complete again.)";
+    } else if (engine.fold_complete_into_assistant(ctx, msg)) {
+        show = false;  // gh#68: folded; no JSON user message
+    } else {
+        engine.defang_meta_action_envelope(msg);  // gh#88
+    }
+    return show;
+}
+
+/**
+ * @brief Insert @p items into @p messages at @p pos (clamped to the end).
+ * @param messages Transcript (mutated).
+ * @param pos Insertion index.
+ * @param items Messages to insert, in order.
+ * @utility
+ * @version 2.14.7
+ */
+static void insert_at(std::vector<Message>& messages, size_t pos,
+                      std::vector<Message> items) {
+    auto at = messages.begin()
+        + static_cast<std::ptrdiff_t>(std::min(pos, messages.size()));
+    messages.insert(at, std::make_move_iterator(items.begin()),
+                    std::make_move_iterator(items.end()));
+}
+
+/**
  * @brief Process tool call results and directives.
+ *
+ * v2.14.7: a rejected completion's result says so, where it was relabelled
+ * "(engine: complete directive accepted)". The results are also inserted
+ * where the calls left the transcript, ahead of anything a directive added
+ * while they ran (the ON_COMPLETE feedback), so each result stays next to
+ * its call and the feedback follows the rejection it explains.
+ *
  * @param ctx Loop context.
  * @param tool_calls Parsed tool calls.
  * @return True if any tool genuinely executed (gh#84, v2.5.1).
  * @req REQ-LOOP-003
  * @req REQ-LOOP-007
- * @version 2.7.1
+ * @version 2.14.7
  */
 bool AgentEngine::process_tool_results(
     LoopContext& ctx,
     const std::vector<ToolCall>& tool_calls) {
     set_state(ctx, AgentState::WAITING_TOOL);
+    const size_t before = ctx.messages.size();
 
     auto results = tool_exec_.process_tool_calls(
         ctx, tool_calls, tool_exec_.user_data);
@@ -2047,18 +2550,14 @@ bool AgentEngine::process_tool_results(
     // -spam spiral (rejected_duplicate, rejected_schema, anti-spiral)
     // can no longer keep its budget perpetually fresh.
     bool made_progress = false;
+    std::vector<Message> shown;
     for (auto& msg : results) {
-        auto it = msg.metadata.find("result_kind");
-        if (it != msg.metadata.end()
-            && (it->second == "ok" || it->second == "ok_empty")) {
-            made_progress = true;
+        made_progress = made_progress || is_progress_result(msg);
+        if (shape_tool_result(*this, ctx, msg)) {
+            shown.push_back(std::move(msg));
         }
-        if (fold_complete_into_assistant(ctx, msg)) {
-            continue;  // gh#68: folded; skip pushing JSON user message
-        }
-        defang_meta_action_envelope(msg);  // gh#88: strip call-shaped envelope
-        ctx.messages.push_back(std::move(msg));
     }
+    insert_at(ctx.messages, before, std::move(shown));
 
     ctx.has_pending_tool_results = true;
     // Don't overwrite terminal states set by directive handlers
@@ -2540,17 +3039,22 @@ bool AgentEngine::fire_complete_hook(
  * @return true if cancelled.
  * @req REQ-HOOK-002
  * @req REQ-DELEG-002
- * @version 1.9.1
+ *
+ * v2.15.0: the payload is serialized, so a task with quotes stays valid JSON.
+ * @version 2.15.0
  */
 bool AgentEngine::fire_delegate_pre_hook(
     const PendingDelegation& pending, int depth) {
     if (hooks_.fire_pre == nullptr) {
         return false;
     }
-    std::string json = "{\"target_tier\":\""
-        + pending.target + "\",\"task\":\""
-        + pending.task + "\",\"depth\":"
-        + std::to_string(depth) + "}";
+    // v2.15.0: serialized, not concatenated. A task holding a quote or a
+    // backslash made the payload invalid JSON.
+    nlohmann::json j;
+    j["target_tier"] = pending.target;
+    j["task"] = mcp::sanitize_utf8(pending.task);
+    j["depth"] = depth;
+    const std::string json = j.dump();
     char* modified = nullptr;
     int rc = hooks_.fire_pre(hooks_.registry,
         ENTROPIC_HOOK_ON_DELEGATE, json.c_str(), &modified);
@@ -2617,6 +3121,40 @@ void AgentEngine::fire_delegate_complete_hook(
     hooks_.fire_post(hooks_.registry,
         ENTROPIC_HOOK_ON_DELEGATE_COMPLETE, json.c_str(), &out);
     free(out);
+}
+
+/**
+ * @brief ON_DELEGATE for one pipeline stage (gh#246). See header.
+ * @param target Stage tier.
+ * @param task Stage task.
+ * @param depth Delegation depth.
+ * @param ud AgentEngine pointer.
+ * @return true when the hook cancelled the stage.
+ * @callback
+ * @version 2.15.0
+ */
+bool AgentEngine::stage_start_hook(const std::string& target,
+                                   const std::string& task, int depth,
+                                   void* ud) {
+    PendingDelegation pending;
+    pending.target = target;
+    pending.task = task;
+    return static_cast<AgentEngine*>(ud)->fire_delegate_pre_hook(pending, depth);
+}
+
+/**
+ * @brief ON_DELEGATE_COMPLETE for one pipeline stage (gh#246). See header.
+ * @param target Stage tier.
+ * @param success Whether the stage succeeded.
+ * @param summary Stage summary.
+ * @param ud AgentEngine pointer.
+ * @callback
+ * @version 2.15.0
+ */
+void AgentEngine::stage_complete_hook(const std::string& target, bool success,
+                                      const std::string& summary, void* ud) {
+    static_cast<AgentEngine*>(ud)->fire_delegate_complete_hook(
+        target, success, summary);
 }
 
 // ── Delegation execution (v1.8.6) ────────────────────────
@@ -2723,6 +3261,28 @@ static void push_delegation_repeat_blocked(
 }
 
 /**
+ * @brief Append the "this exact task keeps failing" reject (gh#187).
+ * @param ctx Loop context.
+ * @param target Target tier.
+ * @param why The latest failure summary.
+ * @req REQ-DELEG-001
+ * @version 2.14.7
+ */
+static void push_delegation_pair_blocked(LoopContext& ctx,
+                                         const std::string& target,
+                                         const std::string& why) {
+    Message reject;
+    reject.role = "user";
+    reject.content = "[DELEGATION REJECTED] This exact task has already "
+        "failed on '" + target + "' and was not run again. Last time: "
+        + why + "\nDo not delegate it again unchanged. Change the task, "
+        "delegate to a different tier, or answer with what you have.";
+    ctx.metadata["failure_reason"] = "delegation_pair_repeat_blocked";
+    ctx.metadata["failure_target"] = target;
+    ctx.messages.push_back(std::move(reject));
+}
+
+/**
  * @brief Append the "isolation cannot be honoured" reject message (gh#160).
  *
  * An external MCP server is a separate process with its own cwd; the
@@ -2764,11 +3324,13 @@ static void push_delegation_isolation_unsafe(
 
 /**
  * @brief Apply the pre-run delegation guards (depth/cycle/repeat/isolation).
+ * v2.14.7 (gh#187): also refuses a (target, task) pair that keeps failing.
+ *
  * @param ctx Loop context.
  * @param pending The delegation about to run.
  * @return true if rejected (rejection message already pushed).
  * @req REQ-DELEG-001
- * @version 2.13.0
+ * @version 2.14.7
  */
 bool AgentEngine::reject_delegation_if_guarded(
     LoopContext& ctx, const PendingDelegation& pending) {
@@ -2789,7 +3351,27 @@ bool AgentEngine::reject_delegation_if_guarded(
                       "reach {} non-read-only external tool(s)",
                       pending.target, unsafe.size());
         push_delegation_isolation_unsafe(ctx, pending.target, unsafe);
-    } else if (is_delegation_repeat_blocked(ctx, pending.target)) {
+    } else {
+        rejected = reject_repeated_delegation(ctx, pending);
+    }
+    return rejected;
+}
+
+/**
+ * @brief The gh#64 and gh#187 repeat guards, split out for the nesting gate.
+ * @param ctx Loop context (reject message + failure metadata land here).
+ * @param pending Pending delegation.
+ * @return true when the delegation was refused.
+ * @req REQ-DELEG-001
+ * @version 2.14.7
+ */
+bool AgentEngine::reject_repeated_delegation(
+    LoopContext& ctx, const PendingDelegation& pending) {
+    const auto why = delegation_pair_block_reason(ctx, pending.target,
+                                                  pending.task);
+    const bool target_blocked =
+        is_delegation_repeat_blocked(ctx, pending.target);
+    if (target_blocked) {
         // gh#64: refuse re-delegation to a target that has just failed
         // N times in a row. Pre-fix, a lead retrying a Q4 specialist
         // that couldn't emit a tool call would burn 30+ identical
@@ -2801,10 +3383,13 @@ bool AgentEngine::reject_delegation_if_guarded(
                      loop_config_.max_consecutive_failed_delegations);
         push_delegation_repeat_blocked(
             ctx, pending.target, ctx.consecutive_failed_delegations);
-    } else {
-        rejected = false;
+    } else if (!why.empty()) {
+        logger->warn("Delegation rejected: the same task to '{}' already "
+                     "failed {}x (gh#187)", pending.target,
+                     loop_config_.max_consecutive_failed_delegations);
+        push_delegation_pair_blocked(ctx, pending.target, why);
     }
-    return rejected;
+    return target_blocked || !why.empty();
 }
 
 /**
@@ -2815,10 +3400,12 @@ bool AgentEngine::reject_delegation_if_guarded(
  * returns to EXECUTING so the parent loop continues.  On failure or
  * rejection the state is always EXECUTING.
  *
+ * v2.14.7 (gh#187): outcomes go through record_delegation_outcome.
+ *
  * @param ctx Loop context with pending delegation.
  * @req REQ-DELEG-002
  * @req REQ-LOOP-003
- * @version 2.13.0
+ * @version 2.14.7
  */
 void AgentEngine::execute_pending_delegation(LoopContext& ctx) {
     auto pending = std::move(*ctx.pending_delegation);
@@ -2857,17 +3444,7 @@ void AgentEngine::execute_pending_delegation(LoopContext& ctx) {
     auto result = run_pending_delegation(
         ctx, pending, std::move(resume_history));
     push_delegation_result(ctx, pending.target, result);
-
-    // gh#64: track consecutive failures against the same target.
-    if (result.success) {
-        ctx.last_failed_delegation_target.clear();
-        ctx.consecutive_failed_delegations = 0;
-    } else if (pending.target == ctx.last_failed_delegation_target) {
-        ++ctx.consecutive_failed_delegations;
-    } else {
-        ctx.last_failed_delegation_target = pending.target;
-        ctx.consecutive_failed_delegations = 1;
-    }
+    record_delegation_outcome(ctx, pending.target, pending.task, result);
 
     fire_delegation_complete(ctx, pending.target, result);
     fire_delegate_complete_hook(pending.target, result.success,
@@ -3101,11 +3678,48 @@ bool AgentEngine::reject_pipeline_if_guarded(
 }
 
 /**
+ * @brief Hand a DelegationManager this engine's per-delegation wiring.
+ *
+ * Both delegation entry points built the same wiring by hand. gh#33 /
+ * gh#160: the sandbox and root are per SESSION (passed at construction),
+ * and the dir-swap callback is passed on, without which every ScopedSandbox
+ * took the non-sandboxed branch. gh#29: the delegation callbacks are read
+ * through a snapshot under their mutex, so a concurrent
+ * set_delegation_callbacks cannot tear the read. gh#177: the todo
+ * callbacks release a finished child's own list.
+ *
+ * @param mgr Manager to configure.
+ * @req REQ-DELEG-002
+ *
+ * v2.15.0 (gh#246): also installs the per-stage pipeline hooks.
+ * @version 2.15.0
+ */
+void AgentEngine::configure_delegation_manager(DelegationManager& mgr) const {
+    auto swap = dir_swap_snapshot();
+    mgr.set_dir_swap(swap.first, swap.second);
+    mgr.set_todo_callbacks(todo_callbacks_);
+    // gh#246 (v2.15.0): a pipeline's stages fire the same delegation hooks.
+    StageHooks stage;
+    stage.on_start = &AgentEngine::stage_start_hook;
+    stage.on_complete = &AgentEngine::stage_complete_hook;
+    stage.user_data = const_cast<AgentEngine*>(this);
+    mgr.set_stage_hooks(stage);
+    if (storage_.create_delegation != nullptr) {
+        mgr.set_storage(&storage_);
+    }
+    auto cb_snap = delegation_callbacks_snapshot();
+    mgr.set_delegation_callbacks(
+        cb_snap.start, cb_snap.complete, cb_snap.user_data);
+}
+
+/**
  * @brief Execute a pending pipeline after tool processing.
  * @param ctx Loop context with pending_pipeline set.
  * @req REQ-DELEG-004
  * @req REQ-DELEG-001
- * @version 2.13.0 [reviewed]
+ *
+ * v2.14.8: the manager wiring is configure_delegation_manager (gh#177).
+ * @version 2.14.8
  */
 void AgentEngine::execute_pending_pipeline(LoopContext& ctx) {
     auto pending = std::move(*ctx.pending_pipeline);
@@ -3115,25 +3729,10 @@ void AgentEngine::execute_pending_pipeline(LoopContext& ctx) {
 
     set_state(ctx, AgentState::DELEGATING);
 
-    // gh#33 (v2.1.6): engine-scoped sandbox; non-owning pointer.
-    // gh#160 (v2.13.0): both the root and the sandbox are per SESSION now,
-    // and the dir-swap callback is finally passed on — without it every
-    // ScopedSandbox took the non-sandboxed branch.
-    auto root = resolve_session_root(ctx.session_key);
     DelegationManager mgr(run_child_loop_trampoline, this,
-                          tier_res_, root,
+                          tier_res_, resolve_session_root(ctx.session_key),
                           sandbox_for_session(ctx.session_key));
-    auto swap = dir_swap_snapshot();
-    mgr.set_dir_swap(swap.first, swap.second);
-    if (storage_.create_delegation != nullptr) {
-        mgr.set_storage(&storage_);
-    }
-    // gh#29 (v2.1.5): snapshot under the mutex (see execute_pending_
-    // delegation comment); avoids a torn read against a concurrent
-    // set_delegation_callbacks call.
-    auto cb_snap = delegation_callbacks_snapshot();
-    mgr.set_delegation_callbacks(
-        cb_snap.start, cb_snap.complete, cb_snap.user_data);
+    configure_delegation_manager(mgr);
     std::vector<DelegationResult> stage_log;
     auto result = mgr.execute_pipeline(
         ctx, pending.stages, pending.task, stage_log, pending.context);
@@ -3436,6 +4035,210 @@ bool AgentEngine::resolve_latest_for_target(
     return true;
 }
 
+/// gh#232 (v2.15.0): the task a resumed child is given.
+static constexpr const char* kResumeAfterCrashTask =
+    "You were interrupted: the process running this task stopped. Continue "
+    "the task from where the conversation leaves off. A tool result marked "
+    "unknown was not re-run; check its effect before repeating that call.";
+
+/**
+ * @brief A call's id and name from its stored JSON (gh#232).
+ * @param call One element of the kCalls array.
+ * @param[out] name Tool name.
+ * @return Call id ("" when absent).
+ * @utility
+ * @version 2.15.0
+ */
+static std::string call_id_and_name(const nlohmann::json& call, std::string& name) {
+    name = call.value("name", "");
+    return call.value("id", "");
+}
+
+/**
+ * @brief The calls of a history's last assistant turn (gh#232).
+ * @param history History.
+ * @param[out] last Index of that turn (history.size() when none).
+ * @return Its kCalls array; empty when it made none.
+ * @utility
+ * @version 2.15.0
+ */
+static nlohmann::json last_turn_calls(const std::vector<Message>& history, size_t& last) {
+    last = history.size();
+    for (size_t i = history.size(); i > 0 && last == history.size(); --i) {
+        if (history[i - 1].role == "assistant") { last = i - 1; }
+    }
+    nlohmann::json calls = nlohmann::json::array();
+    if (last < history.size()) {
+        auto it = history[last].metadata.find(tool_meta::kCalls);
+        if (it != history[last].metadata.end()) {
+            auto parsed = nlohmann::json::parse(it->second, nullptr, false);
+            if (parsed.is_array()) { calls = std::move(parsed); }
+        }
+    }
+    return calls;
+}
+
+/**
+ * @brief A tool result the engine authors, and its POST_TOOL_CALL (v2.15.0).
+ *
+ * For a call the engine answers itself instead of running it: one in flight
+ * at a crash (gh#232, "interrupted"), or one cut off at the output limit
+ * ("rejected_truncated"). The host's POST_TOOL_CALL sees the same text the
+ * model is given.
+ *
+ * @param name Tool name.
+ * @param id Call id.
+ * @param args The call's arguments (JSON).
+ * @param text What the model is told.
+ * @param kind result_kind for the hook.
+ * @return The tool-result message.
+ * @utility
+ * @version 2.15.0
+ */
+Message AgentEngine::synthetic_tool_result(const std::string& name, const std::string& id,
+                                           const nlohmann::json& args, const std::string& text,
+                                           const std::string& kind) const {
+    Message r{"user", text};
+    r.metadata[tool_meta::kName] = name;
+    r.metadata[tool_meta::kCallId] = id;
+    r.metadata["result_kind"] = kind;
+    nlohmann::json post = {{"tool_name", name}, {"tool_call_id", id}, {"arguments", args},
+                           {"result", text}, {"result_kind", kind}, {"elapsed_ms", 0}};
+    char* ignored = nullptr;
+    if (hooks_.fire_post != nullptr) {
+        hooks_.fire_post(hooks_.registry, ENTROPIC_HOOK_POST_TOOL_CALL,
+                         post.dump().c_str(), &ignored);
+    }
+    free(ignored);
+    return r;
+}
+
+/**
+ * @brief Answer the calls of a length-cut generation without running them (v2.15.0).
+ *
+ * A generation stopped at the output limit inside a call parses leniently
+ * into a call with missing or empty arguments. Running it got answers such as
+ * "lesson_id and intent are required" for arguments the model DID write
+ * (a sassafras-class RC trace, 13 cases). The model is told the call was cut
+ * off; the host sees rejected_truncated.
+ *
+ * @param ctx Loop context (results appended).
+ * @param calls The parsed calls.
+ * @req REQ-LOOP-003
+ * @version 2.15.0
+ */
+void AgentEngine::reject_truncated_calls(LoopContext& ctx, const std::vector<ToolCall>& calls) {
+    for (const auto& c : calls) {
+        nlohmann::json args = nlohmann::json::object();
+        for (const auto& [k, v] : c.arguments) { args[k] = v; }
+        logger->warn("[ITER] tool call {} was cut off at the output limit; not run", c.name);
+        ctx.messages.push_back(synthetic_tool_result(
+            c.name, c.id, args,
+            "[tool call cut off: your call to " + c.name + " was cut off at the output "
+            "limit before it closed, so it was NOT run. Send a shorter call: fewer or "
+            "shorter arguments.]",
+            "rejected_truncated"));
+    }
+}
+
+/**
+ * @brief Mark a resumed history's unanswered calls unknown (gh#232). See header.
+ * @param[in,out] history Loaded history.
+ * @return Names of the calls marked.
+ * @utility
+ * @version 2.15.0 [reviewed 2]
+ */
+std::vector<std::string> AgentEngine::mark_unknown_tool_calls(
+        std::vector<Message>& history) const {
+    size_t last = 0;
+    const auto calls = last_turn_calls(history, last);
+    std::vector<std::string> marked;
+    std::set<std::string> answered;
+    for (size_t i = last + 1; history.size() > i; ++i) {
+        auto id = history[i].metadata.find(tool_meta::kCallId);
+        if (id != history[i].metadata.end()) { answered.insert(id->second); }
+    }
+    for (const auto& c : calls) {
+        std::string name;
+        const std::string id = call_id_and_name(c, name);
+        if (answered.count(id) > 0) { continue; }
+        history.push_back(synthetic_tool_result(
+            name, id, c.value("arguments", nlohmann::json{}),
+            "[tool result unknown: " + name + " was in flight when the process "
+            "stopped and was not re-run. Check its effect before repeating it.]",
+            "interrupted"));
+        logger->warn("resume: {} ({}) was in flight at the crash; reported unknown, not re-run",
+                     name, id);
+        marked.push_back(name);
+    }
+    return marked;
+}
+
+/**
+ * @brief Why a delegation cannot be resumed, or "" (gh#232). See header.
+ * @param delegation_id Delegation id.
+ * @param[out] kind Refusal kind.
+ * @return The reason, or "".
+ * @utility
+ * @version 2.15.0
+ */
+std::string AgentEngine::resume_refusal(const std::string& delegation_id, std::string& kind) {
+    std::string raw;
+    const bool found = storage_.load_delegation_with_messages != nullptr
+        && storage_.load_delegation_with_messages(delegation_id.c_str(), raw,
+                                                  storage_.user_data);
+    const auto j = found ? nlohmann::json::parse(raw, nullptr, false) : nlohmann::json{};
+    std::string reason;
+    if (!found || !j.is_object()) {
+        kind = "not_found";
+        reason = "unknown delegation_id, or storage unavailable";
+    } else if (j.value("status", "") == "running") {
+        kind = "running";
+        reason = "delegation is still running (its owning process is alive)";
+    }
+    return reason;
+}
+
+/**
+ * @brief Resume a delegation a crash interrupted (gh#232). See header.
+ * @param delegation_id Delegation id.
+ * @param[out] out Result JSON.
+ * @return true when the child ran.
+ * @req REQ-DELEG-002
+ * @version 2.15.0
+ */
+bool AgentEngine::resume_interrupted_delegation(const std::string& delegation_id,
+                                                nlohmann::json& out) {
+    std::string kind;
+    std::string refusal = resume_refusal(delegation_id, kind);
+    LoopContext root;
+    root.session_key = active_session_key();
+    PendingDelegation pending;
+    pending.resume_from_delegation_id = delegation_id;
+    pending.task = kResumeAfterCrashTask;
+    std::vector<Message> history;
+    if (refusal.empty()) {
+        init_session_conversation(root);
+        if (!resolve_resume_delegation(root, pending, history)) {
+            kind = "not_found";
+            refusal = "could not load the delegation's conversation";
+        }
+    }
+    if (!refusal.empty()) {
+        logger->warn("resume_interrupted_delegation '{}': {}", delegation_id, refusal);
+        out = {{"delegation_id", delegation_id}, {"error", refusal}, {"error_kind", kind}};
+        return false;
+    }
+    const auto unknown = mark_unknown_tool_calls(history);
+    const bool owns_turn = try_begin_turn();
+    auto r = run_pending_delegation(root, pending, std::move(history));
+    if (owns_turn) { end_turn(); }
+    out = {{"delegation_id", delegation_id}, {"target", pending.target},
+           {"success", r.success}, {"summary", r.summary},
+           {"unknown_tool_calls", unknown}};
+    return true;
+}
+
 /**
  * @brief Resolve a resume_delegation request via storage (gh#32, v2.1.6).
  * @param ctx Parent loop context (failure message lands here).
@@ -3446,7 +4249,9 @@ bool AgentEngine::resolve_latest_for_target(
  *         into ctx by push_resume_failure.
  * @req REQ-DELEG-002
  * @req REQ-DELEG-006
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#232): restores call / result metadata from storage.
+ * @version 2.15.0
  */
 bool AgentEngine::resolve_resume_delegation(
         LoopContext& ctx,
@@ -3475,9 +4280,8 @@ bool AgentEngine::resolve_resume_delegation(
     pending.target = target;
     if (j.contains("messages") && j["messages"].is_array()) {
         for (const auto& mj : j["messages"]) {
-            Message m;
-            m.role = mj.value("role", "");
-            m.content = mj.value("content", "");
+            // gh#232 (v2.15.0): calls and results come back as tool turns.
+            Message m = message_from_storage(mj);
             if (!m.role.empty()) {
                 out_history.push_back(std::move(m));
             }
@@ -3500,7 +4304,9 @@ bool AgentEngine::resolve_resume_delegation(
  * @param resume_history  Pre-loaded history (empty for cold delegations).
  * @return DelegationResult from the child loop.
  * @req REQ-DELEG-002
- * @version 2.13.0 [reviewed]
+ *
+ * v2.14.8: the manager wiring is configure_delegation_manager (gh#177).
+ * @version 2.14.8
  */
 DelegationResult AgentEngine::run_pending_delegation(
         LoopContext& ctx,
@@ -3511,14 +4317,7 @@ DelegationResult AgentEngine::run_pending_delegation(
     DelegationManager mgr(run_child_loop_trampoline, this,
                           tier_res_, resolve_session_root(ctx.session_key),
                           sandbox_for_session(ctx.session_key));
-    auto swap = dir_swap_snapshot();  // gh#160
-    mgr.set_dir_swap(swap.first, swap.second);
-    if (storage_.create_delegation != nullptr) {
-        mgr.set_storage(&storage_);
-    }
-    auto cb_snap = delegation_callbacks_snapshot();
-    mgr.set_delegation_callbacks(
-        cb_snap.start, cb_snap.complete, cb_snap.user_data);
+    configure_delegation_manager(mgr);
     if (resume_history.empty()) {
         return mgr.execute_delegation(
             ctx, pending.target, pending.task, max_turns, pending.context);
@@ -3589,6 +4388,16 @@ void AgentEngine::set_dir_swap(ScopedSandbox::SwapDirFn swap_fn,
     std::lock_guard<std::mutex> guard(sandbox_mutex_);
     swap_dir_fn_ = swap_fn;
     swap_dir_data_ = user_data;
+}
+
+/**
+ * @brief Install the todo callbacks for child delegations (gh#177).
+ * @param callbacks Todo callbacks.
+ * @req REQ-DELEG-002
+ * @version 2.14.8
+ */
+void AgentEngine::set_todo_callbacks(const TodoCallbacks& callbacks) {
+    todo_callbacks_ = callbacks;
 }
 
 /**
@@ -3947,6 +4756,78 @@ bool AgentEngine::interrupt_session(const std::string& key) {
 }
 
 /**
+ * @brief Pause one session at its next generation boundary (gh#233).
+ * @param key Session key.
+ * @req REQ-LOOP-009
+ * @version 2.15.0
+ */
+void AgentEngine::pause_session(const std::string& key) {
+    {
+        std::lock_guard<std::mutex> guard(pause_mutex_);
+        paused_sessions_.insert(key);
+    }
+    logger->info("Session '{}' paused (takes effect at its next generation)",
+                 key);
+}
+
+/**
+ * @brief Resume a paused session (gh#233).
+ * @param key Session key.
+ * @return true when it was paused.
+ * @req REQ-LOOP-009
+ * @version 2.15.0
+ */
+bool AgentEngine::resume_session(const std::string& key) {
+    bool was = false;
+    {
+        std::lock_guard<std::mutex> guard(pause_mutex_);
+        was = paused_sessions_.erase(key) > 0;
+    }
+    pause_cv_.notify_all();
+    logger->info("Session '{}' resume: {}", key, was ? "resumed" : "was not paused");
+    return was;
+}
+
+/**
+ * @brief Whether a session is paused (gh#233).
+ * @param key Session key.
+ * @return true while paused.
+ * @utility
+ * @version 2.15.0
+ */
+bool AgentEngine::is_session_paused(const std::string& key) const {
+    std::lock_guard<std::mutex> guard(pause_mutex_);
+    return paused_sessions_.count(key) > 0;
+}
+
+/**
+ * @brief Wait while this run's session is paused (gh#233).
+ *
+ * Polls in 100 ms steps so an interrupt (handle-wide or this run's own)
+ * ends the wait without needing its own notification.
+ *
+ * @param ctx Loop context.
+ * @return true when the wait ended by an interrupt.
+ * @utility
+ * @version 2.15.0
+ */
+bool AgentEngine::wait_while_session_paused(LoopContext& ctx) {
+    std::unique_lock<std::mutex> lock(pause_mutex_);
+    bool logged = false;
+    bool interrupted = false;
+    while (paused_sessions_.count(ctx.session_key) > 0 && !interrupted) {
+        if (!logged) {
+            logger->info("Session '{}' paused at a generation boundary",
+                         ctx.session_key);
+            logged = true;
+        }
+        pause_cv_.wait_for(lock, std::chrono::milliseconds(100));
+        interrupted = interrupt_flag_.load() || run_cancel_flag().load();
+    }
+    return interrupted;
+}
+
+/**
  * @brief Whether a session's in-flight run carries an interrupt (gh#158).
  * @param key Session key.
  * @return true when that run exists and is flagged.
@@ -4129,16 +5010,17 @@ std::string AgentEngine::session_system_prompt(const std::string& session) const
  * mid-session when a later run_turn_as names a different tier (the
  * grammar/samplers still switch; only the prompt persists). See run_turn_as.
  * @param tier Tier whose system prompt to seed.
+ * v2.14.7: reads the tier prompt through tier_system_prompt, which locks.
  * @req REQ-IDEN-001
- * @version 2.14.0
+ * @version 2.14.7
  */
 void AgentEngine::seed_system_prompt_for_tier(const std::string& tier) {
     auto& convo = active_conversation();
     if (!convo.messages.empty()) { return; }
     auto sp = workspace_prompt_for(active_session_key(), tier);
-    auto it = tier_info_.find(tier);
-    if (!sp && it != tier_info_.end() && !it->second.system_prompt.empty()) {
-        sp = it->second.system_prompt;
+    if (!sp) {
+        auto tp = tier_system_prompt(tier);  // locks tier_info_mutex_
+        if (!tp.empty()) { sp = std::move(tp); }
     }
     if (!sp) { sp = system_prompt_copy(); }
     if (sp->empty()) { return; }
@@ -4727,13 +5609,25 @@ ToolExecutorHooks AgentEngine::build_directive_hooks() {
  * @param name Tier name.
  * @param info Context info.
  * @req REQ-IDEN-001
- * @version 2.0.2
+ * @version 2.14.7
  */
 void AgentEngine::set_tier_info(
     const std::string& name,
     const ChildContextInfo& info)
 {
+    std::unique_lock lock(tier_info_mutex_);
     tier_info_[name] = info;
+}
+
+/**
+ * @brief Forget a tier's context info (gh#225).
+ * @param name Tier name.
+ * @req REQ-IDEN-002
+ * @version 2.14.7
+ */
+void AgentEngine::remove_tier_info(const std::string& name) {
+    std::unique_lock lock(tier_info_mutex_);
+    tier_info_.erase(name);
 }
 
 /**
@@ -4741,9 +5635,10 @@ void AgentEngine::set_tier_info(
  * @param name Tier name.
  * @return true if the tier has resolved context info.
  * @req REQ-IDEN-001
- * @version 2.8.0
+ * @version 2.14.7
  */
 bool AgentEngine::has_tier(const std::string& name) const {
+    std::shared_lock lock(tier_info_mutex_);
     return tier_info_.count(name) > 0;
 }
 
@@ -4753,10 +5648,11 @@ bool AgentEngine::has_tier(const std::string& name) const {
  * @return Allowed tools, empty when tier unknown or no filter registered.
  * @req REQ-IDEN-001
  * @req REQ-LOOP-004
- * @version 2.9.19
+ * @version 2.14.7
  */
 std::vector<std::string> AgentEngine::get_tier_allowed_tools(
     const std::string& name) const {
+    std::shared_lock lock(tier_info_mutex_);
     auto it = tier_info_.find(name);
     if (it == tier_info_.end()) { return {}; }
     return it->second.allowed_tools;
@@ -4767,13 +5663,75 @@ std::vector<std::string> AgentEngine::get_tier_allowed_tools(
  * @param name Tier name.
  * @return The tier's system prompt, or "" if unknown.
  * @req REQ-IDEN-001
- * @version 2.8.0
+ * @version 2.14.7
  */
-const std::string& AgentEngine::tier_system_prompt(
+std::string AgentEngine::tier_system_prompt(
     const std::string& name) const {
-    static const std::string kEmpty;
+    std::shared_lock lock(tier_info_mutex_);
     auto it = tier_info_.find(name);
-    return it == tier_info_.end() ? kEmpty : it->second.system_prompt;
+    return it == tier_info_.end() ? std::string{} : it->second.system_prompt;
+}
+
+/**
+ * @brief A tier's settings for one phase (gh#255).
+ * @param tier Tier name.
+ * @param phase Phase name.
+ * @return The phase, or nullopt when the tier does not declare it.
+ * @req REQ-IDEN-004
+ * @version 2.14.8
+ */
+std::optional<PhaseConfig> AgentEngine::resolve_phase(
+    const std::string& tier, const std::string& phase) const {
+    std::shared_lock lock(tier_info_mutex_);
+    std::optional<PhaseConfig> out;
+    auto it = tier_info_.find(tier);
+    if (it != tier_info_.end()) {
+        auto p = it->second.phases.find(phase);
+        if (p != it->second.phases.end()) { out = p->second; }
+    }
+    return out;
+}
+
+/**
+ * @brief The phases a tier declares, sorted (gh#255).
+ * @param tier Tier name.
+ * @return Phase names; empty for an unknown tier or one with none.
+ * @req REQ-IDEN-004
+ * @version 2.14.8
+ */
+std::vector<std::string> AgentEngine::declared_phases(
+    const std::string& tier) const {
+    std::shared_lock lock(tier_info_mutex_);
+    std::vector<std::string> names;
+    auto it = tier_info_.find(tier);
+    if (it != tier_info_.end()) {
+        for (const auto& kv : it->second.phases) { names.push_back(kv.first); }
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+/**
+ * @brief The bash_commands in force for (tier, phase) (gh#257).
+ * @param tier Tier name.
+ * @param phase Active phase.
+ * @return The phase's list when it sets one, else the tier's; nullopt
+ *         when neither declares one.
+ * @req REQ-MCP-028
+ * @version 2.14.8
+ */
+std::optional<std::vector<std::string>> AgentEngine::resolve_bash_commands(
+    const std::string& tier, const std::string& phase) const {
+    std::shared_lock lock(tier_info_mutex_);
+    std::optional<std::vector<std::string>> out;
+    auto it = tier_info_.find(tier);
+    if (it != tier_info_.end()) {
+        auto p = it->second.phases.find(phase);
+        bool phase_sets = p != it->second.phases.end()
+                       && p->second.bash_commands.has_value();
+        out = phase_sets ? p->second.bash_commands : it->second.bash_commands;
+    }
+    return out;
 }
 
 /**
@@ -4811,17 +5769,22 @@ void AgentEngine::set_handoff_rules(
  * @return ChildContextInfo for the named tier, resolved from the
  *         engine's stored tier data; info.valid is false when unknown.
  * @req REQ-IDEN-001
- * @version 2.14.0
+ * @version 2.14.7
  */
 ChildContextInfo AgentEngine::tri_resolve_tier(
     const std::string& name, void* ud) {
     auto* self = static_cast<AgentEngine*>(ud);
-    auto it = self->tier_info_.find(name);
     ChildContextInfo info;
-    if (it == self->tier_info_.end()) {
+    bool known = false;
+    {
+        std::shared_lock lock(self->tier_info_mutex_);
+        auto it = self->tier_info_.find(name);
+        known = it != self->tier_info_.end();
+        if (known) { info = it->second; }
+    }
+    if (!known) {
         info.valid = false;
     } else {
-        info = it->second;
         info.system_prompt = self->workspace_prompt_for(
                                  self->active_session_key(), name)
                                  .value_or(info.system_prompt);
@@ -4835,11 +5798,10 @@ ChildContextInfo AgentEngine::tri_resolve_tier(
  * @param ud AgentEngine pointer.
  * @return true if tier exists.
  * @req REQ-IDEN-001
- * @version 2.0.2
+ * @version 2.14.7
  */
 bool AgentEngine::tri_tier_exists(const std::string& name, void* ud) {
-    auto* self = static_cast<AgentEngine*>(ud);
-    return self->tier_info_.count(name) > 0;
+    return static_cast<AgentEngine*>(ud)->has_tier(name);
 }
 
 /**
@@ -4898,11 +5860,12 @@ static std::string join_csv(const std::vector<std::string>& v) {
  * @param ud Untyped AgentEngine* pointer.
  * @return String value, empty if tier or param unknown.
  * @req REQ-IDEN-001
- * @version 2.9.20
+ * @version 2.14.7
  */
 std::string AgentEngine::tri_get_tier_param(const std::string& name,
     const std::string& param, void* ud) {
     auto* self = static_cast<AgentEngine*>(ud);
+    std::shared_lock lock(self->tier_info_mutex_);
     auto it = self->tier_info_.find(name);
     if (it == self->tier_info_.end()) { return ""; }
     const auto& info = it->second;

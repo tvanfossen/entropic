@@ -19,6 +19,7 @@
 
 #include <entropic/types/config.h>
 #include "../../../src/inference/llama_cpp_sampler.h"
+#include "../../../src/inference/grammar_triggers.h"
 
 #include <llama.h>
 
@@ -109,7 +110,7 @@ ApplyResult apply_grammar_only(llama_sampler* chain, const llama_vocab* vocab) {
 // ── GREEN: a non-empty grammar engages a real constraint ────────────
 SCENARIO("A non-empty GBNF grammar engages a grammar stage that masks "
          "illegal tokens (gh#95 fail-open closed at CPU tier)",
-         "[gh95][grammar][inference][cpu][engagement]")
+         "[gh95][grammar][inference][cpu][engagement][REQ-INFER-006]")
 {
     auto path = find_vocab_gguf("ggml-vocab-llama-bpe.gguf");
     if (!std::filesystem::exists(path)) {
@@ -156,7 +157,7 @@ SCENARIO("A non-empty GBNF grammar engages a grammar stage that masks "
 // ── RED-first control: empty grammar ⇒ NO stage, NO masking ──────────
 SCENARIO("An empty grammar leaves the chain UNCONSTRAINED — the control "
          "that turns RED if grammar gating is bypassed (gh#95)",
-         "[gh95][grammar][inference][cpu][engagement][failure-mode]")
+         "[gh95][grammar][inference][cpu][engagement][failure-mode][REQ-INFER-006]")
 {
     auto path = find_vocab_gguf("ggml-vocab-llama-bpe.gguf");
     if (!std::filesystem::exists(path)) {
@@ -271,10 +272,10 @@ SCENARIO("v2.14.6: a non-lazy tool-call grammar is applied on plain decode, "
             CHECK(s == nullptr);
         }
     }
-    WHEN("the tool grammar is lazy (no trigger patterns are captured)") {
+    WHEN("the tool grammar is lazy but the render gave no trigger") {
         auto s = factory.create(p, {kToolGbnf, true, "("});
         REQUIRE(s != nullptr);
-        THEN("it is not applied") {
+        THEN("it is not applied: with nothing to arm on it could never bind") {
             CHECK_FALSE(chain_has_grammar_stage(chain_of(s)));
         }
     }
@@ -287,4 +288,67 @@ SCENARIO("v2.14.6: a non-lazy tool-call grammar is applied on plain decode, "
             CHECK_FALSE(survives(chain_of(s), om.vocab, open));
         }
     }
+}
+
+// gh#241 (v2.14.8): an AUTO tools turn renders a LAZY grammar (it binds
+// once the model starts a tool call). render_with_tools kept the grammar
+// but dropped its trigger patterns, so plain decode skipped it and the
+// speculative/MTP path armed on nothing: a tool call the model started was
+// not constrained on any path.
+SCENARIO("v2.14.8: a lazy tool-call grammar arms on its trigger on plain decode",
+         "[2.14.8][gh241][grammar][inference][cpu][engagement][REQ-INFER-008]")
+{
+    auto path = find_vocab_gguf("ggml-vocab-llama-bpe.gguf");
+    REQUIRE(std::filesystem::exists(path));
+    VocabOnlyModel om(path);
+    REQUIRE(om.valid());
+    entropic::LlamaCppSamplerFactory factory(nullptr, om.vocab);
+    const llama_token open = one_token(om.vocab, "(");
+    const llama_token x = one_token(om.vocab, "x");
+    REQUIRE(open >= 0);
+    REQUIRE(x >= 0);
+    entropic::GenerationParams p;
+    entropic::ToolCallGrammar tool{kToolGbnf, true, ""};
+    tool.trigger_patterns = {"\\("};  // what a WORD trigger "(" becomes
+    auto s = factory.create(p, tool);
+    REQUIRE(s != nullptr);
+    llama_sampler* chain = chain_of(s);
+    THEN("the grammar stage is in the chain") {
+        REQUIRE(chain_has_grammar_stage(chain));
+    }
+    THEN("before the trigger nothing is constrained") {
+        CHECK(survives(chain, om.vocab, x));
+        CHECK(survives(chain, om.vocab, open));
+    }
+    THEN("once the trigger is generated, the call is constrained") {
+        llama_sampler_accept(chain, open);
+        CHECK(survives(chain, om.vocab, x));
+        CHECK_FALSE(survives(chain, om.vocab, open));
+    }
+}
+
+// gh#241: triggers are stored converted, the way common_sampler_init does it,
+// so both decode paths arm on the same thing.
+SCENARIO("v2.14.8: a render's triggers convert as llama.cpp's sampler converts them",
+         "[2.14.8][gh241][grammar][inference][cpu][REQ-INFER-008]")
+{
+    std::vector<common_grammar_trigger> in = {
+        {COMMON_GRAMMAR_TRIGGER_TYPE_WORD, "<tool_call>(", LLAMA_TOKEN_NULL},
+        {COMMON_GRAMMAR_TRIGGER_TYPE_PATTERN, "\\s*\\{", LLAMA_TOKEN_NULL},
+        {COMMON_GRAMMAR_TRIGGER_TYPE_PATTERN_FULL, "[\\s\\S]*<call>", LLAMA_TOKEN_NULL},
+        {COMMON_GRAMMAR_TRIGGER_TYPE_PATTERN_FULL, "^done$", LLAMA_TOKEN_NULL},
+        {COMMON_GRAMMAR_TRIGGER_TYPE_TOKEN, "", 42},
+    };
+    const auto lists = entropic::lazy_trigger_lists(in);
+    REQUIRE(lists.patterns.size() == 4);
+    CHECK(lists.patterns[0] == regex_escape("<tool_call>("));  // WORD: escaped
+    CHECK(lists.patterns[1] == "\\s*\\{");                   // PATTERN: as is
+    CHECK(lists.patterns[2] == "^[\\s\\S]*<call>$");         // FULL: anchored
+    CHECK(lists.patterns[3] == "^done$");                    // already anchored
+    CHECK(lists.tokens == std::vector<int32_t>{42});
+    const auto back = entropic::to_common_triggers(lists.patterns, lists.tokens);
+    REQUIRE(back.size() == 5);
+    CHECK(back[0].type == COMMON_GRAMMAR_TRIGGER_TYPE_PATTERN);
+    CHECK(back[4].type == COMMON_GRAMMAR_TRIGGER_TYPE_TOKEN);
+    CHECK(back[4].token == 42);
 }

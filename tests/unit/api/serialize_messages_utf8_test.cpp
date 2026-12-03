@@ -57,7 +57,7 @@ Message make_msg(const std::string& role, const char* bytes, size_t len) {
 } // namespace
 
 SCENARIO("serialize_messages does not throw type_error 316 on malformed UTF-8",
-         "[facade][utf8][regression][2.1.1]") {
+         "[facade][utf8][regression][2.1.1][REQ-SAFE-001]") {
     GIVEN("a message containing a lone continuation byte (0xC3 0x28)") {
         // 0xC3 starts a 2-byte sequence; 0x28 ('(') is not a valid
         // continuation byte (must be 0x80..0xBF). Pre-2.1.1 this would
@@ -100,7 +100,7 @@ SCENARIO("serialize_messages does not throw type_error 316 on malformed UTF-8",
 }
 
 SCENARIO("serialize_messages preserves valid UTF-8 verbatim",
-         "[facade][utf8][regression][2.1.1]") {
+         "[facade][utf8][regression][2.1.1][REQ-SAFE-001]") {
     GIVEN("a message containing only well-formed multi-byte UTF-8") {
         // Mix of ASCII, 2-byte (é = 0xC3 0xA9), 3-byte (€ = 0xE2 0x82 0xAC),
         // and 4-byte (𝄞 = 0xF0 0x9D 0x84 0x9E) sequences. Sanitizer must
@@ -121,7 +121,7 @@ SCENARIO("serialize_messages preserves valid UTF-8 verbatim",
 }
 
 SCENARIO("serialize_messages handles a mix of valid and malformed messages",
-         "[facade][utf8][regression][2.1.1]") {
+         "[facade][utf8][regression][2.1.1][REQ-SAFE-001]") {
     GIVEN("a vector containing one clean and one corrupted message") {
         std::vector<Message> messages;
         messages.push_back({{"user"}, "Hello", {}});

@@ -36,7 +36,7 @@ auto logger = entropic::log::get("inference.secondary_loader");
  * @return true on activation success (including the already-loaded
  *         short-circuit); false if the backend failed to activate.
  * @req REQ-INFER-020
- * @version 2.1.11
+ * @version 2.14.7
  */
 bool SecondaryModelLoader::ensure_loaded(
     const std::string& role, const ModelConfig& config) {
@@ -52,6 +52,7 @@ bool SecondaryModelLoader::ensure_loaded(
     }
 
     auto backend = std::make_shared<LlamaCppBackend>();
+    backend->set_hooks(hooks_);  // gh#226 (v2.14.7)
     if (!backend->load_and_activate(config)) {
         logger->error("Failed to activate role '{}' from path: {}",
                       role, new_path);

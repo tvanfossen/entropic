@@ -85,7 +85,7 @@ struct TempDir {
 
 // ── Tests ───────────────────────────────────────────────
 
-TEST_CASE("Execute captures stdout output", "[bash]") {
+TEST_CASE("Execute captures stdout output", "[bash][REQ-MCP-023]") {
     auto server = make_bash_server();
     json args;
     args["command"] = "echo hello";
@@ -94,7 +94,7 @@ TEST_CASE("Execute captures stdout output", "[bash]") {
     REQUIRE(result.find("hello") != std::string::npos);
 }
 
-TEST_CASE("Execute captures stderr output", "[bash]") {
+TEST_CASE("Execute captures stderr output", "[bash][REQ-MCP-023]") {
     auto server = make_bash_server();
     json args;
     args["command"] = "ls /nonexistent_path_xyz";
@@ -103,7 +103,7 @@ TEST_CASE("Execute captures stderr output", "[bash]") {
     REQUIRE_FALSE(result.empty());
 }
 
-TEST_CASE("Execute respects working directory", "[bash]") {
+TEST_CASE("Execute respects working directory", "[bash][REQ-MCP-023]") {
     TempDir tmp;
     {
         std::ofstream f(tmp.path / "sentinel_file.txt");
@@ -118,7 +118,7 @@ TEST_CASE("Execute respects working directory", "[bash]") {
     REQUIRE(result.find("sentinel_file.txt") != std::string::npos);
 }
 
-TEST_CASE("Execute nonexistent command returns error", "[bash]") {
+TEST_CASE("Execute nonexistent command returns error", "[bash][REQ-MCP-023]") {
     auto server = make_bash_server();
     json args;
     args["command"] = "this_command_does_not_exist_xyz";
@@ -130,7 +130,7 @@ TEST_CASE("Execute nonexistent command returns error", "[bash]") {
 // ── v2.3.10: coverage for permission-pattern + accessors ──
 
 TEST_CASE("get_permission_pattern extracts the base command",
-          "[bash][v2.3.10][coverage]") {
+          "[bash][v2.3.10][coverage][REQ-MCP-023]") {
     auto server = make_bash_server();
 
     SECTION("multi-word command — base is the first token") {
@@ -167,7 +167,7 @@ TEST_CASE("load_tool_definition throws when the JSON file is missing",
 }
 
 TEST_CASE("BashServer working_dir setter/getter + timeout accessor",
-          "[bash][v2.3.10][coverage]") {
+          "[bash][v2.3.10][coverage][REQ-MCP-023]") {
     auto server = make_bash_server();
 
     auto initial = server.working_dir();
@@ -305,7 +305,7 @@ std::string timed_run(int timeout_s, const std::string& command,
 
 TEST_CASE("bash: a command that outlives the timeout is killed with its "
           "whole process group, and the model is told why",
-          "[bash][timeout][v2.13.0]") {
+          "[bash][timeout][v2.13.0][REQ-MCP-023]") {
     std::chrono::milliseconds elapsed{0};
     // $$ is the shell's pid, which is also the group id if the command
     // runs in its own group.
@@ -334,7 +334,7 @@ TEST_CASE("bash: a command that outlives the timeout is killed with its "
 }
 
 TEST_CASE("bash: a background child is not left running after the "
-          "command returns", "[bash][timeout][v2.13.0]") {
+          "command returns", "[bash][timeout][v2.13.0][REQ-MCP-023]") {
     std::chrono::milliseconds elapsed{0};
     // Output detached, so the child does not hold the pipe: the call
     // returns at once today and the child keeps running for 30 s.
@@ -351,7 +351,7 @@ TEST_CASE("bash: a background child is not left running after the "
 }
 
 TEST_CASE("bash: a background child holding the output pipe does not hang "
-          "the call", "[bash][timeout][v2.13.0]") {
+          "the call", "[bash][timeout][v2.13.0][REQ-MCP-023]") {
     std::chrono::milliseconds elapsed{0};
     // The child inherits stdout, so the pipe never reaches EOF while it
     // lives: popen's read loop blocked for the child's whole lifetime.
@@ -368,7 +368,7 @@ TEST_CASE("bash: a background child holding the output pipe does not hang "
 }
 
 TEST_CASE("bash: a command inside its limit still reports its own exit code "
-          "and output", "[bash][timeout][v2.13.0]") {
+          "and output", "[bash][timeout][v2.13.0][REQ-MCP-023]") {
     std::chrono::milliseconds elapsed{0};
     auto text = timed_run(10, "echo out; echo err >&2; exit 3", elapsed);
     INFO("result: " << text);

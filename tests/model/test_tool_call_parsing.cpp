@@ -19,7 +19,7 @@ CATCH_REGISTER_LISTENER(ModelTestListener)
 // ── Test 2: Tool Call Parsing ───────────────────────────────
 
 SCENARIO("Model output is correctly parsed into tool calls",
-         "[model][test2]")
+         "[model][test2][REQ-INFER-010]")
 {
     GIVEN("a filesystem tool supplied via params.tools (common_chat)") {
         REQUIRE(g_ctx.initialized);

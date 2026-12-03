@@ -47,7 +47,7 @@ void write_file(const fs::path& p, const std::string& content) {
 }  // namespace
 
 SCENARIO("gh#95: identity grammar: field constrains that tier's output",
-         "[model][gh95]")
+         "[model][gh95][REQ-INFER-007]")
 {
     GIVEN("a tier whose identity frontmatter binds grammar: forcehello") {
         const char* home = std::getenv("HOME");

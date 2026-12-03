@@ -21,7 +21,7 @@ using Catch::Matchers::WithinRel;
 
 // ── First sample ────────────────────────────────────────────
 
-SCENARIO("First sample sets initial EWMA", "[throughput_tracker]") {
+SCENARIO("First sample sets initial EWMA", "[throughput_tracker][REQ-INFER-021]") {
     ThroughputTracker tracker;
 
     GIVEN("an empty ThroughputTracker") {
@@ -42,7 +42,7 @@ SCENARIO("First sample sets initial EWMA", "[throughput_tracker]") {
 
 // ── EWMA smoothing ─────────────────────────────────────────
 
-SCENARIO("Subsequent samples smooth via EWMA", "[throughput_tracker]") {
+SCENARIO("Subsequent samples smooth via EWMA", "[throughput_tracker][REQ-INFER-021]") {
     ThroughputTracker tracker;
     tracker.record(100, 2000);  // 50 tok/s
 
@@ -60,7 +60,7 @@ SCENARIO("Subsequent samples smooth via EWMA", "[throughput_tracker]") {
 
 // ── Degenerate sample filtering ─────────────────────────────
 
-SCENARIO("Degenerate samples are ignored", "[throughput_tracker]") {
+SCENARIO("Degenerate samples are ignored", "[throughput_tracker][REQ-INFER-021]") {
     ThroughputTracker tracker;
     tracker.record(100, 2000);  // 50 tok/s
 
@@ -133,7 +133,7 @@ SCENARIO("predict_ms returns 0 with no data", "[throughput_tracker]") {
 
 // ── recommend_tokens ────────────────────────────────────────
 
-SCENARIO("recommend_tokens with headroom", "[throughput_tracker]") {
+SCENARIO("recommend_tokens with headroom", "[throughput_tracker][REQ-INFER-021]") {
     ThroughputTracker tracker;
     tracker.record(40, 2000);  // 20 tok/s
 
@@ -163,7 +163,7 @@ SCENARIO("recommend_tokens respects floor", "[throughput_tracker]") {
 }
 
 SCENARIO("recommend_tokens returns floor with no data",
-         "[throughput_tracker]") {
+         "[throughput_tracker][REQ-INFER-021]") {
     ThroughputTracker tracker;
 
     WHEN("recommend_tokens is called on empty tracker") {
@@ -197,7 +197,7 @@ SCENARIO("reset clears all data", "[throughput_tracker]") {
 // ── Sustained throughput change ─────────────────────────────
 
 SCENARIO("EWMA adapts to sustained throughput change",
-         "[throughput_tracker]") {
+         "[throughput_tracker][REQ-INFER-021]") {
     ThroughputTracker tracker;
 
     GIVEN("10 samples at 30 tok/s") {
@@ -225,7 +225,7 @@ SCENARIO("EWMA adapts to sustained throughput change",
 // ── Thread safety ───────────────────────────────────────────
 
 SCENARIO("Concurrent record and read are thread-safe",
-         "[throughput_tracker]") {
+         "[throughput_tracker][REQ-INFER-021]") {
     ThroughputTracker tracker;
     constexpr int kIterations = 500;
 

@@ -73,7 +73,7 @@ bool dumps_cleanly(const std::string& content) {
 }  // namespace
 
 SCENARIO("gh#136 sanitized model output is always serializable",
-         "[inference][utf8][gh136][invariant]")
+         "[inference][utf8][gh136][invariant][REQ-SAFE-001]")
 {
     GIVEN("the truncated-codepoint shape from the v2.10.2 report") {
         auto raw = truncated_codepoint();

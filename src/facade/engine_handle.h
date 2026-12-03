@@ -166,6 +166,9 @@ struct entropic_engine {
     // ── Phase 6: Tier metadata (v2.0.4) ───────────────────────
     /// @brief Per-tier allowed_tools from identity frontmatter.
     std::unordered_map<std::string, std::vector<std::string>> tier_allowed_tools;
+    /// @brief Constitution + app context prefix every tier prompt gets;
+    ///        kept so a dynamic identity is built the same way (gh#225).
+    std::string shared_prompt_prefix;
     /// @brief Per-tier validation_rules from identity frontmatter (v2.0.6).
     std::unordered_map<std::string, std::vector<std::string>> tier_validation_rules;
 
@@ -456,11 +459,14 @@ public:
      * @param h Engine handle, possibly null.
      * @param session_key Session this guard claims for (gh#158), and
      *        publishes to this thread for the call's duration (gh#166).
-     * @version 2.13.0
+     *
+     * v2.15.0 (gh#261): also holds the orchestrator for the run TTFT scope.
+     * @version 2.15.0
      */
     explicit HandleTurnGuard(entropic_handle_t h,
                              const char* session_key = nullptr)
         : engine_(h != nullptr ? h->engine.get() : nullptr),
+          orch_(h != nullptr ? h->orchestrator.get() : nullptr),
           log_scope_(h != nullptr ? h->log_id : 0),
           key_(session_key != nullptr ? session_key : ""),
           // gh#166: publish the key to THIS thread for the whole call, so
@@ -485,11 +491,17 @@ public:
      * @return true when this guard now owns the turn; false when another
      *         turn is already in flight on this handle.
      * @req REQ-API-009
-     * @version 2.13.0
+     *
+     * v2.15.0 (gh#261): also starts the session's run TTFT aggregate.
+     * @version 2.15.0
      */
     bool claim() {
         if (!claimed_ && engine_ != nullptr) {
             claimed_ = engine_->try_begin_turn(key_);
+            // gh#261 (v2.15.0): a claimed turn starts the session's run-scoped
+            // TTFT aggregate, so entropic_metrics_json's per-run figures are
+            // exactly this run's.
+            if (claimed_ && orch_ != nullptr) { orch_->begin_run(key_); }
         }
         return claimed_;
     }
@@ -515,20 +527,22 @@ public:
     /**
      * @brief The session this guard claims for.
      * @return Session key; `""` for the default session.
-     * @utility
+     * @req REQ-LOOP-009
      * @version 2.13.0
      */
     const std::string& key() const { return key_; }
 
     /**
      * @brief Whether this guard owns the turn.
-     * @utility
+     * @return true when this guard claimed the session's turn.
+     * @req REQ-LOOP-009
      * @version 2.12.0
      */
     bool claimed() const { return claimed_; }
 
 private:
     entropic::AgentEngine* engine_;
+    entropic::ModelOrchestrator* orch_;  ///< gh#261: run TTFT scope (may be null)
     entropic::log::HandleLogScope log_scope_;
     /// @brief gh#158 (v2.13.0): the session this guard claims and releases.
     /// Claim and release MUST name the same key, which is why the guard

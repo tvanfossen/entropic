@@ -753,6 +753,82 @@ ENTROPIC_EXPORT entropic_error_t entropic_interrupt_session(
     entropic_handle_t handle,
     const char* session_key);
 
+/**
+ * @brief Pause one session at its next generation boundary (gh#233, v2.15.0).
+ *
+ * Pause only, with no preemption. The session's run, now or its next one,
+ * waits before its next generation until entropic_resume_session, or
+ * until it is interrupted (entropic_interrupt_session / entropic_interrupt),
+ * which ends the run. A paused session's KV may be evicted meanwhile, so
+ * resuming can cost a cold prefill. Other sessions are unaffected.
+ *
+ * @param handle Engine handle.
+ * @param session_key Session to pause; NULL or "" = default.
+ * @return ENTROPIC_OK.
+ *         - ENTROPIC_ERROR_INVALID_HANDLE — handle is NULL.
+ *         - ENTROPIC_ERROR_INVALID_STATE — handle is not configured.
+ *
+ * @threadsafety Thread-safe. Designed to be called from another thread.
+ * @req REQ-LOOP-009
+ * @version 2.15.0
+ */
+ENTROPIC_EXPORT entropic_error_t entropic_pause_session(
+    entropic_handle_t handle,
+    const char* session_key);
+
+/**
+ * @brief Resume a paused session (gh#233, v2.15.0).
+ * @param handle Engine handle.
+ * @param session_key Session to resume; NULL or "" = default.
+ * @return ENTROPIC_OK when it was paused.
+ *         - ENTROPIC_ERROR_INVALID_HANDLE — handle is NULL.
+ *         - ENTROPIC_ERROR_INVALID_STATE — handle is not configured.
+ *         - ENTROPIC_ERROR_NOT_RUNNING — that session was not paused.
+ *
+ * @threadsafety Thread-safe.
+ * @req REQ-LOOP-009
+ * @version 2.15.0
+ */
+ENTROPIC_EXPORT entropic_error_t entropic_resume_session(
+    entropic_handle_t handle,
+    const char* session_key);
+
+/**
+ * @brief Resume a delegation a crash interrupted (gh#232, v2.15.0).
+ *
+ * At storage open, delegations whose owning process is gone are marked
+ * 'interrupted'. A row owned by a live process, such as another handle on the
+ * same database, is left alone. One caveat: if the dead owner's PID has been
+ * reused by an unrelated process, the row stays 'running'.
+ *
+ * This resumes one such delegation from its last saved turn (a child is saved
+ * after every iteration, and before its tool calls run), on its own tier.
+ *
+ * A tool call that was in flight at the crash is NOT re-run. The child gets a
+ * result saying the call's outcome is unknown, and POST_TOOL_CALL fires for
+ * it with result_kind "interrupted" so the host can check the side effect.
+ *
+ * @param handle Engine handle (configured, storage enabled).
+ * @param delegation_id Delegation to resume.
+ * @param[out] result_json On success: {delegation_id, target, success,
+ *        summary, unknown_tool_calls}. On refusal: {delegation_id, error,
+ *        error_kind}. Free with entropic_free.
+ * @return ENTROPIC_OK when the child ran.
+ *         - ENTROPIC_ERROR_INVALID_HANDLE — handle is NULL.
+ *         - ENTROPIC_ERROR_INVALID_ARGUMENT — a NULL argument.
+ *         - ENTROPIC_ERROR_INVALID_STATE — handle is not configured.
+ *         - ENTROPIC_ERROR_ALREADY_RUNNING — the delegation is still running.
+ *         - ENTROPIC_ERROR_STORAGE_FAILED — unknown id, or storage is off.
+ *
+ * @threadsafety Runs a child loop on the default session, like a turn.
+ * @req REQ-DELEG-002
+ * @version 2.15.0
+ */
+ENTROPIC_EXPORT entropic_error_t entropic_resume_delegation(
+    entropic_handle_t handle,
+    const char* delegation_id,
+    char** result_json);
+
 /* ── Mid-generation message queue (v2.1.10, gh#40) ────── */
 
 /**
@@ -1161,6 +1237,41 @@ ENTROPIC_EXPORT entropic_error_t entropic_run_session(
     char** result_json);
 
 /**
+ * @brief Run a turn on a session under options (gh#231, v2.15.0).
+ *
+ * options_json holds exactly one of:
+ * - {"grammar": "<GBNF>"}: the generation must match this grammar;
+ * - {"json_schema": {...}}: converted with entropic_json_schema_to_gbnf.
+ *
+ * A grammar-bound run is SINGLE-SHOT (maintainer design): one generation,
+ * sent the grammar and no tools, and its output is the answer, with no
+ * tool parsing and no explicit completion owed. Hooks, session history and
+ * persistence apply as for entropic_run_session. The next ordinary turn is
+ * unconstrained again.
+ *
+ * @param handle Engine handle.
+ * @param session_key Session to run under; NULL or "" = default session.
+ * @param input User input.
+ * @param options_json Options, as above.
+ * @param result_json Out: JSON result, as entropic_run_session (free with
+ *        entropic_free).
+ * @return ENTROPIC_OK on success, the entropic_run_session errors, or
+ *         - ENTROPIC_ERROR_INVALID_ARGUMENT: missing or contradictory
+ *           options, or a grammar / schema that is not valid. Nothing runs,
+ *           and last_error says why.
+ *
+ * @threadsafety As entropic_run_session.
+ * @req REQ-INFER-008
+ * @version 2.15.0
+ */
+ENTROPIC_EXPORT entropic_error_t entropic_run_session_opts(
+    entropic_handle_t handle,
+    const char* session_key,
+    const char* input,
+    const char* options_json,
+    char** result_json);
+
+/**
  * @brief Run a turn on a named session under a named tier (gh#144).
  * @param handle Engine handle.
  * @param session_key Session to run under; NULL or "" = default session.
@@ -1534,6 +1645,55 @@ ENTROPIC_EXPORT entropic_error_t entropic_context_usage(
     size_t* capacity);
 
 /**
+ * @brief Context-window pressure of one session (gh#230, v2.15.0).
+ *
+ * The session-keyed form of entropic_context_usage. The event form is the
+ * ENTROPIC_HOOK_ON_CONTEXT_USAGE info hook, which fires after each
+ * generation and each compaction with the same numbers.
+ *
+ * @param handle Engine handle.
+ * @param session_key Session ("" or NULL = the default session).
+ * @param[out] tokens_used Output: tokens in that session's conversation.
+ * @param[out] capacity Output: the active tier's context_length.
+ * @return ENTROPIC_OK on success.
+ *         - ENTROPIC_ERROR_INVALID_HANDLE — handle is NULL.
+ *         - ENTROPIC_ERROR_INVALID_ARGUMENT — either out pointer is NULL.
+ *         - ENTROPIC_ERROR_INVALID_STATE — no active tier yet.
+ *
+ * @threadsafety Serialized per-handle (api_mutex).
+ * @req REQ-API-005
+ * @version 2.15.0
+ */
+ENTROPIC_EXPORT entropic_error_t entropic_session_context_usage(
+    entropic_handle_t handle,
+    const char* session_key,
+    size_t* tokens_used,
+    size_t* capacity);
+
+/**
+ * @brief Convert a JSON Schema to a GBNF grammar (gh#231, v2.15.0).
+ *
+ * Uses llama.cpp's own converter, so the grammar is what its sampler
+ * expects. Pair it with the per-call "grammar" option of
+ * entropic_run_session_opts to make a final, typed-artifact turn. A
+ * grammar-bound turn cannot make tool calls.
+ *
+ * @param schema_json JSON Schema document as JSON text.
+ * @param[out] gbnf Output: malloc'd GBNF. Caller frees with entropic_free().
+ * @return ENTROPIC_OK on success.
+ *         - ENTROPIC_ERROR_INVALID_ARGUMENT — a NULL argument.
+ *         - ENTROPIC_ERROR_INVALID_CONFIG — unparseable JSON or an
+ *           unsupported schema.
+ *
+ * @threadsafety Thread-safe (no handle).
+ * @req REQ-API-005
+ * @version 2.15.0
+ */
+ENTROPIC_EXPORT entropic_error_t entropic_json_schema_to_gbnf(
+    const char* schema_json,
+    char** gbnf);
+
+/**
  * @brief Save a tier's KV-cache state to a file (gh#23 MVP item 13).
  *
  * Persists the active backend's KV cache (sequence 0) for the named
@@ -1552,15 +1712,16 @@ ENTROPIC_EXPORT entropic_error_t entropic_context_usage(
  *         - ENTROPIC_ERROR_INTERNAL — backend save_state returned false.
  *
  * @par Format
- * Opaque binary blob — bit-for-bit the llama.cpp `llama_state_get_data`
- * output. Not portable across llama.cpp commits OR model files. The
- * caller is responsible for re-loading the same model before
- * `entropic_state_load`.
+ * v2.14.8 (gh#146): a header, then the llama.cpp `llama_state_get_data`
+ * bytes. The header is `ENTROPIC-KV\n`, a little-endian uint32 length, and
+ * JSON naming the tier's model (a GGUF metadata digest), the vendored
+ * llama.cpp revision and the cache types. `entropic_state_load` checks it.
+ * Files written before v2.14.8 carry no header and are refused.
  *
  * @threadsafety Serialized per-handle (api_mutex).
  * @req REQ-API-005
  * @req REQ-ABI-001
- * @version 2.3.25
+ * @version 2.14.8
  */
 ENTROPIC_EXPORT entropic_error_t entropic_state_save(
     entropic_handle_t handle,
@@ -1570,8 +1731,10 @@ ENTROPIC_EXPORT entropic_error_t entropic_state_save(
 /**
  * @brief Restore a tier's KV-cache state from a file (gh#23 MVP item 13).
  *
- * Counterpart to `entropic_state_save`. The model+tier must match the
- * one used at save time (llama.cpp state blobs are not portable).
+ * Counterpart to `entropic_state_save`. v2.14.8 (gh#146): the file's
+ * header must name this tier's model, the same llama.cpp revision and the
+ * same cache types. It is checked before the tier's model is loaded, so a
+ * stale or foreign file is refused without loading anything.
  *
  * @param handle Engine handle.
  * @param tier_name Tier whose backend KV cache to restore.
@@ -1581,13 +1744,15 @@ ENTROPIC_EXPORT entropic_error_t entropic_state_save(
  *         - ENTROPIC_ERROR_INVALID_ARGUMENT — tier_name or path is NULL.
  *         - ENTROPIC_ERROR_INVALID_STATE — tier not active.
  *         - ENTROPIC_ERROR_IO — file read failure or empty file.
- *         - ENTROPIC_ERROR_INTERNAL — backend restore_state returned false
- *           (typically a model/format mismatch with the save site).
+ *         - ENTROPIC_ERROR_STATE_INCOMPATIBLE — no header (saved before
+ *           v2.14.8), or the header names another model, llama.cpp
+ *           revision or cache type; entropic_last_error names the field.
+ *         - ENTROPIC_ERROR_INTERNAL — backend restore_state returned false.
  *
  * @threadsafety Serialized per-handle (api_mutex).
  * @req REQ-API-005
  * @req REQ-ABI-001
- * @version 2.3.25
+ * @version 2.14.8
  */
 ENTROPIC_EXPORT entropic_error_t entropic_state_load(
     entropic_handle_t handle,
@@ -1601,6 +1766,15 @@ ENTROPIC_EXPORT entropic_error_t entropic_state_load(
  * (iterations, tool_calls, tokens_used, errors, duration_ms) and a
  * per_tier object keyed by tier name. Caller must entropic_free(*out).
  *
+ * `generations` holds one record per generation (gh#154); since v2.15.0
+ * each also carries ttft_ms, tier and session (gh#261).
+ *
+ * v2.15.0 (gh#261): `ttft` holds time-to-first-token aggregates, each as
+ * {count, first_ms, mean_ms, max_ms}:
+ * - `ttft.runs[session]`: that session's current or last run (a run starts
+ *   when its turn is claimed);
+ * - `ttft.per_tier[tier]`: since the handle started.
+ *
  * @param handle Engine handle.
  * @param[out] out Output: malloc'd JSON string. Caller frees via entropic_free().
  * @return ENTROPIC_OK on success.
@@ -1610,7 +1784,7 @@ ENTROPIC_EXPORT entropic_error_t entropic_state_load(
  * @threadsafety Thread-safe (read-only).
  * @req REQ-API-008
  * @req REQ-API-005
- * @version 2.0.6-rc16.2
+ * @version 2.15.0
  */
 ENTROPIC_EXPORT entropic_error_t entropic_metrics_json(
     entropic_handle_t handle,
@@ -2814,11 +2988,18 @@ ENTROPIC_EXPORT entropic_error_t entropic_audit_read(
  * @param handle Engine handle.
  * @param config_json Identity configuration as JSON string.
  *        Required fields: "name", "system_prompt", "focus" (array, min 1).
- *        Optional fields: "examples", "grammar_id", "auto_chain",
- *        "allowed_tools", "bash_commands", "mcp_keys", "adapter_path",
- *        "max_output_tokens", "temperature", "repeat_penalty",
- *        "enable_thinking", "interstitial",
- *        "routable", "explicit_completion", "phases".
+ *        Optional fields: "examples", "auto_chain", "allowed_tools"
+ *        (non-empty; omit for every tool), "bash_commands", "mcp_keys"
+ *        ([{"tool_pattern", "level": "READ"|"WRITE"}]), "interstitial",
+ *        "routable", "explicit_completion".
+ *
+ * A dynamic identity runs on `routing.fallback_tier`'s model and sampling.
+ * Since v2.14.7 (gh#225) the sampling and model fields ("grammar_id",
+ * "adapter_path", "max_output_tokens", "temperature", "repeat_penalty",
+ * "enable_thinking", "phases") and any unknown field are refused with
+ * ENTROPIC_ERROR_INVALID_CONFIG and a last_error naming them; before, they
+ * were accepted and ignored. Once created, the identity can be run with
+ * entropic_run_as and the session variants.
  * @return ENTROPIC_OK on success.
  *         - ENTROPIC_ERROR_INVALID_HANDLE — handle is NULL.
  *         - ENTROPIC_ERROR_INVALID_ARGUMENT — config_json is NULL.
@@ -2829,7 +3010,7 @@ ENTROPIC_EXPORT entropic_error_t entropic_audit_read(
  * @threadsafety Serialized per-handle.
  * @req REQ-IDEN-002
  * @req REQ-API-005
- * @version 1.9.6
+ * @version 2.14.7
  */
 ENTROPIC_EXPORT entropic_error_t entropic_create_identity(
     entropic_handle_t handle,
@@ -2840,7 +3021,8 @@ ENTROPIC_EXPORT entropic_error_t entropic_create_identity(
  *
  * @param handle Engine handle.
  * @param name Identity name (null-terminated).
- * @param config_json Full replacement config as JSON string.
+ * @param config_json Full replacement config as JSON string, with the
+ *        fields entropic_create_identity accepts.
  * @return ENTROPIC_OK on success.
  *         - ENTROPIC_ERROR_INVALID_HANDLE — handle is NULL.
  *         - ENTROPIC_ERROR_INVALID_ARGUMENT — name or config_json is NULL.
@@ -2851,7 +3033,7 @@ ENTROPIC_EXPORT entropic_error_t entropic_create_identity(
  * @threadsafety Serialized per-handle.
  * @req REQ-IDEN-002
  * @req REQ-API-005
- * @version 1.9.6
+ * @version 2.14.7
  */
 ENTROPIC_EXPORT entropic_error_t entropic_update_identity(
     entropic_handle_t handle,
@@ -2873,14 +3055,57 @@ ENTROPIC_EXPORT entropic_error_t entropic_update_identity(
  * @threadsafety Serialized per-handle.
  * @req REQ-IDEN-002
  * @req REQ-API-005
- * @version 1.9.6
+ * @version 2.14.7
  */
 ENTROPIC_EXPORT entropic_error_t entropic_destroy_identity(
     entropic_handle_t handle,
     const char* name);
 
 /**
+ * @brief Re-read the static identity files and the constitution (gh#234, v2.15.0).
+ *
+ * Maintainer design:
+ * - A reload applies to NEW sessions only. Sessions in progress keep the
+ *   system prompt they started with. One edge: a delegation child or
+ *   pipeline stage created AFTER the reload starts a new conversation, so
+ *   it gets the reloaded tier prompt, even inside an older session.
+ * - The files are validated first. If one fails to load, nothing changes,
+ *   and the call returns ENTROPIC_ERROR_INVALID_CONFIG with last_error
+ *   naming the file.
+ * - What reloads: identity prompt text, the constitution and app context,
+ *   focus/examples, allowed_tools, bash_commands, phases, loop limits and
+ *   explicit_completion.
+ * - What does not: model, placement and sampler settings, which the
+ *   orchestrator reads at configure time; those need a new handle.
+ *
+ * @param handle Engine handle.
+ * @return ENTROPIC_OK on success.
+ *         - ENTROPIC_ERROR_INVALID_HANDLE — handle is NULL.
+ *         - ENTROPIC_ERROR_INVALID_STATE — handle is not configured.
+ *         - ENTROPIC_ERROR_INVALID_CONFIG — a file failed to load; the old
+ *           configuration is kept.
+ *
+ * @threadsafety Serialized per-handle (api_mutex).
+ * @req REQ-IDEN-002
+ * @version 2.15.0
+ */
+ENTROPIC_EXPORT entropic_error_t entropic_reload_identities(
+    entropic_handle_t handle);
+
+/**
  * @brief Get identity configuration as JSON by name.
+ *
+ * v2.15.0 (gh#262): a read-only view a host can show. Fields:
+ * - name, system_prompt (full text), origin ("static"|"dynamic");
+ * - focus and examples (the role);
+ * - allowed_tools, bash_commands, grammar_id, auto_chain;
+ * - routable, interstitial, explicit_completion;
+ * - max_iterations and max_tool_calls_per_turn (-1 = global);
+ * - max_output_tokens, temperature and enable_thinking;
+ * - phases: an object of phase name to the fields that phase sets;
+ * - tier: {model, require_tool_call}, present only when a model tier of the
+ *   same name is configured.
+ * Before 2.15.0 only name, system_prompt and origin were returned.
  *
  * @param handle Engine handle.
  * @param name Identity name (null-terminated).
@@ -2891,7 +3116,7 @@ ENTROPIC_EXPORT entropic_error_t entropic_destroy_identity(
  * @req REQ-IDEN-002
  * @req REQ-API-008
  * @req REQ-API-005
- * @version 1.9.6
+ * @version 2.15.0
  *
  * @par Memory ownership
  * Caller must free returned string with entropic_free().

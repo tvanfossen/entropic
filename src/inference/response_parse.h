@@ -78,6 +78,28 @@ bool calls_satisfy_schema(const std::vector<ToolCall>& calls,
                           const std::string& tools_json);
 
 /**
+ * @brief Choose between a schema-incomplete template parse and the adapter's.
+ *
+ * gh#222 (v2.14.7). An incomplete template parse falls back to the adapter,
+ * which recovers what common_chat's PEG parser dropped. When the adapter
+ * does no better (no calls, or the argument is missing there too), the model
+ * really omitted it, and the template's call is kept: the tool executor then
+ * returns "Missing required argument: X" to the model, which can fix it.
+ * Discarding the call left an empty turn and a nudge that said nothing about
+ * what was wrong.
+ *
+ * @param templ The template parse, or nullptr when none ran.
+ * @param adapter_out The adapter's parse (or the raw text, with no adapter).
+ * @param tools_json Staged MCP tool defs.
+ * @return The adapter's result when it has schema-complete calls or there is
+ *         no template call to keep; otherwise the template's result.
+ * @version 2.14.7
+ */
+ParsedModelResponse prefer_complete_calls(const ParsedModelResponse* templ,
+                                          ParsedModelResponse adapter_out,
+                                          const std::string& tools_json);
+
+/**
  * @brief Parse a raw emission: template first, adapter second.
  *
  * @param llama Backend, or nullptr when not llama.cpp-backed.

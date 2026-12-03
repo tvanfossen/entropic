@@ -23,6 +23,8 @@ target_link_libraries(entropic-tests PRIVATE
 # v1.8.1: Config + Prompts tests
 add_executable(entropic-config-tests
     config/bundled_models_test.cpp
+    # v2.14.7 (gh#184): a truncated model file is never taken as installed.
+    config/download_verdict_test.cpp
     config/validate_test.cpp
     config/loader_test.cpp
     config/app_context_content_test.cpp
@@ -40,6 +42,7 @@ add_executable(entropic-config-tests
 
 target_include_directories(entropic-config-tests PRIVATE
     ${PROJECT_SOURCE_DIR}/src/config
+    ${PROJECT_SOURCE_DIR}/src/cli  # v2.14.7: download_verdict.h
 )
 
 target_link_libraries(entropic-config-tests PRIVATE
@@ -88,6 +91,10 @@ add_executable(entropic-inference-tests
     inference/tier_grammar_gate_test.cpp
     inference/empty_content_diagnosis_test.cpp
     inference/vram_footprint_test.cpp
+    # v2.14.7 (gh#235): KV priced from the attention shape.
+    inference/kv_shape_test.cpp
+    # v2.14.7 (gh#235): an MTP tier loads without CPU weight repacking.
+    inference/mtp_repack_test.cpp
     # gh#136 (v2.10.4): 316 sanitized at INGRESS, not per-egress-site.
     inference/utf8_ingress_invariant_test.cpp
     # gh#134/gh#58 (v2.10.4): the new per-turn staged backend state must be
@@ -97,6 +104,7 @@ add_executable(entropic-inference-tests
     inference/generation_params_test.cpp
     inference/prompt_cache_test.cpp
     inference/warm_keep_util_test.cpp
+    inference/special_text_test.cpp
     # gh#144 (v2.12.0): pure session-pool geometry derivation.
     inference/session_pool_util_test.cpp
     # gh#158 (v2.13.0): a batch must not wipe another session's KV.
@@ -113,6 +121,7 @@ add_executable(entropic-inference-tests
     inference/expert_offload_test.cpp
     # v2.13.1: gpu_layers auto derives a placement from the GGUF shape.
     inference/auto_placement_test.cpp
+    inference/thinking_guard_test.cpp
     # gh#149 (v2.13.0): the REPORTING side of that same policy — a model
     # test's SKIP text must name the rule that actually fired. Pure string
     # mapping over tests/model/model_skip_reason.h, so it runs on CPU with
@@ -163,9 +172,12 @@ add_executable(entropic-inference-tests
     # SKIP on CI. Links `llama` (already linked) + uses ENTROPIC_SOURCE_DIR.
     inference/grammar_engagement_test.cpp
     # v2.14.6: Gemma 4 REQUIRED root-rule patch (pure string function).
-    inference/gemma4_required_grammar_test.cpp
     # v2.14.6: an unreadable Gemma 4 call span is never silently dropped.
     inference/gemma4_dropped_tool_text_test.cpp
+    # v2.14.7 (gh#222): a call missing a required argument is kept.
+    inference/response_parse_prefer_test.cpp
+    # v2.14.7 (gh#228): physical-core thread defaults, batch threads set.
+    inference/cpu_threads_test.cpp
     # v2.3.10: REAL llama.cpp paths for LlamaCppTokenizer + do_load /
     # do_unload using vocab-only ggml-vocab-*.gguf fixtures (CPU-only,
     # sub-100MB). Pushes llama_cpp_tokenizer.cpp 0% → ~100% and the
@@ -179,6 +191,7 @@ add_executable(entropic-inference-tests
     # in llama_cpp_backend.cpp that vocab-only smoke can't reach.
     # WARN-skips when the model is absent so the suite still runs.
     inference/backend_real_model_smoke_test.cpp
+    inference/mmproj_mismatch_test.cpp  # gh#240 (v2.15.0): real GGUF + mmproj
 )
 
 target_include_directories(entropic-inference-tests PRIVATE
@@ -420,6 +433,14 @@ add_executable(entropic-mcp-tests
     # gh#158 (v2.13.0): the root lock's owner / shared / exclusive rules
     mcp/tool_root_lock_test.cpp
     mcp/tool_calling_loop_test.cpp
+    # v2.14.7: ON_COMPLETE rejection through the registry reaches the model.
+    mcp/complete_rejection_loop_test.cpp
+    # v2.14.7 (gh#253): every emitted directive reaches its handler.
+    mcp/directive_wiring_test.cpp
+    # v2.14.8 (gh#255): the active phase reaches the generation.
+    mcp/phase_apply_test.cpp
+    # v2.14.8 (gh#257): bash_commands is enforced at dispatch.
+    mcp/bash_commands_test.cpp
     # Per-server behavioral tests
     mcp/servers/filesystem_test.cpp
     # gh#203 (v2.14.0): outputSchema contract tests.
@@ -499,6 +520,7 @@ add_dependencies(entropic-mcp-tests
 
 target_include_directories(entropic-mcp-tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/src/mcp   # gh#257: bash_allowlist.h
 )
 
 # Pass source-tree data dir for tool JSON resolution in tests
@@ -537,6 +559,10 @@ if(ENTROPIC_STORAGE_SQLITE)
 
     # database_test.cpp uses sqlite3 API directly for stmt binding
     target_link_libraries(entropic-storage-tests PRIVATE SQLite::SQLite3)
+    # v2.14.7 (gh#224): the header-only storage serializer the engine writes
+    # with, round-tripped through the real backend.
+    target_include_directories(entropic-storage-tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/core)
 endif()
 
 # v1.8.9: C API stabilization tests
@@ -604,12 +630,17 @@ add_executable(entropic-api-tests
     api/bridge_release_tool_test.cpp
     # gh#211 (v2.14.4): workspace_roots allowlist.
     api/workspace_roots_test.cpp
+    # v2.14.8 (gh#213): every bundled identity can finish a turn.
+    api/bundled_completion_test.cpp
+    # v2.14.8 (gh#146): saved KV state carries and checks a header.
+    api/state_header_test.cpp
 )
 
 # v2.1.1 (#3): serialize_messages_utf8_test.cpp #includes the private
 # json_serializers.h header from src/facade.
 target_include_directories(entropic-api-tests PRIVATE
     ${PROJECT_SOURCE_DIR}/src/facade
+    ${PROJECT_SOURCE_DIR}/src/core   # gh#213: completion_gate.h
 )
 
 # v2.1.2 (#4): api_version_test.cpp reads the repo-root VERSION file at
@@ -695,4 +726,20 @@ catch_discover_tests(entropic-api-tests)
 catch_discover_tests(entropic-identity-tests)
 if(ENTROPIC_STORAGE_SQLITE)
     catch_discover_tests(entropic-storage-tests)
+endif()
+
+# ── Python lane (v2.14.8, user decision 2026-11-26) ─────────────────
+# The Python tests (bindings generator, ABI manifest, pythonic facade,
+# install-engine) ran in no gate. One ctest entry runs them with the
+# project venv, so `inv test` (pre-commit) and CI both do. A missing venv
+# is a FAILING test naming the problem, never a skip.
+set(ENTROPIC_VENV_PYTHON "${PROJECT_SOURCE_DIR}/.venv/bin/python")
+if(EXISTS "${ENTROPIC_VENV_PYTHON}")
+    add_test(NAME python/pytest
+        COMMAND "${ENTROPIC_VENV_PYTHON}" -m pytest -q -p no:cacheprovider
+                "${PROJECT_SOURCE_DIR}/tests/unit"
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+else()
+    add_test(NAME python/pytest
+        COMMAND sh -c "echo 'python/pytest: ${ENTROPIC_VENV_PYTHON} not found; create the venv (pip install -e .[dev])'; exit 1")
 endif()

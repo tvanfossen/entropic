@@ -35,10 +35,14 @@ public:
      * @brief Construct with repo directory and data dir.
      * @param repo_dir Repository root directory.
      * @param data_dir Path to bundled data directory.
-     * @version 1.8.5
+     * @param timeout_seconds v2.14.8 (gh#140): per-command wall-clock limit
+     *        (`mcp.git.timeout_seconds`); the command's process group is
+     *        killed when it runs out.
+     * @version 2.14.8
      */
     GitServer(const std::filesystem::path& repo_dir,
-              const std::string& data_dir);
+              const std::string& data_dir,
+              int timeout_seconds = 60);
 
     ~GitServer() override;
 
@@ -57,6 +61,14 @@ public:
      */
     const std::filesystem::path& repo_dir() const;
 
+    /**
+     * @brief Per-command wall-clock limit (gh#140).
+     * @return Seconds.
+     * @utility
+     * @version 2.14.8
+     */
+    int timeout_seconds() const { return timeout_seconds_; }
+
 private:
     /**
      * @brief Construct the eight git tool instances (ctor step 1).
@@ -74,6 +86,7 @@ private:
     void register_git_tools();
 
     std::filesystem::path repo_dir_; ///< Repository root
+    int timeout_seconds_ = 60;       ///< gh#140: per-command limit
 
     std::unique_ptr<GitStatusTool> status_;
     std::unique_ptr<GitDiffTool> diff_;

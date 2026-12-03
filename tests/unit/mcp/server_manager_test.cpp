@@ -74,7 +74,7 @@ TEST_CASE("Register builtin server", "[server_manager]") {
     REQUIRE(j[0]["name"] == "ping.ping");
 }
 
-TEST_CASE("Tool routing", "[server_manager]") {
+TEST_CASE("Tool routing", "[server_manager][REQ-MCP-007]") {
     PermissionsConfig perms;
     ServerManager mgr(perms, "/tmp");
     mgr.register_server(std::make_unique<PingServer>());
@@ -85,7 +85,7 @@ TEST_CASE("Tool routing", "[server_manager]") {
     REQUIRE(j["result"] == "pong");
 }
 
-TEST_CASE("Unknown server returns error", "[server_manager]") {
+TEST_CASE("Unknown server returns error", "[server_manager][REQ-MCP-002][REQ-MCP-007]") {
     PermissionsConfig perms;
     ServerManager mgr(perms, "/tmp");
     mgr.initialize();
@@ -96,7 +96,7 @@ TEST_CASE("Unknown server returns error", "[server_manager]") {
     REQUIRE(r.find("Error") != std::string::npos);
 }
 
-TEST_CASE("Permission denied blocks execution", "[server_manager]") {
+TEST_CASE("Permission denied blocks execution", "[server_manager][REQ-MCP-002][REQ-MCP-009]") {
     PermissionsConfig perms;
     perms.deny.push_back("ping.*");
     ServerManager mgr(perms, "/tmp");
@@ -112,7 +112,7 @@ TEST_CASE("Permission denied blocks execution", "[server_manager]") {
 // ── v2.3.10: coverage for accessors + prefix/local-name + args_to_pattern ──
 
 TEST_CASE("server_names returns the registered server list",
-          "[server_manager][v2.3.10][coverage]") {
+          "[server_manager][v2.3.10][coverage][REQ-MCP-007]") {
     PermissionsConfig perms;
     ServerManager mgr(perms, "/tmp");
     mgr.register_server(std::make_unique<PingServer>());
@@ -123,7 +123,7 @@ TEST_CASE("server_names returns the registered server list",
 }
 
 TEST_CASE("get_server returns nullptr for unknown server name",
-          "[server_manager][v2.3.10][coverage]") {
+          "[server_manager][v2.3.10][coverage][REQ-MCP-007]") {
     PermissionsConfig perms;
     ServerManager mgr(perms, "/tmp");
     mgr.register_server(std::make_unique<PingServer>());
@@ -133,7 +133,7 @@ TEST_CASE("get_server returns nullptr for unknown server name",
 }
 
 TEST_CASE("get_tool_schema returns the registered tool's schema",
-          "[server_manager][v2.3.10][coverage]") {
+          "[server_manager][v2.3.10][coverage][REQ-MCP-008]") {
     PermissionsConfig perms;
     ServerManager mgr(perms, "/tmp");
     mgr.register_server(std::make_unique<PingServer>());
@@ -146,7 +146,7 @@ TEST_CASE("get_tool_schema returns the registered tool's schema",
 }
 
 TEST_CASE("get_tool_schema returns empty for unknown tool",
-          "[server_manager][v2.3.10][coverage][failure-mode]") {
+          "[server_manager][v2.3.10][coverage][failure-mode][REQ-MCP-008]") {
     PermissionsConfig perms;
     ServerManager mgr(perms, "/tmp");
     mgr.register_server(std::make_unique<PingServer>());
@@ -165,7 +165,7 @@ TEST_CASE("set_mcp_config does not throw on a default-constructed config",
 }
 
 TEST_CASE("get_required_access_level returns a typed access level",
-          "[server_manager][v2.3.10][coverage]") {
+          "[server_manager][v2.3.10][coverage][REQ-MCP-011]") {
     PermissionsConfig perms;
     ServerManager mgr(perms, "/tmp");
     mgr.register_server(std::make_unique<PingServer>());
@@ -178,7 +178,7 @@ TEST_CASE("get_required_access_level returns a typed access level",
 }
 
 TEST_CASE("interrupt_external_tools is safe with no external connections",
-          "[server_manager][v2.3.10][coverage][failure-mode]") {
+          "[server_manager][v2.3.10][coverage][failure-mode][REQ-MCP-025]") {
     PermissionsConfig perms;
     ServerManager mgr(perms, "/tmp");
 
@@ -189,7 +189,7 @@ TEST_CASE("interrupt_external_tools is safe with no external connections",
 // ── v2.3.10: cover public delegation accessors + unknown-prefix fallbacks ──
 
 TEST_CASE("get_permission_pattern delegates to server when prefix is known",
-          "[server_manager][v2.3.10][coverage]") {
+          "[server_manager][v2.3.10][coverage][REQ-MCP-009]") {
     PermissionsConfig perms;
     ServerManager mgr(perms, "/tmp");
     mgr.register_server(std::make_unique<PingServer>());
@@ -210,7 +210,7 @@ TEST_CASE("get_permission_pattern delegates to server when prefix is known",
 }
 
 TEST_CASE("is_explicitly_allowed checks the permission allow-list",
-          "[server_manager][v2.3.10][coverage]") {
+          "[server_manager][v2.3.10][coverage][REQ-MCP-009]") {
     PermissionsConfig perms;
     perms.allow.push_back("ping.ping:*");
     ServerManager mgr(perms, "/tmp");
@@ -221,7 +221,7 @@ TEST_CASE("is_explicitly_allowed checks the permission allow-list",
 }
 
 TEST_CASE("add_permission inserts a runtime allow pattern",
-          "[server_manager][v2.3.10][coverage]") {
+          "[server_manager][v2.3.10][coverage][REQ-MCP-009]") {
     PermissionsConfig perms;
     ServerManager mgr(perms, "/tmp");
     mgr.register_server(std::make_unique<PingServer>());
@@ -232,7 +232,7 @@ TEST_CASE("add_permission inserts a runtime allow pattern",
 }
 
 TEST_CASE("skip_duplicate_check delegates and falls back to false",
-          "[server_manager][v2.3.10][coverage]") {
+          "[server_manager][v2.3.10][coverage][REQ-MCP-015]") {
     PermissionsConfig perms;
     ServerManager mgr(perms, "/tmp");
     mgr.register_server(std::make_unique<PingServer>());
@@ -251,7 +251,7 @@ TEST_CASE("skip_duplicate_check delegates and falls back to false",
 }
 
 TEST_CASE("get_required_access_level falls back to WRITE for unknown tool",
-          "[server_manager][v2.3.10][coverage]") {
+          "[server_manager][v2.3.10][coverage][REQ-MCP-011]") {
     PermissionsConfig perms;
     ServerManager mgr(perms, "/tmp");
     mgr.register_server(std::make_unique<PingServer>());
@@ -308,7 +308,7 @@ public:
 };
 
 TEST_CASE("gh#160: set_working_dir_all moves every in-process server",
-          "[server_manager][gh160][v2.13.0]") {
+          "[server_manager][gh160][v2.13.0][REQ-DELEG-005]") {
     PermissionsConfig perms;
     perms.allow = {"*"};
     ServerManager mgr(perms, "/tmp");
@@ -328,7 +328,7 @@ TEST_CASE("gh#160: set_working_dir_all moves every in-process server",
 }
 
 TEST_CASE("gh#160: only an explicit readOnlyHint counts as read-only",
-          "[server_manager][gh160][v2.13.0]") {
+          "[server_manager][gh160][v2.13.0][REQ-DELEG-005]") {
     const std::string tools = R"([
         {"name": "clew.dossier", "annotations": {"readOnlyHint": true}},
         {"name": "clew.refresh", "annotations": {"readOnlyHint": false}},

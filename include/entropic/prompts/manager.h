@@ -85,6 +85,10 @@ struct IdentityFrontmatter {
     bool interstitial = false;                 ///< Interstitial role
     bool routable = true;                      ///< Visible to router
     std::optional<bool> explicit_completion;   ///< Requires explicit completion; nullopt = derive from auto_chain (gh#117)
+    /// @brief Force a tool-call grammar for this tier (gh#259, v2.15.0).
+    /// nullopt = the tier config decides. When set it wins over the tier
+    /// config's require_tool_call, like the other identity fields (gh#86).
+    std::optional<bool> require_tool_call;
     std::vector<std::string> validation_rules; ///< Per-identity constitutional rules (v2.0.6)
     bool relay_single_delegate = false;        ///< Skip re-synthesis when single delegate returns (v2.0.11)
     int max_iterations = -1;                   ///< Per-identity loop iteration cap; -1 = use global (E6)

@@ -187,7 +187,7 @@ mock_llama::VocabAttrs default_attrs() {
 } // anonymous namespace
 
 TEST_CASE("speculative compat: matching pair returns compatible",
-          "[speculative][compat]") {
+          "[speculative][compat][REQ-INFER-016]") {
     mock_llama::reset();
     mock_llama::register_model(TARGET, VT, default_attrs());
     mock_llama::register_model(DRAFT, VD, default_attrs());
@@ -209,7 +209,7 @@ TEST_CASE("speculative compat: null handles rejected",
 }
 
 TEST_CASE("speculative compat: recurrent target is rejected",
-          "[speculative][compat][recurrent]") {
+          "[speculative][compat][recurrent][REQ-INFER-016]") {
     mock_llama::reset();
     mock_llama::register_model(
         TARGET, VT, default_attrs(), /*recurrent=*/true);
@@ -240,7 +240,7 @@ TEST_CASE("speculative compat: hybrid target is rejected "
 }
 
 TEST_CASE("speculative compat: vocab type mismatch rejected",
-          "[speculative][compat]") {
+          "[speculative][compat][REQ-INFER-016]") {
     mock_llama::reset();
     auto a = default_attrs();
     auto b = default_attrs();
@@ -253,7 +253,7 @@ TEST_CASE("speculative compat: vocab type mismatch rejected",
 }
 
 TEST_CASE("speculative compat: BOS mismatch rejected",
-          "[speculative][compat]") {
+          "[speculative][compat][REQ-INFER-016]") {
     mock_llama::reset();
     auto a = default_attrs();
     auto b = default_attrs();
@@ -279,7 +279,7 @@ TEST_CASE("speculative compat: BOS-add behavior mismatch rejected",
 }
 
 TEST_CASE("speculative compat: EOS mismatch rejected",
-          "[speculative][compat]") {
+          "[speculative][compat][REQ-INFER-016]") {
     mock_llama::reset();
     auto a = default_attrs();
     auto b = default_attrs();
@@ -304,7 +304,7 @@ TEST_CASE("speculative compat: vocab size delta within tolerance",
 }
 
 TEST_CASE("speculative compat: vocab size delta over tolerance rejected",
-          "[speculative][compat]") {
+          "[speculative][compat][REQ-INFER-016]") {
     mock_llama::reset();
     auto a = default_attrs();
     auto b = default_attrs();
@@ -331,7 +331,7 @@ TEST_CASE("speculative compat: token text mismatch rejected",
 }
 
 TEST_CASE("speculative compat: token text in skipped range ignored",
-          "[speculative][compat]") {
+          "[speculative][compat][REQ-INFER-016]") {
     mock_llama::reset();
     auto a = default_attrs();
     auto b = default_attrs();

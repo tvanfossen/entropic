@@ -5,9 +5,14 @@
  * @version 1.8.8
  */
 
+#include <sqlite3.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <catch2/catch_test_macros.hpp>
 #include <entropic/storage/backend.h>
 #include <nlohmann/json.hpp>
+
+#include "message_json.h"
 
 #include <filesystem>
 #include <string>
@@ -43,7 +48,7 @@ struct TempStorage {
 };
 
 SCENARIO("Create conversation returns valid UUID",
-         "[storage][backend]") {
+         "[storage][backend][REQ-STOR-003]") {
     GIVEN("An initialized storage backend") {
         TempStorage t;
 
@@ -61,7 +66,7 @@ SCENARIO("Create conversation returns valid UUID",
 }
 
 SCENARIO("Save and load conversation round-trips",
-         "[storage][backend]") {
+         "[storage][backend][REQ-STOR-003]") {
     GIVEN("A conversation with saved messages") {
         TempStorage t;
         auto conv_id = t.storage.create_conversation("Round-trip test");
@@ -90,7 +95,7 @@ SCENARIO("Save and load conversation round-trips",
 }
 
 SCENARIO("List conversations with pagination",
-         "[storage][backend]") {
+         "[storage][backend][REQ-STOR-003]") {
     GIVEN("Multiple conversations") {
         TempStorage t;
         t.storage.create_conversation("Conv 1");
@@ -120,7 +125,7 @@ SCENARIO("List conversations with pagination",
 }
 
 SCENARIO("Delete conversation cascades",
-         "[storage][backend]") {
+         "[storage][backend][REQ-STOR-003]") {
     GIVEN("A conversation with messages") {
         TempStorage t;
         auto conv_id = t.storage.create_conversation("To delete");
@@ -140,7 +145,7 @@ SCENARIO("Delete conversation cascades",
 }
 
 SCENARIO("Update conversation title",
-         "[storage][backend]") {
+         "[storage][backend][REQ-STOR-003]") {
     GIVEN("An existing conversation") {
         TempStorage t;
         auto conv_id = t.storage.create_conversation("Old Title");
@@ -159,7 +164,7 @@ SCENARIO("Update conversation title",
 }
 
 SCENARIO("FTS5 search returns results with snippets",
-         "[storage][backend]") {
+         "[storage][backend][REQ-STOR-004]") {
     GIVEN("A conversation with searchable messages") {
         TempStorage t;
         auto conv_id = t.storage.create_conversation("Searchable");
@@ -183,7 +188,7 @@ SCENARIO("FTS5 search returns results with snippets",
     }
 }
 
-SCENARIO("Delegation lifecycle", "[storage][backend]") {
+SCENARIO("Delegation lifecycle", "[storage][backend][REQ-STOR-005]") {
     GIVEN("A parent conversation") {
         TempStorage t;
         auto parent_id = t.storage.create_conversation("Parent");
@@ -230,7 +235,7 @@ SCENARIO("Delegation lifecycle", "[storage][backend]") {
 }
 
 SCENARIO("create_delegation refuses empty parent (gh#48)",
-         "[storage][backend][gh48]") {
+         "[storage][backend][gh48][REQ-STOR-005]") {
     GIVEN("a storage backend with NO parent conversation") {
         TempStorage t;
         WHEN("create_delegation is called with an empty parent_id") {
@@ -252,7 +257,7 @@ SCENARIO("create_delegation refuses empty parent (gh#48)",
     }
 }
 
-SCENARIO("Compaction snapshot saved", "[storage][backend]") {
+SCENARIO("Compaction snapshot saved", "[storage][backend][REQ-STOR-003]") {
     GIVEN("A conversation") {
         TempStorage t;
         auto conv_id = t.storage.create_conversation("Compaction test");
@@ -271,7 +276,7 @@ SCENARIO("Compaction snapshot saved", "[storage][backend]") {
     }
 }
 
-SCENARIO("Storage statistics", "[storage][backend]") {
+SCENARIO("Storage statistics", "[storage][backend][REQ-STOR-004]") {
     GIVEN("A storage with conversations and messages") {
         TempStorage t;
         auto id1 = t.storage.create_conversation("Conv 1");
@@ -299,7 +304,7 @@ SCENARIO("Storage statistics", "[storage][backend]") {
 // ── v2.3.10: coverage for delegation lookup + search ──
 
 SCENARIO("get_delegation_by_id retrieves a single delegation row",
-         "[storage][backend][v2.3.10][coverage]") {
+         "[storage][backend][v2.3.10][coverage][REQ-STOR-005]") {
     TempStorage t;
     auto parent = t.storage.create_conversation("parent-2310");
     std::string del_id, child;
@@ -330,7 +335,7 @@ SCENARIO("get_delegation_by_id retrieves a single delegation row",
 }
 
 SCENARIO("search_delegations finds completed rows by substring",
-         "[storage][backend][v2.3.10][coverage]") {
+         "[storage][backend][v2.3.10][coverage][REQ-STOR-005]") {
     TempStorage t;
     auto parent = t.storage.create_conversation("search-parent");
     std::string del_id, child;
@@ -387,7 +392,7 @@ SCENARIO("search_delegations finds completed rows by substring",
 
 SCENARIO("gh#112/gh#113: get_delegation_by_id sanitizes invalid UTF-8 in "
          "result_summary at the storage read boundary (v2.9.9 permanent fix)",
-         "[storage][backend][gh112][gh113][utf8][regression][2.9.9]") {
+         "[storage][backend][gh112][gh113][utf8][regression][2.9.9][REQ-SAFE-001]") {
     // The exact bytes from the production gh#113 crash: MTP split a 3-byte
     // CJK codepoint. First two bytes (0xE6 0x9E) survived; the expected
     // third continuation byte was replaced by ASCII '.' (0x2E).
@@ -496,7 +501,7 @@ SCENARIO("gh#112/gh#113: get_delegation_by_id sanitizes invalid UTF-8 in "
 
 SCENARIO("gh#114: get_delegations sanitizes invalid UTF-8 in task field "
          "at the storage read boundary (v2.9.11 permanent fix)",
-         "[storage][backend][gh114][utf8][regression][2.9.11]") {
+         "[storage][backend][gh114][utf8][regression][2.9.11][REQ-SAFE-001]") {
     // Same MTP split-codepoint pattern as gh#112/gh#113: 3-byte CJK sequence
     // with the final continuation byte replaced by ASCII '.' — exact shape of
     // what MTP emits when a Chinese/Japanese token is split at a batch boundary.
@@ -664,4 +669,121 @@ SCENARIO("Storage write failures are reported, not swallowed",
             CHECK(t.storage.save_messages(id, msgs.dump()));
         }
     }
+}
+
+// gh#224 (v2.14.7): what the engine now saves at the delegation boundary,
+// through the real backend, is what resume_delegation loads.
+SCENARIO("v2.14.7: a delegation's saved child messages load back for resume",
+         "[storage][backend][2.14.7][REQ-STOR-005]") {
+    TempStorage t;
+    auto root = t.storage.create_conversation("session");
+    std::string del_id, child_id;
+    REQUIRE(t.storage.create_delegation(root, "lead", "eng", "measure",
+                                        0, del_id, child_id));
+    std::vector<entropic::Message> msgs(2);
+    msgs[0].role = "user";
+    msgs[0].content = "measure the span\tplease";  // a tab: the old
+    msgs[1].role = "assistant";                     // serializer broke on it
+    msgs[1].content = "412 m";
+    REQUIRE(t.storage.save_messages(child_id,
+                                    entropic::messages_to_storage_json(msgs)));
+    std::string loaded;
+    REQUIRE(t.storage.load_conversation(child_id, loaded));
+    auto j = json::parse(loaded);
+    REQUIRE(j["messages"].size() == 2);
+    CHECK(j["messages"][0]["content"] == "measure the span\tplease");
+    CHECK(j["messages"][1]["content"] == "412 m");
+}
+
+// gh#224 (v2.15.0): a conversation is saved WHOLE after every turn (a session
+// now owns one row), so the save must replace the row's messages, not append
+// a second copy.
+SCENARIO("v2.15.0: replace_messages leaves exactly the latest transcript",
+         "[storage][backend][gh224][2.15.0][REQ-STOR-005]") {
+    TempStorage t;
+    auto conv = t.storage.create_conversation("session");
+    std::vector<entropic::Message> turn1(2);
+    turn1[0].role = "user";
+    turn1[0].content = "first";
+    turn1[1].role = "assistant";
+    turn1[1].content = "one";
+    REQUIRE(t.storage.replace_messages(conv, entropic::messages_to_storage_json(turn1)));
+    auto turn2 = turn1;
+    turn2.push_back(turn1[0]);
+    turn2.back().content = "second";
+    REQUIRE(t.storage.replace_messages(conv, entropic::messages_to_storage_json(turn2)));
+    std::string loaded;
+    REQUIRE(t.storage.load_conversation(conv, loaded));
+    auto j = json::parse(loaded);
+    REQUIRE(j["messages"].size() == 3);
+    CHECK(j["messages"][2]["content"] == "second");
+    // Invalid JSON changes nothing.
+    CHECK_FALSE(t.storage.replace_messages(conv, "not json"));
+    REQUIRE(t.storage.load_conversation(conv, loaded));
+    CHECK(json::parse(loaded)["messages"].size() == 3);
+}
+
+/**
+ * @brief A PID that is certainly dead: a forked child that has exited.
+ * @return The reaped child's pid.
+ * @version 2.15.0
+ */
+static pid_t dead_pid() {
+    const pid_t child = fork();
+    if (child == 0) { _exit(0); }
+    int status = 0;
+    waitpid(child, &status, 0);
+    return child;
+}
+
+/**
+ * @brief Set a delegation row's owner_pid directly (NULL when pid < 0).
+ * @param path Database file.
+ * @param id Delegation id.
+ * @param pid Owner pid, or < 0 for NULL (a pre-migration row).
+ * @version 2.15.0
+ */
+static void set_owner(const fs::path& path, const std::string& id, long pid) {
+    sqlite3* db = nullptr;
+    REQUIRE(sqlite3_open(path.c_str(), &db) == SQLITE_OK);
+    const std::string sql = "UPDATE delegations SET owner_pid = "
+        + (pid < 0 ? std::string("NULL") : std::to_string(pid))
+        + " WHERE id = '" + id + "'";
+    REQUIRE(sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK);
+    sqlite3_close(db);
+}
+
+/**
+ * @brief A delegation's status as get_delegation_by_id reports it.
+ * @param s Storage.
+ * @param id Delegation id.
+ * @return Status text.
+ * @version 2.15.0
+ */
+static std::string status_of(entropic::SqliteStorageBackend& s, const std::string& id) {
+    std::string j;
+    REQUIRE(s.get_delegation_by_id(id, j));
+    return json::parse(j).value("status", "");
+}
+
+// gh#232 (v2.15.0): a crash left delegation rows 'running' forever. At open,
+// rows whose owning process is gone become 'interrupted'. A row owned by a
+// LIVE process (another handle sharing this database) is left alone: a
+// blanket sweep would interrupt it mid-run (the gh#58 multi-instance trap).
+SCENARIO("v2.15.0: opening storage marks a dead owner's running delegations interrupted",
+         "[storage][backend][gh232][2.15.0][REQ-STOR-005]") {
+    TempStorage t;
+    auto root = t.storage.create_conversation("session");
+    std::string crashed, live, legacy, child;
+    REQUIRE(t.storage.create_delegation(root, "lead", "eng", "a", 0, crashed, child));
+    REQUIRE(t.storage.create_delegation(root, "lead", "eng", "b", 0, live, child));
+    REQUIRE(t.storage.create_delegation(root, "lead", "eng", "c", 0, legacy, child));
+    CHECK(status_of(t.storage, live) == "running");
+    set_owner(t.path, crashed, dead_pid());
+    set_owner(t.path, legacy, -1);  // a row from before the owner column
+    entropic::SqliteStorageBackend reopened(t.path);  // the next process start
+    REQUIRE(reopened.initialize());
+    CHECK(status_of(reopened, crashed) == "interrupted");
+    CHECK(status_of(reopened, legacy) == "interrupted");
+    CHECK(status_of(reopened, live) == "running");  // this process owns it
 }

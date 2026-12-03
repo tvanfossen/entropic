@@ -25,6 +25,7 @@ target_sources(entropic-mcp PRIVATE
     servers/filesystem.cpp
     servers/ignore_matcher.cpp
     servers/bash.cpp
+    servers/process_run.cpp  # gh#140: shared by bash and git
     servers/git.cpp
     servers/diagnostics.cpp
     servers/web.cpp

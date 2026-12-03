@@ -346,7 +346,7 @@ TEST_CASE("test_inspect_unknown_target", "[inspect]") {
     REQUIRE(r.find("unknown target") != std::string::npos);
 }
 
-TEST_CASE("test_inspect_no_directives", "[inspect]") {
+TEST_CASE("test_inspect_no_directives", "[inspect][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
     auto prov = make_provider();
     server.set_state_provider(prov);
@@ -357,7 +357,7 @@ TEST_CASE("test_inspect_no_directives", "[inspect]") {
     REQUIRE(j["directives"].empty());
 }
 
-TEST_CASE("test_inspect_no_provider_error", "[inspect]") {
+TEST_CASE("test_inspect_no_provider_error", "[inspect][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
     auto r = get_result(
         server.execute("inspect", R"({"target":"state"})"));

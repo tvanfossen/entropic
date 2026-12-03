@@ -22,7 +22,7 @@ using entropic::ProfileRegistry;
 
 // ── Load bundled ─────────────────────────────────────────────
 
-SCENARIO("Load bundled profiles", "[profile_registry]") {
+SCENARIO("Load bundled profiles", "[profile_registry][REQ-INFER-019]") {
     ProfileRegistry registry;
 
     WHEN("load_bundled() is called") {
@@ -177,7 +177,7 @@ SCENARIO("Deregister nonexistent returns false", "[profile_registry]") {
 
 // ── Get unknown falls back to balanced ──────────────────────
 
-SCENARIO("Get unknown name falls back to balanced", "[profile_registry]") {
+SCENARIO("Get unknown name falls back to balanced", "[profile_registry][REQ-INFER-019]") {
     ProfileRegistry registry;
     registry.load_bundled();
 
@@ -229,7 +229,7 @@ SCENARIO("List returns all profile names", "[profile_registry]") {
 
 // ── Idempotent load_bundled ─────────────────────────────────
 
-SCENARIO("load_bundled is idempotent", "[profile_registry]") {
+SCENARIO("load_bundled is idempotent", "[profile_registry][REQ-INFER-019]") {
     ProfileRegistry registry;
     registry.load_bundled();
 
@@ -250,7 +250,7 @@ SCENARIO("load_bundled is idempotent", "[profile_registry]") {
 
 // ── Thread safety ───────────────────────────────────────────
 
-SCENARIO("Concurrent register and get are thread-safe", "[profile_registry]") {
+SCENARIO("Concurrent register and get are thread-safe", "[profile_registry][REQ-INFER-019]") {
     ProfileRegistry registry;
     registry.load_bundled();
 

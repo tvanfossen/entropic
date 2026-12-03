@@ -143,7 +143,7 @@ llama_context* fake_ctx() {
 
 // ── Tests ───────────────────────────────────────────────────
 
-TEST_CASE("AdapterManager load transitions COLD to WARM", "[adapter]") {
+TEST_CASE("AdapterManager load transitions COLD to WARM", "[adapter][REQ-INFER-023]") {
     mock_adapter::reset();
     entropic::AdapterManager mgr;
 
@@ -173,7 +173,7 @@ TEST_CASE("AdapterManager activate transitions WARM to HOT", "[adapter]") {
     REQUIRE(mock_adapter::set_calls == 1);
 }
 
-TEST_CASE("Activate deactivates current HOT adapter", "[adapter]") {
+TEST_CASE("Activate deactivates current HOT adapter", "[adapter][REQ-INFER-023]") {
     mock_adapter::reset();
     entropic::AdapterManager mgr;
     mgr.load("eng", "/path/eng-lora.gguf", fake_model());
@@ -188,7 +188,7 @@ TEST_CASE("Activate deactivates current HOT adapter", "[adapter]") {
     REQUIRE(mgr.active_adapter() == "qa");
 }
 
-TEST_CASE("Deactivate transitions HOT to WARM", "[adapter]") {
+TEST_CASE("Deactivate transitions HOT to WARM", "[adapter][REQ-INFER-023]") {
     mock_adapter::reset();
     entropic::AdapterManager mgr;
     mgr.load("eng", "/path/eng-lora.gguf", fake_model());
@@ -200,7 +200,7 @@ TEST_CASE("Deactivate transitions HOT to WARM", "[adapter]") {
     REQUIRE(mgr.active_adapter().empty());
 }
 
-TEST_CASE("Unload transitions any state to COLD", "[adapter]") {
+TEST_CASE("Unload transitions any state to COLD", "[adapter][REQ-INFER-023]") {
     mock_adapter::reset();
     entropic::AdapterManager mgr;
     mgr.load("eng", "/path/eng-lora.gguf", fake_model());
@@ -214,7 +214,7 @@ TEST_CASE("Unload transitions any state to COLD", "[adapter]") {
     REQUIRE(mock_adapter::free_calls == 1);
 }
 
-TEST_CASE("Swap atomically switches adapters", "[adapter]") {
+TEST_CASE("Swap atomically switches adapters", "[adapter][REQ-INFER-023]") {
     mock_adapter::reset();
     entropic::AdapterManager mgr;
     mgr.load("eng", "/path/eng-lora.gguf", fake_model());
@@ -229,7 +229,7 @@ TEST_CASE("Swap atomically switches adapters", "[adapter]") {
     REQUIRE(mgr.active_adapter() == "qa");
 }
 
-TEST_CASE("Swap on COLD adapter fails", "[adapter]") {
+TEST_CASE("Swap on COLD adapter fails", "[adapter][REQ-INFER-023]") {
     mock_adapter::reset();
     entropic::AdapterManager mgr;
     mgr.load("eng", "/path/eng-lora.gguf", fake_model());
@@ -243,7 +243,7 @@ TEST_CASE("Swap on COLD adapter fails", "[adapter]") {
     REQUIRE(mgr.active_adapter() == "eng");
 }
 
-TEST_CASE("Unload all for model clears all adapters", "[adapter]") {
+TEST_CASE("Unload all for model clears all adapters", "[adapter][REQ-INFER-002]") {
     mock_adapter::reset();
     entropic::AdapterManager mgr;
     mgr.load("eng", "/path/eng-lora.gguf", fake_model());
@@ -258,7 +258,7 @@ TEST_CASE("Unload all for model clears all adapters", "[adapter]") {
     REQUIRE(mock_adapter::free_calls == 2);
 }
 
-TEST_CASE("Load duplicate name fails", "[adapter]") {
+TEST_CASE("Load duplicate name fails", "[adapter][REQ-INFER-023]") {
     mock_adapter::reset();
     entropic::AdapterManager mgr;
     mgr.load("eng", "/path/eng-lora.gguf", fake_model());
@@ -269,7 +269,7 @@ TEST_CASE("Load duplicate name fails", "[adapter]") {
     REQUIRE(mock_adapter::init_calls == 1);
 }
 
-TEST_CASE("Load with null model fails", "[adapter]") {
+TEST_CASE("Load with null model fails", "[adapter][REQ-INFER-023]") {
     mock_adapter::reset();
     entropic::AdapterManager mgr;
 
@@ -290,7 +290,7 @@ TEST_CASE("Load with failing init returns false", "[adapter]") {
     REQUIRE(mgr.state("eng") == entropic::AdapterState::COLD);
 }
 
-TEST_CASE("Activate unknown adapter fails", "[adapter]") {
+TEST_CASE("Activate unknown adapter fails", "[adapter][REQ-INFER-023]") {
     mock_adapter::reset();
     entropic::AdapterManager mgr;
 
@@ -310,7 +310,7 @@ TEST_CASE("list_adapters returns all managed adapters", "[adapter]") {
     REQUIRE(list.size() == 2);
 }
 
-TEST_CASE("Swap to already active adapter is no-op", "[adapter]") {
+TEST_CASE("Swap to already active adapter is no-op", "[adapter][REQ-INFER-023]") {
     mock_adapter::reset();
     entropic::AdapterManager mgr;
     mgr.load("eng", "/path/eng.gguf", fake_model());
@@ -323,7 +323,7 @@ TEST_CASE("Swap to already active adapter is no-op", "[adapter]") {
     REQUIRE(mock_adapter::set_calls == set_before);
 }
 
-TEST_CASE("ON_ADAPTER_SWAP hook fires during swap", "[adapter][hooks]") {
+TEST_CASE("ON_ADAPTER_SWAP hook fires during swap", "[adapter][hooks][REQ-INFER-023]") {
     mock_adapter::reset();
 
     static bool hook_fired = false;
@@ -363,7 +363,7 @@ TEST_CASE("ON_ADAPTER_SWAP hook fires during swap", "[adapter][hooks]") {
     REQUIRE(hook_fired);
 }
 
-TEST_CASE("ON_ADAPTER_SWAP hook can cancel swap", "[adapter][hooks]") {
+TEST_CASE("ON_ADAPTER_SWAP hook can cancel swap", "[adapter][hooks][REQ-INFER-023]") {
     mock_adapter::reset();
 
     /**
@@ -397,7 +397,7 @@ TEST_CASE("ON_ADAPTER_SWAP hook can cancel swap", "[adapter][hooks]") {
     REQUIRE(mgr.active_adapter() == "eng");
 }
 
-TEST_CASE("State queries during swap are thread-safe", "[adapter][threads]") {
+TEST_CASE("State queries during swap are thread-safe", "[adapter][threads][REQ-INFER-023]") {
     mock_adapter::reset();
     entropic::AdapterManager mgr;
     mgr.load("eng", "/path/eng.gguf", fake_model());
@@ -433,7 +433,7 @@ TEST_CASE("State queries during swap are thread-safe", "[adapter][threads]") {
     }
 }
 
-TEST_CASE("Unload all ignores adapters for different model", "[adapter]") {
+TEST_CASE("Unload all ignores adapters for different model", "[adapter][REQ-INFER-002]") {
     mock_adapter::reset();
     entropic::AdapterManager mgr;
     mgr.load("eng", "/path/eng.gguf", fake_model());
@@ -448,7 +448,7 @@ TEST_CASE("Unload all ignores adapters for different model", "[adapter]") {
 // ── gh#164 (v2.13.0): release keeps the registration ───────────
 
 SCENARIO("gh#164: releasing a model's handles keeps its registrations",
-         "[adapter][gh164][2.13.0]") {
+         "[adapter][gh164][2.13.0][REQ-INFER-023]") {
     GIVEN("two adapters bound to one base model, one of them HOT") {
         mock_adapter::reset();
         entropic::AdapterManager mgr;
@@ -509,7 +509,7 @@ SCENARIO("gh#164: releasing a model's handles keeps its registrations",
 }
 
 SCENARIO("gh#164: a WARM duplicate is still refused",
-         "[adapter][gh164][2.13.0]") {
+         "[adapter][gh164][2.13.0][REQ-INFER-023]") {
     GIVEN("an adapter that is loaded and usable") {
         mock_adapter::reset();
         entropic::AdapterManager mgr;

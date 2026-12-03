@@ -23,7 +23,7 @@ namespace { constexpr char K_GEMMA4_A4B[] = "gemma4_a4b_iq2"; }
 CATCH_REGISTER_LISTENER(V219FamilyListener<K_GEMMA4_A4B>)
 
 SCENARIO("gh#87 cutover: params.tools drives common_chat through the orchestrator",
-         "[model][gh87][cutover]")
+         "[model][gh87][cutover][REQ-INFER-009]")
 {
     if (!g_ctx.initialized) {
         SKIP(skip_reason_or_default("gemma4_a4b_iq2"));

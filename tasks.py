@@ -21,6 +21,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -107,6 +108,8 @@ COVERAGE_REPORT_DIR = Path("build/test-reports/coverage")
 # when invoke is launched from the venv). Resolve it explicitly so the
 # pre-commit hook works regardless of the caller's PATH.
 GCOVR_BIN = str(Path(sys.executable).parent / "gcovr")
+#: Object directories gcov never reads (gh#170): vendored llama.cpp.
+GCOVR_EXCLUDE_OBJECTS = r".*/extern/.*"
 
 
 ## @brief Configure and build the project via CMake preset.
@@ -723,9 +726,56 @@ def _run_model_phase(c, build_dir, ctest_args, name_filter, model_only, resume):
         raise SystemExit(1)
 
 
+## @brief Run only the tests clew's impact report selects for a range (gh#250).
+## @req REQ-PROD-004
+## @version 2.14.8
+def _run_impact(c, diff_range, build_dir, model, dry_run, build_first):
+    """Print the selection; run it, or the full suite when the strict rule says so.
+
+    Returns True when it handled the run, False when the caller must run the
+    full suite (the reasons have already been printed).
+    """
+    sys.path.insert(0, str(Path(__file__).parent / "scripts"))
+    import impact_select
+
+    sel = impact_select.select(Path(__file__).parent, diff_range)
+    print(impact_select.describe(sel, diff_range))
+    if not dry_run and sel.full_reasons:
+        return False
+    if not dry_run:
+        build_first()
+    # A dry run checks against the build that exists, if any.
+    if not dry_run or Path(build_dir).exists():
+        missing = impact_select.unregistered(sel, build_dir, model)
+        if missing:
+            raise SystemExit(
+                "impact: selected tests ctest does not register "
+                f"in {build_dir} (a filter would skip them): {missing}"
+            )
+    if dry_run:
+        return True
+    if sel.unit:
+        regex = shlex.quote(impact_select.ctest_regex(sel.unit))
+        c.run(
+            f"ctest --test-dir {build_dir} --output-on-failure "
+            f'--parallel {TEST_JOBS} -R {regex} -LE "model|bench"'
+        )
+    if model and sel.model:
+        _run_model_phase(
+            c,
+            build_dir,
+            "",
+            impact_select.ctest_regex(sel.model, "(-c[0-9]+)?"),
+            model_only=True,
+            resume=False,
+        )
+    return True
+
+
 ## @brief Run tests. Builds first unless --no-build.
+## v2.14.8 (gh#250): --impact RANGE selects from clew's impact report.
 ## @utility
-## @version 2.12.2
+## @version 2.14.8
 @task(
     help={
         "model": "Include model tests (GPU recommended, writes results.json)",
@@ -737,6 +787,8 @@ def _run_model_phase(c, build_dir, ctest_args, name_filter, model_only, resume):
         "no-build": "Skip build step (assumes already built)",
         "model-only": "With --model, skip the CPU phase and run only model tests",
         "resume": "With --model, carry forward prior passes from results.json",
+        "impact": "Run only the tests clew's impact report selects for A..B (gh#250)",
+        "dry-run": "With --impact, print the selection and run nothing",
     }
 )
 def test(  # noqa: CFQ002
@@ -750,6 +802,8 @@ def test(  # noqa: CFQ002
     no_build=False,
     model_only=False,
     resume=False,
+    impact="",
+    dry_run=False,
 ):
     """Run tests. Builds first unless --no-build."""
     if not preset:
@@ -760,10 +814,15 @@ def test(  # noqa: CFQ002
         else:
             preset = "full"
 
-    if not no_build:
-        build(c, preset=preset, jobs=jobs)
-
     build_dir = f"build/{preset}"
+
+    def build_first():
+        if not no_build:
+            build(c, preset=preset, jobs=jobs)
+
+    if impact and _run_impact(c, impact, build_dir, model, dry_run, build_first):
+        return
+    build_first()
     ctest_args = f"--output-on-failure --parallel {TEST_JOBS}"
 
     if filter:
@@ -1241,13 +1300,57 @@ def _parse_coverage_threshold(spec):
     return name, filt, int(pct)
 
 
-## @brief True if .gcda files exist from a prior coverage run.
+## @brief Every .gcda file under the coverage build.
 ## @utility
-## @version 1
+## @version 2.14.8
+def _gcda_files():
+    """Every .gcda under the coverage build."""
+    return glob.glob(str(COVERAGE_BUILD_DIR / "**" / "*.gcda"), recursive=True)
+
+
+## @brief Newest mtime among the files coverage measures (gh#170).
+## @utility
+## @version 2.14.8
+def _newest_source_mtime():
+    """Newest mtime of a source, header, test or CMake file in the tree."""
+    newest = 0.0
+    for root in ("src", "include", "tests"):
+        for path in Path(root).rglob("*"):
+            if path.suffix in (".c", ".cpp", ".h", ".hpp") or path.name == "CMakeLists.txt":
+                newest = max(newest, path.stat().st_mtime)
+    return max(newest, Path("CMakeLists.txt").stat().st_mtime)
+
+
+## @brief Whether the coverage data measures the current sources (gh#170).
+## @utility
+## @version 2.14.8
 def _has_gcov_data():
-    """True if .gcda files exist from a prior coverage run."""
-    pattern = str(COVERAGE_BUILD_DIR / "**" / "*.gcda")
-    return bool(glob.glob(pattern, recursive=True))
+    """True only when .gcda files exist AND are newer than every source.
+
+    gh#170 (v2.14.8): any .gcda counted. The data in build/coverage dated
+    from 2026-05-29, so every commit after it passed the gate on that build.
+    Data older than the newest source, header, test or CMake file is stale
+    and is treated as absent.
+    """
+    files = _gcda_files()
+    if not files:
+        return False
+    newest_data = max(Path(f).stat().st_mtime for f in files)
+    newest_src = _newest_source_mtime()
+    if newest_data < newest_src:
+        stamp = datetime.fromtimestamp(newest_data).isoformat(timespec="seconds")
+        print(f"coverage: data from {stamp} is older than the sources; re-measuring")
+        return False
+    return True
+
+
+## @brief Delete stale .gcda so a re-run does not merge old counters (gh#170).
+## @utility
+## @version 2.14.8
+def _clear_gcov_data():
+    """Remove every .gcda; gcov would otherwise add to counters from the old build."""
+    for f in _gcda_files():
+        os.remove(f)
 
 
 ## @brief Configure, build, and run tests under the coverage preset.
@@ -1277,18 +1380,23 @@ def _run_coverage_build(c):
     )
 
 
-## @brief gcovr one source filter; print PASS/FAIL/SKIP; return ok bool.
+## @brief gcovr one source filter; print PASS/FAIL; return ok bool (gh#170: no data is FAIL).
 ## @utility
-## @version 1
+## @version 2.14.8
 def _check_library_coverage(name, source_filter, pct_min):
-    """gcovr one filter; print PASS/FAIL/SKIP; return ok bool."""
-    out = subprocess.run(
+    """gcovr one filter; print PASS/FAIL; return ok bool. No data is a FAIL."""
+    proc = subprocess.run(
         [
             GCOVR_BIN,
             "-r",
             ".",
             "--object-directory",
             str(COVERAGE_BUILD_DIR),
+            # gh#170: vendored objects are never measured; their stale notes
+            # from an older llama.cpp pin made gcov raise, gcovr abort, and
+            # every library read as "no coverage data".
+            "--exclude-directory",
+            GCOVR_EXCLUDE_OBJECTS,
             "--filter",
             source_filter,
             "--print-summary",
@@ -1301,11 +1409,14 @@ def _check_library_coverage(name, source_filter, pct_min):
         ],
         capture_output=True,
         text=True,
-    ).stdout
-    m = re.search(r"lines:\s+([0-9.]+)%", out)
+    )
+    m = re.search(r"lines:\s+([0-9.]+)%", proc.stdout)
     if m is None:
-        print(f"  SKIP  {name} — no coverage data")
-        return True
+        # gh#170: a gate that cannot measure has not passed. This used to
+        # print SKIP and return True, so every library passed unmeasured.
+        print(f"  FAIL  {name} — no coverage data; gcovr said:")
+        print(proc.stderr[-4000:])
+        return False
     pct = float(m.group(1))
     status = "PASS" if pct >= pct_min else "FAIL"
     print(f"  {status}  {name}: {pct:.1f}% vs {pct_min}%")
@@ -1314,7 +1425,7 @@ def _check_library_coverage(name, source_filter, pct_min):
 
 ## @brief Generate the gcovr HTML report under build/test-reports/coverage.
 ## @utility
-## @version 1
+## @version 2.14.8
 def _generate_coverage_report():
     """Generate the gcovr HTML report under build/test-reports/coverage."""
     COVERAGE_REPORT_DIR.mkdir(parents=True, exist_ok=True)
@@ -1325,6 +1436,8 @@ def _generate_coverage_report():
             ".",
             "--object-directory",
             str(COVERAGE_BUILD_DIR),
+            "--exclude-directory",
+            GCOVR_EXCLUDE_OBJECTS,  # gh#170
             "--html-details",
             str(COVERAGE_REPORT_DIR / "index.html"),
             "--exclude",
@@ -1340,18 +1453,20 @@ def _generate_coverage_report():
 
 
 ## @brief Per-library coverage gate via gcovr. Pre-commit entry.
+## v2.14.8 (gh#170): stale coverage data is cleared and re-measured.
 ## @utility
-## @version 1
+## @version 2.14.8
 @task(iterable=["threshold"])
 def check_coverage(c, threshold):
     """Per-library coverage gate via gcovr.
 
     Each --threshold is "name:source_filter:percent". Thresholds live
     in .pre-commit-config.yaml so the coverage gate config sits next
-    to the rest of pre-commit's hook config. If .gcda files are
-    already present from a prior coverage run, build+test is skipped.
+    to the rest of pre-commit's hook config. Build+test is skipped only
+    when the coverage data is newer than every source (gh#170).
     """
     if not _has_gcov_data():
+        _clear_gcov_data()  # gh#170: never merge with counters from an old build
         _run_coverage_build(c)
     print("Per-library coverage check")
     print("==========================")

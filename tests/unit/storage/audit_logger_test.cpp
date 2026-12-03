@@ -84,7 +84,7 @@ static std::vector<std::string> read_lines(const fs::path& path) {
 }
 
 SCENARIO("AuditLogger creates file on initialize",
-         "[storage][audit]") {
+         "[storage][audit][REQ-STOR-008]") {
     GIVEN("An AuditLogger with a temp directory") {
         TempAuditDir tmp;
         entropic::AuditLogConfig cfg;
@@ -104,7 +104,7 @@ SCENARIO("AuditLogger creates file on initialize",
 }
 
 SCENARIO("AuditLogger records a single JSONL line",
-         "[storage][audit]") {
+         "[storage][audit][REQ-STOR-008]") {
     GIVEN("An initialized AuditLogger") {
         TempAuditDir tmp;
         entropic::AuditLogConfig cfg;
@@ -154,7 +154,7 @@ SCENARIO("AuditLogger records multiple entries",
 }
 
 SCENARIO("AuditLogger sequence numbers are monotonic",
-         "[storage][audit]") {
+         "[storage][audit][REQ-STOR-008]") {
     GIVEN("An initialized AuditLogger") {
         TempAuditDir tmp;
         entropic::AuditLogConfig cfg;
@@ -181,7 +181,7 @@ SCENARIO("AuditLogger sequence numbers are monotonic",
 }
 
 SCENARIO("AuditLogger concurrent writes produce no duplicates",
-         "[storage][audit]") {
+         "[storage][audit][REQ-STOR-008]") {
     GIVEN("An initialized AuditLogger") {
         TempAuditDir tmp;
         entropic::AuditLogConfig cfg;
@@ -291,7 +291,7 @@ SCENARIO("AuditLogger flush_interval batches writes",
 }
 
 SCENARIO("AuditLogger appends to existing file",
-         "[storage][audit]") {
+         "[storage][audit][REQ-STOR-008]") {
     GIVEN("An existing audit.jsonl with 3 entries") {
         TempAuditDir tmp;
         {
@@ -326,7 +326,7 @@ SCENARIO("AuditLogger appends to existing file",
 }
 
 SCENARIO("AuditLogger rotates at max_file_size",
-         "[storage][audit]") {
+         "[storage][audit][REQ-STOR-008]") {
     GIVEN("A logger with 1KB rotation limit") {
         TempAuditDir tmp;
         entropic::AuditLogConfig cfg;
@@ -354,7 +354,7 @@ SCENARIO("AuditLogger rotates at max_file_size",
 }
 
 SCENARIO("AuditLogger rotation respects max_files",
-         "[storage][audit]") {
+         "[storage][audit][REQ-STOR-008]") {
     GIVEN("A logger with max_files=2 and tiny rotation") {
         TempAuditDir tmp;
         entropic::AuditLogConfig cfg;
@@ -401,7 +401,7 @@ SCENARIO("AuditLogger log_path returns correct path",
 }
 
 SCENARIO("Disabled AuditLogger creates no file",
-         "[storage][audit]") {
+         "[storage][audit][REQ-STOR-008]") {
     GIVEN("A logger with enabled=false") {
         TempAuditDir tmp;
         entropic::AuditLogConfig cfg;
@@ -427,7 +427,7 @@ SCENARIO("Disabled AuditLogger creates no file",
 }
 
 SCENARIO("Concurrent writes produce complete JSON lines",
-         "[storage][audit]") {
+         "[storage][audit][REQ-STOR-008]") {
     GIVEN("An initialized AuditLogger") {
         TempAuditDir tmp;
         entropic::AuditLogConfig cfg;

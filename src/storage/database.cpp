@@ -147,11 +147,52 @@ CREATE INDEX IF NOT EXISTS idx_snapshots_conversation
 )sql";
 
 /// @utility
-static constexpr std::array<Migration, 4> MIGRATIONS = {{
+/// gh#232 (v2.15.0): 'interrupted' status for rows a crash left 'running',
+/// and owner_pid so the open-time sweep only touches a DEAD owner's rows.
+/// SQLite cannot alter a CHECK, so the table is rebuilt in one transaction.
+static constexpr const char* MIGRATION_005_DELEGATION_RECOVERY = R"sql(
+BEGIN;
+CREATE TABLE delegations_v5 (
+    id TEXT PRIMARY KEY,
+    parent_conversation_id TEXT NOT NULL,
+    child_conversation_id TEXT NOT NULL,
+    delegating_tier TEXT NOT NULL,
+    target_tier TEXT NOT NULL,
+    task TEXT NOT NULL,
+    max_turns INTEGER,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK(status IN ('pending', 'running', 'completed', 'failed', 'interrupted')),
+    result_summary TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    completed_at TIMESTAMP,
+    owner_pid INTEGER,
+    FOREIGN KEY (parent_conversation_id)
+        REFERENCES conversations(id) ON DELETE CASCADE,
+    FOREIGN KEY (child_conversation_id)
+        REFERENCES conversations(id) ON DELETE CASCADE
+);
+INSERT INTO delegations_v5 (id, parent_conversation_id, child_conversation_id,
+    delegating_tier, target_tier, task, max_turns, status, result_summary,
+    created_at, completed_at)
+SELECT id, parent_conversation_id, child_conversation_id, delegating_tier,
+    target_tier, task, max_turns, status, result_summary, created_at,
+    completed_at FROM delegations;
+DROP TABLE delegations;
+ALTER TABLE delegations_v5 RENAME TO delegations;
+CREATE INDEX IF NOT EXISTS idx_delegations_parent
+    ON delegations(parent_conversation_id);
+CREATE INDEX IF NOT EXISTS idx_delegations_child
+    ON delegations(child_conversation_id);
+COMMIT;
+)sql";
+
+/// @utility
+static constexpr std::array<Migration, 5> MIGRATIONS = {{
     {"001_initial",             MIGRATION_001_INITIAL},
     {"002_fts",                 MIGRATION_002_FTS},
     {"003_delegations",         MIGRATION_003_DELEGATIONS},
     {"004_compaction_snapshots", MIGRATION_004_COMPACTION_SNAPSHOTS},
+    {"005_delegation_recovery", MIGRATION_005_DELEGATION_RECOVERY},
 }};
 
 // ── SqliteDatabase implementation ─────────────────────────
@@ -159,7 +200,7 @@ static constexpr std::array<Migration, 4> MIGRATIONS = {{
 /**
  * @brief Construct with database file path.
  * @param db_path Path to SQLite file.
- * @utility
+ * @req REQ-STOR-001
  * @version 1.8.8
  */
 SqliteDatabase::SqliteDatabase(const std::filesystem::path& db_path)
@@ -167,7 +208,7 @@ SqliteDatabase::SqliteDatabase(const std::filesystem::path& db_path)
 
 /**
  * @brief Destructor — closes connection if open.
- * @utility
+ * @req REQ-STOR-001
  * @version 1.8.8
  */
 SqliteDatabase::~SqliteDatabase() {
@@ -286,6 +327,23 @@ bool SqliteDatabase::execute(std::string_view sql,
 }
 
 /**
+ * @brief Run statements as one transaction, holding the lock (v2.15.0).
+ * @param body Statements to run; returns true to commit.
+ * @return true when committed.
+ * @req REQ-STOR-002
+ * @version 2.15.0
+ */
+bool SqliteDatabase::run_in_transaction(const std::function<bool()>& body) {
+    std::lock_guard lock(mutex_);
+    bool ok = execute_raw("BEGIN IMMEDIATE");
+    if (ok) {
+        ok = body();
+        ok = execute_raw(ok ? "COMMIT" : "ROLLBACK") && ok;
+    }
+    return ok;
+}
+
+/**
  * @brief Execute raw SQL (multiple statements, no binding).
  * @param sql SQL text.
  * @return true on success.
@@ -375,7 +433,7 @@ size_t SqliteDatabase::fetch_all(
 /**
  * @brief Get the underlying sqlite3 handle.
  * @return Raw sqlite3 pointer.
- * @utility
+ * @req REQ-STOR-001
  * @version 1.8.8
  */
 sqlite3* SqliteDatabase::raw_handle() const {

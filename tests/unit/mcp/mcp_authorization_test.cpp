@@ -11,14 +11,14 @@
 using namespace entropic;
 
 TEST_CASE("Unregistered identity passes authorization",
-          "[mcp][authorization]") {
+          "[mcp][authorization][REQ-MCP-010]") {
     MCPAuthorizationManager mgr;
     REQUIRE(mgr.check_access("unknown", "filesystem.read_file",
                              MCPAccessLevel::WRITE));
 }
 
 TEST_CASE("Registered empty identity denies all",
-          "[mcp][authorization]") {
+          "[mcp][authorization][REQ-MCP-010]") {
     MCPAuthorizationManager mgr;
     mgr.register_identity("eng");
     REQUIRE_FALSE(mgr.check_access("eng",
@@ -26,7 +26,7 @@ TEST_CASE("Registered empty identity denies all",
 }
 
 TEST_CASE("Grant then check succeeds",
-          "[mcp][authorization]") {
+          "[mcp][authorization][REQ-MCP-010]") {
     MCPAuthorizationManager mgr;
     mgr.register_identity("eng");
     REQUIRE(mgr.grant("eng", "filesystem.*",
@@ -36,7 +36,7 @@ TEST_CASE("Grant then check succeeds",
 }
 
 TEST_CASE("Revoke then check fails",
-          "[mcp][authorization]") {
+          "[mcp][authorization][REQ-MCP-010]") {
     MCPAuthorizationManager mgr;
     mgr.register_identity("eng");
     mgr.grant("eng", "filesystem.*", MCPAccessLevel::WRITE);
@@ -46,7 +46,7 @@ TEST_CASE("Revoke then check fails",
 }
 
 TEST_CASE("Grant from valid granter succeeds",
-          "[mcp][authorization]") {
+          "[mcp][authorization][REQ-MCP-010]") {
     MCPAuthorizationManager mgr;
     mgr.register_identity("lead");
     mgr.register_identity("eng");
@@ -60,7 +60,7 @@ TEST_CASE("Grant from valid granter succeeds",
 }
 
 TEST_CASE("Grant from insufficient level denied",
-          "[mcp][authorization]") {
+          "[mcp][authorization][REQ-MCP-010]") {
     MCPAuthorizationManager mgr;
     mgr.register_identity("lead");
     mgr.register_identity("eng");
@@ -72,7 +72,7 @@ TEST_CASE("Grant from insufficient level denied",
 }
 
 TEST_CASE("Grant from missing key denied",
-          "[mcp][authorization]") {
+          "[mcp][authorization][REQ-MCP-010]") {
     MCPAuthorizationManager mgr;
     mgr.register_identity("lead");
     mgr.register_identity("eng");
@@ -84,7 +84,7 @@ TEST_CASE("Grant from missing key denied",
 }
 
 TEST_CASE("Grant from unregistered granter returns NOT_FOUND",
-          "[mcp][authorization]") {
+          "[mcp][authorization][REQ-MCP-010]") {
     MCPAuthorizationManager mgr;
     mgr.register_identity("eng");
     auto rc = mgr.grant_from("nobody", "eng",
@@ -122,7 +122,7 @@ TEST_CASE("List keys unregistered returns empty",
 }
 
 TEST_CASE("Serialize all roundtrip",
-          "[mcp][authorization]") {
+          "[mcp][authorization][REQ-MCP-010]") {
     MCPAuthorizationManager mgr;
     mgr.register_identity("lead");
     mgr.register_identity("eng");
@@ -142,7 +142,7 @@ TEST_CASE("Serialize all roundtrip",
 }
 
 TEST_CASE("Unregister disables enforcement",
-          "[mcp][authorization]") {
+          "[mcp][authorization][REQ-MCP-010]") {
     MCPAuthorizationManager mgr;
     mgr.register_identity("eng");
     REQUIRE_FALSE(mgr.check_access("eng",
@@ -153,7 +153,7 @@ TEST_CASE("Unregister disables enforcement",
 }
 
 TEST_CASE("is_enforced correct",
-          "[mcp][authorization]") {
+          "[mcp][authorization][REQ-MCP-010]") {
     MCPAuthorizationManager mgr;
     REQUIRE_FALSE(mgr.is_enforced("eng"));
     mgr.register_identity("eng");

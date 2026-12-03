@@ -100,7 +100,7 @@ MCPConfig config_with_plugin(const std::filesystem::path& path) {
 }  // namespace
 
 TEST_CASE("gh#133 control: the fixture plugin exports the full contract",
-          "[mcp][plugin][gh133][control]") {
+          "[mcp][plugin][gh133][control][REQ-MCP-004]") {
     // Turns RED if ENTROPIC_EXPORT is missing from the i_mcp_server.h
     // declarations: the fixture builds with -fvisibility=hidden, so without
     // it GCC drops the visibility attribute and every dlsym below returns
@@ -159,7 +159,7 @@ TEST_CASE("gh#133 control: the fixture plugin exports the full contract",
 }
 
 TEST_CASE("gh#133 a configured plugin's tools appear in list_tools",
-          "[mcp][plugin][gh133]") {
+          "[mcp][plugin][gh133][REQ-MCP-007]") {
     auto manager = make_manager();
     auto cfg = config_with_plugin(good_plugin());
 
@@ -179,7 +179,7 @@ TEST_CASE("gh#133 a configured plugin's tools appear in list_tools",
 }
 
 TEST_CASE("gh#133 a tool call routes through to the plugin",
-          "[mcp][plugin][gh133]") {
+          "[mcp][plugin][gh133][REQ-MCP-007]") {
     auto manager = make_manager();
     auto cfg = config_with_plugin(good_plugin());
     REQUIRE(manager.load_plugins(cfg) == ENTROPIC_OK);
@@ -191,7 +191,7 @@ TEST_CASE("gh#133 a tool call routes through to the plugin",
 }
 
 TEST_CASE("gh#133 a plugin registers as a named server",
-          "[mcp][plugin][gh133]") {
+          "[mcp][plugin][gh133][REQ-MCP-007]") {
     auto manager = make_manager();
     auto cfg = config_with_plugin(good_plugin());
     REQUIRE(manager.load_plugins(cfg) == ENTROPIC_OK);
@@ -206,7 +206,7 @@ TEST_CASE("gh#133 a plugin registers as a named server",
 }
 
 TEST_CASE("gh#133 a missing plugin .so fails loud, not silently",
-          "[mcp][plugin][gh133][failloud]") {
+          "[mcp][plugin][gh133][failloud][REQ-MCP-005]") {
     // An explicitly-configured plugin that silently fails to load leaves the
     // engine running with the user's stated intent unmet — the typed error
     // is what gets it CORRECTED.
@@ -217,7 +217,7 @@ TEST_CASE("gh#133 a missing plugin .so fails loud, not silently",
 }
 
 TEST_CASE("gh#133 a version-mismatched plugin is rejected with its own code",
-          "[mcp][plugin][gh133][failloud]") {
+          "[mcp][plugin][gh133][failloud][REQ-MCP-005]") {
     auto manager = make_manager();
     auto cfg = config_with_plugin(bad_version_plugin());
 
@@ -232,7 +232,7 @@ TEST_CASE("gh#133 a version-mismatched plugin is rejected with its own code",
 }
 
 TEST_CASE("gh#133 an empty plugin list is a no-op success",
-          "[mcp][plugin][gh133]") {
+          "[mcp][plugin][gh133][REQ-MCP-005]") {
     auto manager = make_manager();
     MCPConfig cfg;
     CHECK(manager.load_plugins(cfg) == ENTROPIC_OK);

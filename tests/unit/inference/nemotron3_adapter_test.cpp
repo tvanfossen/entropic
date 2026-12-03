@@ -43,7 +43,7 @@ SCENARIO("Nemotron3 XML function call parsing", "[nemotron3][parsing]") {
 
 // ── Reasoning trace handling ───────────────────────────────
 
-SCENARIO("Nemotron3 reasoning-trace stripping", "[nemotron3][reasoning]") {
+SCENARIO("Nemotron3 reasoning-trace stripping", "[nemotron3][reasoning][REQ-INFER-011]") {
     entropic::Nemotron3Adapter adapter("eng", "test");
 
     GIVEN("content with multi-line <think> block and visible answer") {

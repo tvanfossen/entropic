@@ -67,7 +67,7 @@ void resolve_grammar(
 } // anonymous namespace
 
 SCENARIO("grammar_key resolved to content",
-         "[grammar][orchestrator][resolve]")
+         "[grammar][orchestrator][resolve][REQ-INFER-007]")
 {
     GIVEN("'compactor' is registered") {
         entropic::GrammarRegistry reg;
@@ -86,7 +86,7 @@ SCENARIO("grammar_key resolved to content",
 }
 
 SCENARIO("Raw grammar string takes precedence over grammar_key",
-         "[grammar][orchestrator][precedence]")
+         "[grammar][orchestrator][precedence][REQ-API-013][REQ-INFER-007]")
 {
     GIVEN("'compactor' is registered") {
         entropic::GrammarRegistry reg;
@@ -106,7 +106,7 @@ SCENARIO("Raw grammar string takes precedence over grammar_key",
 }
 
 SCENARIO("Unknown grammar_key leaves unconstrained",
-         "[grammar][orchestrator][resolve]")
+         "[grammar][orchestrator][resolve][REQ-API-013][REQ-INFER-007]")
 {
     GIVEN("an empty registry") {
         entropic::GrammarRegistry reg;
@@ -124,7 +124,7 @@ SCENARIO("Unknown grammar_key leaves unconstrained",
 }
 
 SCENARIO("Frontmatter grammar with .gbnf extension normalized",
-         "[grammar][orchestrator][frontmatter]")
+         "[grammar][orchestrator][frontmatter][REQ-API-013][REQ-INFER-007]")
 {
     GIVEN("'compactor' is registered") {
         entropic::GrammarRegistry reg;
@@ -142,7 +142,7 @@ SCENARIO("Frontmatter grammar with .gbnf extension normalized",
 }
 
 SCENARIO("Frontmatter grammar without extension used as-is",
-         "[grammar][orchestrator][frontmatter]")
+         "[grammar][orchestrator][frontmatter][REQ-API-013]")
 {
     GIVEN("'scribe' is registered") {
         entropic::GrammarRegistry reg;
@@ -160,7 +160,7 @@ SCENARIO("Frontmatter grammar without extension used as-is",
 }
 
 SCENARIO("grammar_key takes precedence over frontmatter",
-         "[grammar][orchestrator][precedence]")
+         "[grammar][orchestrator][precedence][REQ-API-013][REQ-INFER-007]")
 {
     GIVEN("both 'compactor' and 'scribe' registered") {
         entropic::GrammarRegistry reg;
@@ -180,7 +180,7 @@ SCENARIO("grammar_key takes precedence over frontmatter",
 }
 
 SCENARIO("No grammar set leaves generation unconstrained",
-         "[grammar][orchestrator][resolve]")
+         "[grammar][orchestrator][resolve][REQ-INFER-007]")
 {
     GIVEN("'compactor' is registered") {
         entropic::GrammarRegistry reg;

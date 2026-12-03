@@ -17,7 +17,7 @@
 #include <entropic/inference/secondary_model_loader.h>
 
 TEST_CASE("SecondaryModelLoader: empty loader has no roles",
-          "[secondary_loader]") {
+          "[secondary_loader][REQ-INFER-020]") {
     entropic::SecondaryModelLoader loader;
     REQUIRE(loader.get("router") == nullptr);
     REQUIRE(loader.get("draft") == nullptr);
@@ -34,7 +34,7 @@ TEST_CASE("SecondaryModelLoader: release of unknown role is false",
 }
 
 TEST_CASE("SecondaryModelLoader: ensure_loaded with bogus path fails cleanly",
-          "[secondary_loader]") {
+          "[secondary_loader][REQ-INFER-020]") {
     entropic::SecondaryModelLoader loader;
     entropic::ModelConfig cfg;
     cfg.path = "/nonexistent/path/to/a/model.gguf";
@@ -52,7 +52,7 @@ TEST_CASE("SecondaryModelLoader: ensure_loaded with bogus path fails cleanly",
 }
 
 TEST_CASE("SecondaryModelLoader: shutdown is idempotent on empty",
-          "[secondary_loader]") {
+          "[secondary_loader][REQ-INFER-020]") {
     entropic::SecondaryModelLoader loader;
     loader.shutdown();    // first call: no slots
     loader.shutdown();    // second call: still safe
@@ -78,7 +78,7 @@ TEST_CASE("SecondaryModelLoader: get_shared returns empty for unknown role",
 // Repeated failed loads, multi-role independence, shutdown safety.
 
 TEST_CASE("SecondaryModelLoader v2.3.10 topup — failure isolation + idempotency",
-          "[v2.3.10][inference][secondary_loader_topup]") {
+          "[v2.3.10][inference][secondary_loader_topup][REQ-INFER-020]") {
     entropic::SecondaryModelLoader loader;
     entropic::ModelConfig cfg;
     cfg.gpu_layers = 0;

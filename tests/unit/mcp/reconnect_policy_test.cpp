@@ -22,7 +22,7 @@ TEST_CASE("First delay is approximately base_delay",
 }
 
 TEST_CASE("Delay increases exponentially",
-          "[reconnect_policy]") {
+          "[reconnect_policy][REQ-MCP-025]") {
     ReconnectPolicy policy(1000, 60000, 5, 2.0);
     auto d0 = policy.delay_ms(0);
     auto d1 = policy.delay_ms(1);
@@ -33,7 +33,7 @@ TEST_CASE("Delay increases exponentially",
 }
 
 TEST_CASE("Delay capped at max_delay",
-          "[reconnect_policy]") {
+          "[reconnect_policy][REQ-MCP-025]") {
     ReconnectPolicy policy(1000, 5000, 5, 2.0);
     auto d = policy.delay_ms(100);
     // Capped at 5000 + 10% jitter
@@ -41,7 +41,7 @@ TEST_CASE("Delay capped at max_delay",
 }
 
 TEST_CASE("Jitter adds variance",
-          "[reconnect_policy]") {
+          "[reconnect_policy][REQ-MCP-025]") {
     ReconnectPolicy policy(1000, 60000, 5, 2.0);
     std::set<uint32_t> values;
     for (int i = 0; i < 20; ++i) {
@@ -52,7 +52,7 @@ TEST_CASE("Jitter adds variance",
 }
 
 TEST_CASE("Exhausted at max_retries",
-          "[reconnect_policy]") {
+          "[reconnect_policy][REQ-MCP-025]") {
     ReconnectPolicy policy(1000, 60000, 5, 2.0);
     REQUIRE_FALSE(policy.exhausted(4));
     REQUIRE(policy.exhausted(5));

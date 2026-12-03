@@ -43,7 +43,7 @@ std::filesystem::path small_model() {
 }  // namespace
 
 TEST_CASE("ModelOrchestrator real-model generate (one load, CPU)",
-          "[orchestrator][realmodel][gh87][topup]") {
+          "[orchestrator][realmodel][gh87][topup][REQ-INFER-008]") {
     auto path = small_model();
     if (path.empty() || !std::filesystem::exists(path)) {
         SUCCEED("Qwen3.5-0.8B-Q8_0.gguf absent — skipping real-model "
@@ -66,6 +66,14 @@ TEST_CASE("ModelOrchestrator real-model generate (one load, CPU)",
 
     entropic::ModelOrchestrator orch;
     REQUIRE(orch.initialize(config));  // create_tier_backends + activate
+    // gh#260 (v2.15.0): every NON-streaming generation's raw output reaches
+    // the raw-output sink (the facade writes it to session_model.log). The
+    // streaming path logs its own tokens, so it must not be sent twice.
+    std::vector<std::pair<std::string, std::string>> raw_seen;
+    orch.set_raw_output_sink(
+        [&raw_seen](const std::string& tier, const std::string& raw) {
+            raw_seen.emplace_back(tier, raw);
+        });
 
     std::vector<entropic::Message> msgs;
     entropic::Message u;
@@ -77,6 +85,8 @@ TEST_CASE("ModelOrchestrator real-model generate (one load, CPU)",
     params.max_tokens = 4;
     params.temperature = 0.0f;
     params.enable_thinking = false;
+    params.session_key = "s";
+    orch.begin_run("s");  // gh#261: the facade does this when a turn starts
 
     // No-tools generate — per-tier dispatch + apply_adapter_parse.
     auto r1 = orch.generate(msgs, params, "lead");
@@ -97,12 +107,39 @@ TEST_CASE("ModelOrchestrator real-model generate (one load, CPU)",
         msgs, params, [](std::string_view) {}, cancel, "lead");
     (void)r3;
 
+    // gh#261 (v2.15.0): TTFT aggregated per run (session) and per tier, over
+    // the non-streaming AND streaming paths. Each record carries its own.
+    {
+        const auto runs = orch.run_ttft();
+        REQUIRE(runs.count("s") == 1);
+        const auto& run = runs.at("s");
+        CHECK(run.count == 3);
+        CHECK(run.first_ms == r1.ttft_ms);
+        CHECK(run.max_ms >= run.first_ms);
+        CHECK(run.mean_ms() > 0.0);
+        const auto tiers = orch.tier_ttft();
+        REQUIRE(tiers.count("lead") == 1);
+        CHECK(tiers.at("lead").count >= 3);
+        const auto recs = orch.generation_records();
+        REQUIRE_FALSE(recs.empty());
+        CHECK(recs.back().ttft_ms > 0.0);
+        CHECK(recs.back().tier == "lead");
+        CHECK(recs.back().session_key == "s");
+        orch.begin_run("s");  // a new run starts its own aggregate
+        CHECK(orch.run_ttft().at("s").count == 0);
+    }
+
     // gh#154 (v2.13.0): one record per generation, on a REAL decode.
     //
     // The unit cases pin describe_grammar as a pure function; this is the
     // only place that proves the orchestrator actually appends a record on
     // the production path — the gap that let prefill_tokens, tok/s and the
     // draft/accept counts be computed, logged and then reach no consumer.
+    INFO("raw sink calls=" << raw_seen.size());
+    REQUIRE(raw_seen.size() == 2);  // r1 + r2, not the streaming r3
+    CHECK(raw_seen[0].first == "lead");
+    CHECK_FALSE(raw_seen[0].second.empty());
+
     auto records = orch.generation_records();
     CHECK(records.size() == 3);   // r1 + r2 + the streaming call
     if (!records.empty()) {

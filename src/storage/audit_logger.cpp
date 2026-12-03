@@ -142,7 +142,7 @@ std::filesystem::path AuditLogger::log_path() const {
 /**
  * @brief Generate ISO 8601 UTC timestamp with milliseconds.
  * @return Timestamp string.
- * @utility
+ * @req REQ-STOR-008
  * @version 1.9.5
  */
 std::string AuditLogger::utc_timestamp() {

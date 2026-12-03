@@ -66,7 +66,7 @@ TEST_CASE("Diagnostics server registers 2 tools", "[diagnostics]") {
 // ── v2.3.10: cover required_access_level overrides ──
 
 TEST_CASE("Diagnostics tools advertise READ access",
-          "[diagnostics][v2.3.10][coverage]") {
+          "[diagnostics][v2.3.10][coverage][REQ-MCP-011]") {
     auto server = make_diagnostics_server();
 
     // The tools register names "diagnostics" and "check_errors" under

@@ -51,7 +51,7 @@ static Message make_tool_msg(const std::string& name,
 // ── Tests ────────────────────────────────────────────────
 
 TEST_CASE("prune_tool_results stubs old results",
-          "[context_manager]") {
+          "[context_manager][REQ-COMPACT-002]") {
     TokenCounter tc(10000);
     CompactionConfig cfg;
     EngineCallbacks cb;
@@ -74,7 +74,7 @@ TEST_CASE("prune_tool_results stubs old results",
 }
 
 TEST_CASE("prune_tool_results keeps recent count",
-          "[context_manager]") {
+          "[context_manager][REQ-COMPACT-002]") {
     TokenCounter tc(10000);
     CompactionConfig cfg;
     EngineCallbacks cb;
@@ -94,7 +94,7 @@ TEST_CASE("prune_tool_results keeps recent count",
 }
 
 TEST_CASE("prune_old_tool_results TTL-based at high context fill",
-          "[context_manager]") {
+          "[context_manager][REQ-COMPACT-002]") {
     // v2.1.3 (#6): prune is now gated on context fill — under
     // warning_threshold_percent (default 0.6) it's a no-op. This test
     // uses a tiny token budget so the trivial messages cross the
@@ -119,7 +119,7 @@ TEST_CASE("prune_old_tool_results TTL-based at high context fill",
 }
 
 TEST_CASE("prune_old_tool_results is a no-op below warning threshold",
-          "[context_manager][regression][2.1.3][issue-6]") {
+          "[context_manager][regression][2.1.3][issue-6][REQ-COMPACT-002]") {
     // Issue #6 regression: pre-2.1.3 prune fired on every iteration
     // regardless of context fill. A 25-min session against a 32K
     // context window observed 78 prune events at peak fill 29%, well
@@ -146,7 +146,7 @@ TEST_CASE("prune_old_tool_results is a no-op below warning threshold",
 }
 
 TEST_CASE("prune_old_tool_results engages once fill crosses threshold",
-          "[context_manager][regression][2.1.3][issue-6]") {
+          "[context_manager][regression][2.1.3][issue-6][REQ-COMPACT-002]") {
     // Companion to the no-op test: once context fill rises above
     // warning_threshold_percent, TTL pruning kicks in. Forces fill
     // by setting a tiny budget so even short messages cross the
@@ -171,7 +171,7 @@ TEST_CASE("prune_old_tool_results engages once fill crosses threshold",
 
 TEST_CASE("prune_old_tool_results preserves original_content in metadata "
           "for validator evidence (#5)",
-          "[context_manager][regression][2.1.3][issue-5]") {
+          "[context_manager][regression][2.1.3][issue-5][REQ-COMPACT-002]") {
     // Issue #5: validator runs against post-prune messages and
     // false-flags valid file:line citations as hallucinated because
     // the prune stub is the only evidence visible to it. The fix
@@ -206,7 +206,7 @@ TEST_CASE("prune_old_tool_results preserves original_content in metadata "
 
 TEST_CASE("prune_old_tool_results respects warning_threshold_percent=0 "
           "(restores pre-2.1.3 always-prune)",
-          "[context_manager][regression][2.1.3][issue-6]") {
+          "[context_manager][regression][2.1.3][issue-6][REQ-COMPACT-002]") {
     // Operators who relied on the pre-2.1.3 always-prune behaviour
     // (e.g. tight VRAM budgets where every char of context matters
     // regardless of fill) can restore it by setting
@@ -228,7 +228,7 @@ TEST_CASE("prune_old_tool_results respects warning_threshold_percent=0 "
 }
 
 TEST_CASE("Context warning injected at threshold",
-          "[context_manager]") {
+          "[context_manager][REQ-COMPACT-002]") {
     TokenCounter tc(100);
     CompactionConfig cfg;
     cfg.warning_threshold_percent = 0.3f;
@@ -247,7 +247,7 @@ TEST_CASE("Context warning injected at threshold",
 }
 
 TEST_CASE("Context warning not repeated same iteration",
-          "[context_manager]") {
+          "[context_manager][REQ-COMPACT-002]") {
     TokenCounter tc(100);
     CompactionConfig cfg;
     cfg.warning_threshold_percent = 0.3f;
@@ -276,4 +276,44 @@ TEST_CASE("refresh_context_limit updates counter",
     LoopContext ctx;
     ctxm.refresh_context_limit(ctx, 2000);
     REQUIRE(tc.max_tokens == 2000);
+}
+
+// gh#254 (v2.15.0, maintainer design 2026-11-29): under context pressure a
+// pruned file read becomes a deterministic digest the engine builds itself
+// (path, size, line count, first lines, how to re-read). No model call.
+TEST_CASE("v2.15.0: a pruned file read becomes a deterministic digest",
+          "[context_manager][gh254][2.15.0][REQ-COMPACT-002]") {
+    TokenCounter tc(20);  // tiny budget: the fill gate releases
+    CompactionConfig cfg;
+    cfg.tool_result_ttl = 1;
+    EngineCallbacks cb;
+    CompactionManager cm(cfg, tc);
+    ContextManager ctxm(cm, cb);
+    LoopContext ctx;
+    ctx.metrics.iterations = 5;
+    std::string body;
+    for (int i = 1; 12 >= i; ++i) { body += "line " + std::to_string(i) + "\n"; }
+    auto msg = make_tool_msg("filesystem.read_file", body, 1);
+    msg.metadata["read_path"] = "src/x.cpp";
+    ctx.messages.push_back(msg);
+    ctx.messages.push_back(make_tool_msg("other.tool", "plain output", 1));
+
+    ctxm.prune_old_tool_results(ctx);
+    const std::string& d = ctx.messages[0].content;
+    INFO("digest=[" << d << "]");
+    CHECK(d.rfind("[Previous: filesystem.read_file result — digest", 0) == 0);
+    CHECK(d.find("path: src/x.cpp") != std::string::npos);
+    CHECK(d.find(std::to_string(body.size()) + " bytes, 12 lines") != std::string::npos);
+    CHECK(d.find("line 1\n") != std::string::npos);
+    CHECK(d.find("line 12") == std::string::npos);  // only the first lines
+    CHECK(d.find("re-read with filesystem.read_file for the full text") != std::string::npos);
+    CHECK(ctx.messages[0].metadata.at("original_content") == body);
+    // Deterministic: the same input digests identically.
+    LoopContext again;
+    again.metrics.iterations = 5;
+    again.messages.push_back(msg);
+    ctxm.prune_old_tool_results(again);
+    CHECK(again.messages[0].content == d);
+    // A non-read result keeps the generic stub.
+    CHECK(ctx.messages[1].content.rfind("[Previous: other.tool result — ", 0) == 0);
 }

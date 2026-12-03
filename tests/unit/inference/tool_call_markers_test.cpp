@@ -22,7 +22,7 @@ using entropic::append_sequential_stop;
 using entropic::close_marker_for_format;
 
 SCENARIO("gh#103: tool-call close markers map per resolved common_chat format",
-         "[gh103][inference][cpu][tool_call_mode]")
+         "[gh103][inference][cpu][tool_call_mode][REQ-INFER-013]")
 {
     GIVEN("the PEG_NATIVE / PEG_SIMPLE formats (qwen3 / hermes / nemotron)") {
         THEN("the per-call close marker is </tool_call> (PEG section_end)") {
@@ -55,7 +55,7 @@ SCENARIO("gh#103: tool-call close markers map per resolved common_chat format",
 // verbosity, which a GPU model test alone cannot guarantee (a terse model may
 // stop at the marker on its own, passing vacuously).
 SCENARIO("gh#103: append_sequential_stop engages only in sequential mode",
-         "[gh103][inference][cpu][tool_call_mode]")
+         "[gh103][inference][cpu][tool_call_mode][REQ-INFER-013]")
 {
     GIVEN("a sequential-mode params + a non-empty close marker") {
         entropic::GenerationParams p;

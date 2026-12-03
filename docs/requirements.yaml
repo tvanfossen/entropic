@@ -969,11 +969,11 @@
 
     SCENARIO("Cleanup removes expired tasks but keeps fresh ones")
 
-    SCENARIO("write_sentinel writes one file per terminal status")
+    SCENARIO("write_sentinel writes one file per terminal status, with the correct suffix")
 
     SCENARIO("run_async_ask writes a sentinel atomically with status")
 
-    SCENARIO("cleanup_expired_tasks removes sentinel files")
+    SCENARIO("cleanup_expired_tasks removes sentinel files for expired tasks")
 
     SCENARIO("ExternalBridge constructs with explicit socket_path")'
   version: 2.10.4
@@ -1517,9 +1517,9 @@
 
     "prune_old_tool_results engages once fill crosses threshold";
 
-    "prune_old_tool_results preserves original_content in metadata";
+    "prune_old_tool_results preserves original_content in metadata for validator evidence (#5)";
 
-    "prune_old_tool_results respects warning_threshold_percent=0";
+    "prune_old_tool_results respects warning_threshold_percent=0 (restores pre-2.1.3 always-prune)";
 
     "prune_tool_results stubs old results"; "prune_tool_results keeps
 
@@ -2361,11 +2361,15 @@
 
     top-level turn resets unconditionally while a child inherits
 
-    (REQ-LOOP-006). A lead whose tier is chosen by ROUTING rather than
+    (REQ-LOOP-006). A lead whose tier is chosen by ROUTING is locked
 
-    named by the caller is locked after the preamble has run, so its
+    inside the first generation, after the preamble; the overrides are
 
-    overrides do not apply — a known boundary, recorded in decision #80.
+    re-synced whenever the locked tier changes (routing or tier_change),
+
+    from the baseline captured at run start, so a tier that sets none
+
+    reverts to the operator''s values (gh#185, decision #110).
 
     Absent a resolver, tier_requires_explicit_completion
 
@@ -2388,7 +2392,11 @@
 
     loop runs, Then the identity value caps it — through run_loop as a
 
-    delegated child AND through run as a tier-locked top-level turn.
+    delegated child AND through run as a tier-locked top-level turn
+
+    AND as a routed lead. Given a tier_change to a tier with no
+
+    override, Then the limit reverts to the run''s baseline.
 
     Given set_tier_info for a name, Then has_tier reflects it and
 
@@ -2400,6 +2408,10 @@
     "max_iterations override caps loop before global limit";
 
     "gh#183: a tier''s identity overrides reach a top-level run";
+
+    "v2.14.8: a routed lead honours its identity''s max_iterations";
+
+    "v2.14.8: a tier change re-scopes the identity''s loop limits";
 
     "set_handoff_rules wires internal tier resolver trampolines";
 
@@ -2567,6 +2579,75 @@
 
     '
   version: 2.10.4
+- id: REQ-IDEN-004
+  name: An identity's active phase sets the sampler fields it declares
+  module: Identity and Tiers
+  description: 'An identity may declare named phases, each optionally setting
+
+    temperature, max_output_tokens, enable_thinking and repeat_penalty. The
+
+    loop starts each run in phase "default". entropic.phase_change switches the
+
+    active phase for the rest of the run when the phase is "default" or one the
+
+    locked tier declares; any other
+
+    name is refused, the active phase is unchanged, and the model is told which
+
+    phases exist. Every generation sends the active phase''s set fields as
+
+    per-call values, so they take precedence over the tier''s own settings
+
+    (REQ-INFER-021), and logs "[phase] tier ''T'' phase ''P'' applied: ...".
+
+    A field the phase leaves unset falls through to the tier. Delegation
+
+    starts each child in "default". A phase''s bash_commands is enforced by
+
+    REQ-MCP-028.
+
+    '
+  acceptance_criteria: 'Given a tier declaring default (temperature 0.4) and execute
+
+    (temperature 0.7, max_output_tokens 2048, no thinking), When the model
+
+    calls phase_change execute, Then the first generation carried temperature
+
+    0.4 and no max_tokens, and the next carries temperature 0.7, max_tokens
+
+    2048 and enable_thinking false.
+
+    Given phase_change to an undeclared phase, Then the default phase stays
+
+    active and the next prompt names the declared phases.
+
+    Given the bundled identity_qa.md, When the facade configures it, Then
+
+    the engine resolves its execute phase.
+
+    Given a real model that switches phase in one run, Then that run''s later
+
+    generations reach the backend with the phase''s max_tokens, and the next
+
+    run starts in default.
+
+    '
+  verified_by: 'SCENARIO "v2.14.8: phase_change applies the phase to the next
+
+    generation", "v2.14.8: an undeclared phase is refused and named to the
+
+    model" — tests/unit/mcp/phase_apply_test.cpp; SCENARIO "v2.14.8: a bundled
+
+    identity''s phases reach the engine" —
+
+    tests/unit/api/facade_integration_test.cpp; SCENARIO "v2.14.8: a phase
+
+    switched mid-run reaches the backend for the rest of the run" —
+
+    tests/model/test_v2148_phase_apply.cpp
+
+    '
+  version: 2.14.8
 - id: REQ-INFER-001
   name: Backend lifecycle is a three-state machine with gated generation
   module: Inference Backends
@@ -2620,13 +2701,13 @@
 
     "Load failure keeps COLD state" and TEST_CASE "v2.3.10 backend topup —
 
-    lifecycle error paths" / "generation rejects non-ACTIVE" —
+    lifecycle error paths" / "v2.3.10 backend topup — generation rejects non-ACTIVE" —
 
     tests/unit/inference/backend_lifecycle_test.cpp;
 
     SCENARIO "LlamaCppBackend::load against a vocab-only GGUF exercises
 
-    do_load" / "unload after failed load is a safe no-op" / "re-load after
+    do_load" / "LlamaCppBackend unload after failed load is a safe no-op" / "re-load after
 
     unload reuses do_load" — tests/unit/inference/vocab_only_smoke_test.cpp;
 
@@ -2764,7 +2845,7 @@
     requests, Then the per-request results are returned in input order.
 
     '
-  verified_by: 'TEST_CASE "(v2.10.3) MTP + grammar + streaming through …", "(v2.10.3)
+  verified_by: 'TEST_CASE "gh#108 (v2.10.3) MTP + grammar + streaming through orchestrator->generate_streaming", "(v2.10.3)
 
     CONTROL: plain-decode streaming on the same tier", "(v2.10.3) CONTROL:
 
@@ -2821,7 +2902,7 @@
     '
   verified_by: 'TEST_CASE "entropic_inference_generate_with_cancel aborts mid-decode when
 
-    flag set" / "completes when not cancelled" / "honors a NULL cancel
+    flag set" / "entropic_inference_generate_with_cancel completes when not cancelled" / "honors a NULL cancel
 
     pointer", "entropic_inference_generate_streaming respects cancel flag" —
 
@@ -2897,7 +2978,7 @@
 
     exactly", "presence_penalty default still gates the penalties sampler
 
-    OFF", "logit_bias empty leaves the sampler stage disabled" —
+    OFF", "logit_bias empty leaves the sampler stage disabled (backward-compat)" —
 
     tests/unit/inference/generation_params_test.cpp
 
@@ -2994,7 +3075,7 @@
 
     registration fails", "Invalid grammar registered with error metadata",
 
-    "Validate accepts well-formed GBNF" / "rejects malformed GBNF" / "rejects
+    "Validate accepts well-formed GBNF" / "Validate rejects malformed GBNF" / "rejects
 
     empty string", "Load bundled grammars from directory", "Register grammar
 
@@ -3129,7 +3210,7 @@
 
     TEST_CASE "gh#134 (v2.10.4) require_tool_call forces a tool call under
 
-    MTP" / "A/B: the knob, not the model, produces the call" —
+    MTP" / "gh#134 (v2.10.4) A/B: the knob, not the model, produces the call" —
 
     tests/model/test_gh108_mtp_stream_grammar.cpp;
 
@@ -3191,7 +3272,7 @@
     Then parse_response returns the raw text as content with no calls.
 
     '
-  verified_by: 'TEST_CASE "gh#87 Increment-2: backend render_with_tools → parse_response"
+  verified_by: 'TEST_CASE "gh#87 Increment-2: backend render_with_tools → parse_response extracts a gemma4 tool call (thinking on, off, and grammar-forced)"
 
     — tests/model/test_gh87_backend_common_chat.cpp;
 
@@ -3463,7 +3544,7 @@
 
     gemma …" — tests/model/test_gh88_envelope_priming.cpp;
 
-    SCENARIO "gh#90: gemma <|\"|> escape on a numeric value keeps string
+    SCENARIO "gh#90: gemma <|\"|> escape on a numeric value keeps string typing"|> escape on a numeric value keeps string
 
     typing" — tests/model/test_gh90_string_typing.cpp
 
@@ -3600,9 +3681,9 @@
     '
   verified_by: 'TEST_CASE "gh#108 MTP envelope: the safe case yields no error", "tools are
 
-    NOT guarded", "all conditions are now open", "temperature is not guarded
+    NOT guarded", "gh#108 MTP envelope: all conditions are now open (full envelope)", "temperature is not guarded
 
-    at any value", "grammar is not guarded", "streaming is not guarded",
+    at any value", "gh#108: grammar is not guarded (propagated via to_common_sampling)", "gh#108: streaming is not guarded (StreamThinkFilter handles live strip)",
 
     "gh#107: looks_like_mtp_head detects small-layer GGUFs" / "message
 
@@ -3610,7 +3691,7 @@
 
     TEST_CASE "gh#108 MTP guards: out-of-envelope requests fail loud",
 
-    "MTP + flash attention succeeds", "MTP + flash + q4 KV succeeds" —
+    "gh#108 MTP + flash attention succeeds (v2.9.3, upstream #25148)", "gh#108 MTP + flash + q4 KV succeeds on E4B QAT Q4 (the target consumer config)" —
 
     tests/model/test_gh108_mtp_guards.cpp;
 
@@ -3618,7 +3699,7 @@
 
     fallback)", "gh#108 per-tier speculative_mtp=false overrides the global
 
-    flag", "gh#108 MTP engages with tools staged through orchestrator" —
+    flag", "gh#108 MTP engages with tools staged through orchestrator (agent loop)" —
 
     tests/model/test_gh106_mtp_route.cpp
 
@@ -3681,15 +3762,15 @@
     '
   verified_by: 'TEST_CASE "speculative compat: matching pair returns compatible", "null
 
-    handles rejected", "recurrent target is rejected", "hybrid target is
+    handles rejected", "speculative compat: recurrent target is rejected", "hybrid target is
 
-    rejected", "vocab type mismatch rejected", "BOS mismatch rejected", "BOS-
+    rejected", "speculative compat: vocab type mismatch rejected", "speculative compat: BOS mismatch rejected", "BOS-
 
-    add behavior mismatch rejected", "EOS mismatch rejected", "vocab size
+    add behavior mismatch rejected", "speculative compat: EOS mismatch rejected", "vocab size
 
-    delta within tolerance" / "over tolerance rejected", "token text mismatch
+    delta within tolerance" / "speculative compat: vocab size delta over tolerance rejected", "token text mismatch
 
-    rejected", "token text in skipped range ignored" —
+    rejected", "speculative compat: token text in skipped range ignored" —
 
     tests/unit/inference/speculative_compat_test.cpp;
 
@@ -3775,9 +3856,9 @@
 
     happy path reuses the shared prefix" / "divergence mid-history caps reuse
 
-    at the cut" / "no shared prefix falls back" / "occupancy gate catches
+    at the cut" / "warm_keep_cut: no shared prefix falls back (tier/system swap)" / "occupancy gate catches
 
-    out-of-band KV wipe" / "degenerate inputs fall back" / "identical sequence
+    out-of-band KV wipe" / "warm_keep_cut: degenerate inputs fall back" / "identical sequence
 
     still decodes the last token" —
 
@@ -4243,11 +4324,11 @@
 
     TEST_CASE "SecondaryModelLoader: empty loader has no roles", "release of
 
-    unknown role is false", "ensure_loaded with bogus path fails cleanly",
+    unknown role is false", "SecondaryModelLoader: ensure_loaded with bogus path fails cleanly",
 
-    "shutdown is idempotent on empty", "clear_all_prompt_caches no-op when
+    "SecondaryModelLoader: shutdown is idempotent on empty", "clear_all_prompt_caches no-op when
 
-    empty", "v2.3.10 topup — failure isolation + idempotency" —
+    empty", "SecondaryModelLoader v2.3.10 topup — failure isolation + idempotency" —
 
     tests/unit/inference/secondary_model_loader_test.cpp;
 
@@ -4270,9 +4351,13 @@
 
     to the outgoing GenerationParams ONLY when the tier set it AND the
 
-    incoming param is still at the GenerationParams struct default — so an
+    caller did not decide it: the caller named the key in the params JSON
 
-    explicit per-call value always survives. The rule lives in a free function
+    (GenerationParams::caller_set), or the field is off its struct default.
+
+    So an explicit per-call value always survives, including one equal to the
+
+    struct default (v2.14.8, gh#255). The rule lives in a free function
 
     so the precedence is unit-testable without a model, and the member wrapper
 
@@ -4297,7 +4382,9 @@
 
     the tier value is applied; given a call that sets it explicitly, Then the
 
-    call value survives; given a tier that does not set it, Then nothing
+    call value survives, even when it equals the struct default and the key
+
+    is in caller_set; given a tier that does not set it, Then nothing
 
     changes. Given the member path, Then all tier knobs map to their params
 
@@ -4312,7 +4399,9 @@
 
     same precedence", "gh#86: enable_thinking + repeat_penalty thread through
 
-    to params", "Orchestrator member apply_tier_sampler_defaults maps all 8 …"
+    to params", "Orchestrator member apply_tier_sampler_defaults maps all 8 …",
+
+    "v2.14.8: a per-call value equal to the struct default beats the tier"
 
     — tests/unit/inference/orchestrator_test.cpp;
 
@@ -4320,14 +4409,14 @@
 
     EWMA", "Degenerate samples are ignored", "recommend_tokens with headroom"
 
-    / "respects floor" / "returns floor with no data", "EWMA adapts to
+    / "respects floor" / "recommend_tokens returns floor with no data", "EWMA adapts to
 
     sustained throughput change", "Concurrent record and read are thread-safe"
 
     — tests/unit/inference/throughput_tracker_test.cpp
 
     '
-  version: 2.10.4
+  version: 2.14.8
 - id: REQ-INFER-023
   name: LoRA adapters hot-swap under a single-HOT-per-context constraint
   module: Inference Backends
@@ -4408,7 +4497,7 @@
 
     unknown adapter fails", "Swap to already active adapter is no-op",
 
-    "ON_ADAPTER_SWAP hook fires during swap" / "can cancel swap", "State
+    "ON_ADAPTER_SWAP hook fires during swap" / "ON_ADAPTER_SWAP hook can cancel swap", "State
 
     queries during swap are thread-safe" —
 
@@ -4460,6 +4549,16 @@
 
     state, and is deterministic across repeated calls.
 
+
+    v2.14.8 (gh#146): a state saved through entropic_state_save starts with a
+
+    header naming the tier''s model (a GGUF metadata digest), the vendored llama.cpp
+
+    revision and the cache types; entropic_state_load refuses a missing or
+
+    disagreeing header with ENTROPIC_ERROR_STATE_INCOMPATIBLE naming the field,
+
+    before the tier''s model is loaded.
     '
   acceptance_criteria: 'Given a base backend, Then no capability is reported and info carries
     only
@@ -4510,7 +4609,7 @@
     tests/model/test_backend_capabilities.cpp
 
     '
-  version: 2.10.4
+  version: 2.14.8
 - id: REQ-INFER-025
   name: Multimodal input is bounded, tier-gated and degrades gracefully
   module: Inference Backends
@@ -4976,6 +5075,16 @@
 
     must fail loudly rather than burn the lead''s whole iteration budget.
 
+
+    v2.14.8 (gh#213): a tier that owes explicit completion but whose allowlist
+
+    excludes entropic.complete, entropic.delegate and entropic.pipeline is refused
+
+    at configure with ENTROPIC_ERROR_INVALID_CONFIG naming the tier (dynamic
+
+    identities too), and the no-tool-call nudge names only the concluding tools
+
+    the tier can call.
     '
   acceptance_criteria: 'Given a tier with explicit_completion and a model producing only
 
@@ -5017,7 +5126,7 @@
     /home/tvanfossen/Projects/entropic/tests/unit/core/engine_test.cpp
 
     '
-  version: 2.10.4
+  version: 2.14.8
 - id: REQ-LOOP-005
   name: Opt-in thinking-budget gating with nudge then a hard cut that carries the
     run's real output
@@ -5300,7 +5409,7 @@
 
     /home/tvanfossen/Projects/entropic/tests/unit/core/response_generator_test.cpp;
 
-    SCENARIO "fold_complete_into_assistant: happy path folds summary"
+    SCENARIO "fold_complete_into_assistant: happy path folds summary into empty assistant message (gh#68)"
 
     (+ the five refusal scenarios); "defang_meta_action_envelope:
 
@@ -7132,7 +7241,7 @@
     '
   version: 2.13.0
 - id: REQ-MCP-023
-  name: Bash and git servers gate on operator approval, not command pattern matching; bash enforces a timeout on the whole process group
+  name: Bash and git servers gate on operator approval, not command pattern matching; both enforce a timeout on the whole process group
   module: MCP Servers and Tool Dispatch
   description: '`bash.execute` deliberately has no command allowlist or denylist: the
 
@@ -7198,6 +7307,14 @@
 
     layer and tool approval.
 
+
+    v2.14.8 (gh#140): git runs through the same process runner as bash, in its
+
+    own process group with stdin on /dev/null, killed at mcp.git.timeout_seconds
+
+    (default 60, >= 1 or the config load fails) or when the run is cancelled;
+
+    the model is told the limit.
     '
   acceptance_criteria: 'Given a command writing to stdout or stderr, Then both are captured
     with
@@ -7272,7 +7389,7 @@
     NOTE: the working_dir metacharacter gate itself has no test.
 
     '
-  version: 2.13.0
+  version: 2.14.8
 - id: REQ-MCP-024
   name: Engine-level entropic.* tools validate their arguments and emit typed directives
   module: MCP Servers and Tool Dispatch
@@ -7685,6 +7802,63 @@
 
     '
   version: 2.13.0
+- id: REQ-MCP-028
+  name: An identity's bash_commands restricts bash.execute at dispatch
+  module: MCP Servers and Tool Dispatch
+  description: 'An identity may declare bash_commands at the top level and per phase.
+
+    The list in force is the active phase''s when that phase sets one,
+
+    otherwise the identity''s. An identity with neither is unrestricted, and an
+
+    empty list allows no command. Before bash.execute is dispatched, the
+
+    command''s leading words must equal one entry''s words ("python -m pytest"
+
+    allows "python -m pytest -q" and refuses "python script.py"). Under a list,
+
+    a command containing a shell control operator (; & | ` $( < > or a newline)
+
+    is refused outright, so a leading-word match cannot be chained past.
+
+    A refusal is a rejected_unauthorized precondition whose message names the
+
+    tier and the command. A dynamic identity''s bash_commands is applied the
+
+    same way; an empty list on one is refused at create, because IdentityConfig
+
+    cannot tell it from undeclared.
+
+    '
+  acceptance_criteria: 'Given a tier allowing only "true", When the model calls
+
+    bash.execute "ls /", Then the call is refused naming the tier and the list,
+
+    and "true" runs. Given the active phase allows only "echo", Then "true" is
+
+    refused and "echo" runs. Given chained or redirected commands, Then each is
+
+    refused as a shell control operator. Given an identity with no list, Then
+
+    any command dispatches. Given a static identity file with a top-level list,
+
+    or a dynamic identity created with one, Then the engine resolves it; given a
+
+    dynamic identity created with [], Then create fails with INVALID_CONFIG.
+
+    '
+  verified_by: 'tests/unit/mcp/bash_commands_test.cpp (5 scenarios);
+
+    tests/unit/api/facade_integration_test.cpp "v2.14.8: a static identity''s
+
+    top-level bash_commands reaches the engine", "v2.14.8: a dynamic identity''s
+
+    bash_commands is applied or refused", "v2.14.8: a bundled identity''s phases
+
+    reach the engine"; tests/model/test_v2148_bash_commands.cpp
+
+    '
+  version: 2.14.8
 - id: REQ-PROD-001
   name: Single `entropic` command with a closed, stable subcommand surface
   module: CLI and Distribution
@@ -7859,6 +8033,53 @@
 
     '
   version: 2.10.4
+- id: REQ-PROD-004
+  name: A patch release runs at least the tests its change-impact report selects
+  module: CLI and Distribution
+  description: '`inv test --impact A..B` runs the pinned clew''s `guard impact`
+
+    over the range. It selects every covering test the report lists per changed
+
+    requirement, plus every test declared in a changed test file. The selection
+
+    is a minimum. The full suite runs instead, with each reason printed, when a
+
+    changed function in src/ or include/ reaches no requirement, or a changed
+
+    file outside tests/ is neither a function-bearing source nor a .md doc.
+
+    A selected name that ctest does not register is a hard error, never a
+
+    filter that silently matches nothing. `--dry-run` prints the selection and
+
+    runs nothing. The clew that runs is the one pre-commit installed for the
+
+    rev pinned in .pre-commit-config.yaml.
+
+    '
+  acceptance_criteria: 'Given the v2.14.5..v2.14.6 range, When `inv test --impact
+
+    v2.14.5..v2.14.6 --dry-run --cpu` runs, Then it lists the selected tests, names
+
+    every unmapped src/include function as a full-suite reason, and every
+
+    selected unit name is registered in build/dev.
+
+    Given a change to a non-doc, non-test file with no function, Then the full
+
+    suite runs and the file is named.
+
+    '
+  verified_by: '`inv test --impact ... --dry-run` against the v2.14.6 range
+
+    (/home/tvanfossen/Projects/entropic/tasks.py `_run_impact`;
+
+    /home/tvanfossen/Projects/entropic/scripts/impact_select.py). No automated
+
+    unit test: the Python helpers have no test lane in the gate.
+
+    '
+  version: 2.14.8
 - id: REQ-SAFE-001
   name: Untrusted bytes are sanitized at ingress, never at egress
   module: Cross-Cutting Safety

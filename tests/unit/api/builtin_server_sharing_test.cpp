@@ -282,7 +282,7 @@ bool written(const std::string& r) {
 
 SCENARIO("gh#158: two sessions reading and writing through ONE filesystem "
          "server share its read tracker safely",
-         "[api][gh158][concurrency][v2.13.0]") {
+         "[api][gh158][concurrency][v2.13.0][REQ-LOOP-009]") {
     // read_file records into FileAccessTracker; write_file consults it.
     // Two unbound sessions share the default set's ONE FilesystemServer,
     // so both land on one tracker from two threads at once.
@@ -351,7 +351,7 @@ SCENARIO("gh#158: two sessions reading and writing through ONE filesystem "
 
 SCENARIO("gh#158: a session's tool call never resolves inside another "
          "session's delegation sandbox",
-         "[api][gh158][gh160][concurrency][v2.13.0]") {
+         "[api][gh158][gh160][concurrency][v2.13.0][REQ-DELEG-005][REQ-LOOP-009]") {
     // gh#160 re-roots the DEFAULT server set for a sandboxed delegation's
     // whole child run. With concurrent_sessions on, a second UNBOUND
     // session dispatches on that same set meanwhile. The invariant: its
@@ -419,7 +419,7 @@ SCENARIO("gh#158: a session's tool call never resolves inside another "
 
 SCENARIO("gh#158: repeated sandbox swaps race nothing a concurrent "
          "session reads",
-         "[api][gh158][gh160][concurrency][v2.13.0]") {
+         "[api][gh158][gh160][concurrency][v2.13.0][REQ-LOOP-009]") {
     // The race half: set_working_dir_all rewrites a std::filesystem::path
     // on three servers and RELOADS the ignore rules, while another run
     // thread resolves paths and matches ignore rules against them. The
@@ -481,7 +481,7 @@ SCENARIO("gh#158: repeated sandbox swaps race nothing a concurrent "
 
 SCENARIO("gh#158: two sessions writing todos through ONE entropic server "
          "share its list safely",
-         "[api][gh158][concurrency][v2.13.0]") {
+         "[api][gh158][concurrency][v2.13.0][REQ-LOOP-009]") {
     // entropic.todo keeps its items in the TOOL object, and the default set
     // has one EntropicServer — so two unbound sessions append to one
     // std::vector from two run threads at once.
@@ -537,7 +537,7 @@ SCENARIO("gh#158: two sessions writing todos through ONE entropic server "
 
 SCENARIO("gh#158: read-before-write is judged per session — another "
          "session's read unlocks nothing",
-         "[api][gh158][v2.13.0]") {
+         "[api][gh158][v2.13.0][REQ-LOOP-009][REQ-MCP-021]") {
     TempDir root("rbw_session");
     root.put("shared.txt", "original\n");
     Handle h(root.path);
@@ -644,7 +644,7 @@ bool any_tier_exists(const std::string& /*tier*/, void* /*ud*/) {
 
 SCENARIO("gh#158: a delegated child's read satisfies its parent's write — "
          "the child runs under the parent's session",
-         "[api][gh158][v2.13.0]") {
+         "[api][gh158][v2.13.0][REQ-LOOP-009][REQ-MCP-021]") {
     TempDir root("rbw_child");
     root.put("plan.md", "draft\n");
     Handle h(root.path);
@@ -683,7 +683,7 @@ SCENARIO("gh#158: a delegated child's read satisfies its parent's write — "
 }
 
 SCENARIO("gh#158: each session's todo list is its own",
-         "[api][gh158][v2.13.0]") {
+         "[api][gh158][v2.13.0][REQ-LOOP-009][REQ-MCP-024]") {
     TempDir root("todo_session");
     Handle h(root.path);
     REQUIRE(h.ok);
@@ -757,7 +757,7 @@ std::size_t sessions_on(entropic_handle_t h, const std::string& server) {
 
 SCENARIO("gh#158: ending a session's conversation releases its read "
          "tracker and todo list — and only its own",
-         "[api][gh158][v2.13.0]") {
+         "[api][gh158][v2.13.0][REQ-LOOP-009][REQ-MCP-021]") {
     TempDir root("release");
     root.put("f.txt", "orig\n");
     Handle h(root.path);
@@ -809,7 +809,7 @@ SCENARIO("gh#158: ending a session's conversation releases its read "
 
 SCENARIO("gh#158: clearing the default conversation releases the default "
          "session's read tracker",
-         "[api][gh158][v2.13.0]") {
+         "[api][gh158][v2.13.0][REQ-MCP-021]") {
     TempDir root("release_default");
     root.put("f.txt", "orig\n");
     Handle h(root.path);

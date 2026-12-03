@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -64,7 +65,7 @@ static bool has_directive(const std::vector<std::string>& types,
 
 // ── Tests ────────────────────────────────────────────────────────
 
-TEST_CASE("test_todo_emits_anchor_and_notify", "[entropic]") {
+TEST_CASE("test_todo_emits_anchor_and_notify", "[entropic][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
 
     json args;
@@ -159,7 +160,7 @@ TEST_CASE("todo format_list returns '(empty)' once the list is emptied",
 }
 
 TEST_CASE("gh#158: the todo list belongs to the calling session",
-          "[entropic][gh158][v2.13.0]") {
+          "[entropic][gh158][v2.13.0][REQ-MCP-024]") {
     // The list is keyed by the session published to the dispatching
     // thread; the ToolExecutor publishes the key it routed the call on.
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
@@ -185,7 +186,36 @@ TEST_CASE("gh#158: the todo list belongs to the calling session",
     CHECK_FALSE(server.release_session("s-none"));
 }
 
-TEST_CASE("test_delegate_emits_stop", "[entropic]") {
+// gh#177 (v2.14.8, user decision): a delegated child shares its parent's
+// session key (gh#158), so its todo writes landed in the parent's list. A
+// child's checklist belongs to the delegation: the list is keyed by the
+// STATE scope the executor publishes, which is the session key at the root
+// and a per-child key inside a delegation.
+TEST_CASE("v2.14.8: a delegated child's todo list is its own",
+          "[entropic][gh177][2.14.8][REQ-MCP-024]") {
+    EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
+    auto add = [&](const char* scope, const char* item) {
+        RunSessionScope session("s");
+        RunStateScope state(scope);
+        json args;
+        args["action"] = "add";
+        args["content"] = item;
+        auto resp = json::parse(server.execute("todo", args.dump()));
+        return resp["result"].get<std::string>();
+    };
+    add("s", "parent plan");
+    const auto child = add("s\x1f" "d1", "child step");
+    CHECK(child.find("child step") != std::string::npos);
+    CHECK(child.find("parent plan") == std::string::npos);
+    const auto parent = add("s", "parent next");
+    CHECK(parent.find("parent plan") != std::string::npos);
+    CHECK(parent.find("child step") == std::string::npos);
+    // Releasing the session releases its children's lists too.
+    CHECK(server.release_session("s"));
+    CHECK(server.session_count() == 0U);
+}
+
+TEST_CASE("test_delegate_emits_stop", "[entropic][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
 
     json args;
@@ -199,7 +229,7 @@ TEST_CASE("test_delegate_emits_stop", "[entropic]") {
     REQUIRE(has_directive(types, "stop_processing"));
 }
 
-TEST_CASE("test_pipeline_requires_two_stages", "[entropic]") {
+TEST_CASE("test_pipeline_requires_two_stages", "[entropic][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
 
     json args;
@@ -213,7 +243,7 @@ TEST_CASE("test_pipeline_requires_two_stages", "[entropic]") {
 }
 
 TEST_CASE("gh#129: pipeline rejects stage names not in tier_names",
-          "[entropic][gh129][regression]") {
+          "[entropic][gh129][regression][REQ-MCP-024]") {
     // Pre-fix: PipelineTool::execute accepted any strings with >= 2 stages.
     // "unknown_tier" was silently forwarded; DelegationManager then silently
     // failed at resolve_tier (info.valid = false), hiding a misconfigured call.
@@ -234,7 +264,7 @@ TEST_CASE("gh#129: pipeline rejects stage names not in tier_names",
 }
 
 TEST_CASE("gh#129: pipeline emits directives for all-valid stages",
-          "[entropic][gh129]") {
+          "[entropic][gh129][REQ-MCP-024]") {
     // Regression guard: a call with only known tiers must still succeed.
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
 
@@ -249,7 +279,7 @@ TEST_CASE("gh#129: pipeline emits directives for all-valid stages",
     REQUIRE(has_directive(types, "stop_processing"));
 }
 
-TEST_CASE("test_complete_emits_stop", "[entropic]") {
+TEST_CASE("test_complete_emits_stop", "[entropic][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
 
     json args;
@@ -265,7 +295,7 @@ TEST_CASE("test_complete_emits_stop", "[entropic]") {
 // ── v2.3.10: cover complete coverage_gap + suggested_files branches ──
 
 TEST_CASE("complete with coverage_gap=true requires gap_description",
-          "[entropic][v2.3.10][coverage][failure-mode]") {
+          "[entropic][v2.3.10][coverage][failure-mode][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
 
     json args;
@@ -300,7 +330,7 @@ TEST_CASE("complete carries suggested_files into the result",
     REQUIRE(result["suggested_files"].size() == 2);
 }
 
-TEST_CASE("test_phase_change_emits_directive", "[entropic]") {
+TEST_CASE("test_phase_change_emits_directive", "[entropic][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
 
     json args;
@@ -312,7 +342,7 @@ TEST_CASE("test_phase_change_emits_directive", "[entropic]") {
     REQUIRE(has_directive(types, "phase_change"));
 }
 
-TEST_CASE("test_prune_context_emits_directive", "[entropic]") {
+TEST_CASE("test_prune_context_emits_directive", "[entropic][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
 
     json args;
@@ -324,7 +354,7 @@ TEST_CASE("test_prune_context_emits_directive", "[entropic]") {
     REQUIRE(has_directive(types, "prune_messages"));
 }
 
-TEST_CASE("test_delegate_skips_duplicate_check", "[entropic]") {
+TEST_CASE("test_delegate_skips_duplicate_check", "[entropic][REQ-MCP-015]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
 
     REQUIRE(server.skip_duplicate_check("delegate"));
@@ -336,7 +366,7 @@ TEST_CASE("test_delegate_skips_duplicate_check", "[entropic]") {
 // drops the source/default tier before calling here, and the v2.0.6 enum
 // SCENARIO below pins that meaning. So "single-tier config" is expressed
 // as an EMPTY target list: one tier, nobody to hand work to.
-TEST_CASE("test_single_tier_skips_delegate", "[entropic]") {
+TEST_CASE("test_single_tier_skips_delegate", "[entropic][REQ-MCP-024]") {
     EntropicServer server({}, TEST_DATA_DIR);
 
     json args;
@@ -385,7 +415,7 @@ TEST_CASE("test_one_delegatable_tier_registers_resume", "[entropic]") {
 // ── v2.0.6: Delegate enum filtering ─────────────────────
 
 SCENARIO("Delegate tool enum excludes source tiers",
-         "[entropic_server][v2.0.6]")
+         "[entropic_server][v2.0.6][REQ-MCP-024]")
 {
     GIVEN("an entropic server with tiers [researcher, reader]") {
         // tiers passed to constructor are delegation TARGETS only
@@ -462,7 +492,7 @@ TEST_CASE("resume_delegation emits delegate+stop directives",
  * @version 2.1.6
  */
 TEST_CASE("resume_delegation rejects missing args",
-          "[entropic][gh32][v2.1.6]") {
+          "[entropic][gh32][v2.1.6][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
 
     auto envelope = server.execute("resume_delegation", R"({})");
@@ -489,7 +519,7 @@ TEST_CASE("followup reports unavailable without provider",
 // ── v2.3.10: cover followup invalid-args + empty-query branches ──
 
 TEST_CASE("followup rejects non-object args with a typed error",
-          "[entropic][v2.3.10][coverage][failure-mode]") {
+          "[entropic][v2.3.10][coverage][failure-mode][REQ-MCP-024]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
 
     // Pass a JSON scalar (not an object) — args.is_discarded() is
@@ -523,7 +553,7 @@ TEST_CASE("followup with malformed (non-JSON) args returns invalid-args error",
 }
 
 TEST_CASE("Entropic tools advertise their required access levels",
-          "[entropic][v2.3.10][coverage]") {
+          "[entropic][v2.3.10][coverage][REQ-MCP-011]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
     auto& reg = server.registry();
 
@@ -545,7 +575,7 @@ TEST_CASE("Entropic tools advertise their required access levels",
 // ── gh#162 (v2.13.0): explicit context seeds + resume by target ─────────
 
 TEST_CASE("gh#162: delegate carries a structured context list",
-          "[entropic][gh162][v2.13.0]") {
+          "[entropic][gh162][v2.13.0][REQ-DELEG-006]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
 
     json args;
@@ -575,7 +605,7 @@ TEST_CASE("gh#162: delegate carries a structured context list",
 }
 
 TEST_CASE("gh#162: resume_delegation accepts a target instead of an id",
-          "[entropic][gh162][v2.13.0]") {
+          "[entropic][gh162][v2.13.0][REQ-DELEG-006]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
 
     json args;
@@ -595,7 +625,7 @@ TEST_CASE("gh#162: resume_delegation accepts a target instead of an id",
 }
 
 TEST_CASE("gh#162: resume_delegation still needs one of id or target",
-          "[entropic][gh162][v2.13.0]") {
+          "[entropic][gh162][v2.13.0][REQ-DELEG-006]") {
     EntropicServer server({"lead", "eng"}, TEST_DATA_DIR);
     auto envelope = server.execute(
         "resume_delegation", R"({"task":"go on"})");
@@ -605,7 +635,7 @@ TEST_CASE("gh#162: resume_delegation still needs one of id or target",
 }
 
 TEST_CASE("gh#162: a requires_context tier refuses a contextless delegation",
-          "[entropic][gh162][v2.13.0]") {
+          "[entropic][gh162][v2.13.0][REQ-DELEG-006]") {
     // "reader" can read a path but cannot search for one, so a task with
     // no path is structurally unanswerable for it.
     EntropicServer server({"lead", "eng", "reader"}, TEST_DATA_DIR,
@@ -641,4 +671,32 @@ TEST_CASE("gh#162: a requires_context tier refuses a contextless delegation",
     CHECK(extract_directive_types(pipe_refused).empty());
     CHECK(extract_result(pipe_refused).find("requires context")
           != std::string::npos);
+}
+
+// v2.14.7 gate: the delegate RESULT's max_turns was described as "-1 = the
+// tier's own limit". The model reads the output schema too: E4B sent an
+// explicit max_turns:-1, was refused (minimum 1), retried with 1, and its
+// child got a single iteration. -1 is only the engine's echo of an OMITTED
+// max_turns, and the description must say so and say not to send it.
+TEST_CASE("v2.14.7: a delegation result's max_turns is described as an echo, not a value to send",
+          "[entropic][delegate][2.14.7][REQ-MCP-024]") {
+    for (const char* tool : {"delegate", "resume_delegation"}) {
+        INFO(tool);
+        std::ifstream f(std::string(TEST_DATA_DIR) + "/tools/entropic/"
+                        + tool + ".json");
+        REQUIRE(f.good());
+        const auto def = json::parse(f);
+        std::string desc;
+        for (const auto& branch : def["outputSchema"]["oneOf"]) {
+            const auto& props = branch.value("properties", json::object());
+            if (props.contains("max_turns")) {
+                desc = props["max_turns"].value("description", "");
+            }
+        }
+        REQUIRE_FALSE(desc.empty());
+        CHECK(desc.find("omitted") != std::string::npos);
+        CHECK(desc.find("not a value to send") != std::string::npos);
+        // and the input it echoes still refuses a sentinel
+        CHECK(def["inputSchema"]["properties"]["max_turns"]["minimum"] == 1);
+    }
 }

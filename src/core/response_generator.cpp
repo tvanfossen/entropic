@@ -27,6 +27,34 @@ static auto logger = entropic::log::get("core.response_generator");
 namespace entropic {
 
 /**
+ * @brief A grammar-bound run's params: its grammar, no tools (gh#231, v2.15.0).
+ *
+ * Single-shot by design: the generation is the answer, so nothing it could
+ * call is offered and no forced call is asked for.
+ *
+ * @param params_json Params built for the tier.
+ * @param ctx Loop context (metadata "run_grammar" when grammar-bound).
+ * @return Params JSON, unchanged for an ordinary run.
+ * @utility
+ * @version 2.15.0
+ */
+static std::string with_run_grammar(const std::string& params_json, const LoopContext& ctx) {
+    auto g = ctx.metadata.find("run_grammar");
+    std::string out = params_json;
+    if (g != ctx.metadata.end()) {
+        auto j = nlohmann::json::parse(params_json, nullptr, false);
+        if (j.is_object()) {
+            j.erase("tools");
+            j.erase("force_tool_call");
+            j["grammar"] = g->second;
+            out = j.dump();
+        }
+    }
+    return out;
+}
+
+
+/**
  * @brief Whether the generation in progress must stop (gh#158).
  *
  * Two independent reasons, exactly as `StdioTransport::request_cancelled`
@@ -348,6 +376,33 @@ static void stream_token_callback(
 }
 
 /**
+ * @brief The backend's reported finish reason, or "stop" (gh#245).
+ * @param finish Backend-allocated reason, possibly NULL or empty.
+ * @return The reason.
+ * @utility
+ * @version 2.14.7
+ */
+static std::string reported_finish(const char* finish) {
+    return (finish != nullptr && *finish != '\0') ? std::string(finish)
+                                                   : std::string("stop");
+}
+
+/**
+ * @brief Free up to two inference-allocated strings.
+ * @param free_fn The interface's free function (may be NULL).
+ * @param a First string (may be NULL).
+ * @param b Second string (may be NULL).
+ * @utility
+ * @version 2.14.7
+ */
+static void free_inference_strings(entropic_inference_free_fn free_fn,
+                                   char* a, char* b) {
+    if (free_fn == nullptr) { return; }
+    if (a != nullptr) { free_fn(a); }
+    if (b != nullptr) { free_fn(b); }
+}
+
+/**
  * @brief Resolve a stream's finish_reason from rc + content size.
  *
  * gh#20 (v2.1.5) resolution order: CANCELLED → "interrupted";
@@ -392,11 +447,16 @@ static std::string resolve_stream_finish_reason(int rc,
 
 /**
  * @brief Inject prompts + serialize messages/params for a turn.
+ *
+ * v2.14.8 (gh#255): passes the active phase to build_params_json.
+ *
  * @param ctx Loop context.
  * @param mode Label for the log line ("stream"/"batch").
  * @return {messages_json, params_json}.
  * @req REQ-LOOP-007
- * @version 2.14.6 [reviewed]
+ *
+ * v2.15.0 (gh#231): params go through with_run_grammar.
+ * @version 2.15.0
  */
 std::pair<std::string, std::string> ResponseGenerator::prepare_prompts(
     LoopContext& ctx, const char* mode) {
@@ -414,19 +474,24 @@ std::pair<std::string, std::string> ResponseGenerator::prepare_prompts(
     const std::string mode_value =
         force != ctx.metadata.end() ? force->second : "";
     return {serialize_messages(messages),
-            build_params_json(ctx.locked_tier, ctx.session_key,
-                              !mode_value.empty(),
-                              mode_value == "complete" ? "entropic.complete"
-                                                       : "")};
+            with_run_grammar(build_params_json(ctx.locked_tier, ctx.session_key,
+                                               !mode_value.empty(),
+                                               mode_value == "complete"
+                                                   ? "entropic.complete" : "",
+                                               ctx.active_phase),
+                             ctx)};
 }
 
 /**
  * @brief Generate via streaming.
+ * v2.14.7 (gh#245): prefers generate_stream_ex, which reports the finish
+ * reason.
+ *
  * @param ctx Loop context.
  * @return Generation result.
  * @req REQ-LOOP-006
  * @req REQ-LOOP-008
- * @version 2.3.7
+ * @version 2.14.7
  */
 GenerateResult ResponseGenerator::generate_streaming(LoopContext& ctx) {
     if (inference_.generate_stream == nullptr) {
@@ -452,14 +517,24 @@ GenerateResult ResponseGenerator::generate_streaming(LoopContext& ctx) {
     acc.observer = stream_observer_;
     acc.observer_data = stream_observer_data_;
 
-    int rc = inference_.generate_stream(
-        msgs_json.c_str(), params_json.c_str(),
-        stream_token_callback, &acc,
-        &cancel_flag, inference_.backend_data);
+    char* finish = nullptr;
+    int rc = inference_.generate_stream_ex != nullptr
+        ? inference_.generate_stream_ex(msgs_json.c_str(), params_json.c_str(),
+                                        stream_token_callback, &acc,
+                                        &cancel_flag, &finish,
+                                        inference_.backend_data)
+        : inference_.generate_stream(msgs_json.c_str(), params_json.c_str(),
+                                     stream_token_callback, &acc,
+                                     &cancel_flag, inference_.backend_data);
 
     GenerateResult result;
     result.finish_reason = resolve_stream_finish_reason(rc,
                                                         acc.content.size());
+    // gh#245 (v2.14.7): a clean stream takes the backend's reason.
+    if (result.finish_reason == "stop") {
+        result.finish_reason = reported_finish(finish);
+    }
+    free_inference_strings(inference_.free_fn, finish, nullptr);
     // Issue #3 (v2.1.1): inbound boundary from llama_cpp. Models can emit
     // malformed UTF-8 mid-stream (partial multi-byte runs under XML-tool-call
     // pressure, decoder desyncs). Sanitize ONCE at message-finalization,
@@ -532,15 +607,20 @@ std::thread ResponseGenerator::spawn_cancel_poller(
  * gh#158 (v2.13.0): the cancel poller now watches this RUN's token as well
  * as the handle-wide flag — see `generation_cancelled`.
  *
+ * v2.14.7 (gh#245): prefers generate_ex, which also reports the finish
+ * reason; NULL cancel keeps the speculative dispatch, as plain generate.
+ *
  * @return Status code from the selected generate entry point, 0 on
  *         success.
  * @req REQ-LOOP-006
- * @version 2.13.0
+ * @version 2.14.7
  */
 int ResponseGenerator::dispatch_batch_generate(
     const std::string& msgs_json,
     const std::string& params_json,
-    char** result_json) {
+    char** result_json,
+    char** finish_reason) {
+    const bool has_ex = inference_.generate_ex != nullptr;
     // Fall back to the no-cancel entry for backends that predate the
     // generate_cancellable ABI field.
     //
@@ -552,11 +632,14 @@ int ResponseGenerator::dispatch_batch_generate(
     // point runs run_generate_dispatch and is therefore the only
     // batch path that can reach MTP. v1 tradeoff: a speculative batch
     // turn is not cancellable mid-decode (documented, not silent).
-    if (inference_.generate_cancellable == nullptr
+    if ((!has_ex && inference_.generate_cancellable == nullptr)
         || loop_config_.speculative_enabled) {
-        return inference_.generate(
-            msgs_json.c_str(), params_json.c_str(),
-            result_json, inference_.backend_data);
+        return has_ex
+            ? inference_.generate_ex(msgs_json.c_str(), params_json.c_str(),
+                                     result_json, finish_reason, nullptr,
+                                     inference_.backend_data)
+            : inference_.generate(msgs_json.c_str(), params_json.c_str(),
+                                  result_json, inference_.backend_data);
     }
 
     // The C-ABI side bridges this int → atomic<bool> for the backend
@@ -568,9 +651,14 @@ int ResponseGenerator::dispatch_batch_generate(
     std::atomic<bool> observer_done(false);
     std::thread observer = spawn_cancel_poller(cancel_int, observer_done);
 
-    int rc = inference_.generate_cancellable(
-        msgs_json.c_str(), params_json.c_str(),
-        result_json, &cancel_int, inference_.backend_data);
+    int rc = has_ex
+        ? inference_.generate_ex(msgs_json.c_str(), params_json.c_str(),
+                                 result_json, finish_reason, &cancel_int,
+                                 inference_.backend_data)
+        : inference_.generate_cancellable(msgs_json.c_str(),
+                                          params_json.c_str(), result_json,
+                                          &cancel_int,
+                                          inference_.backend_data);
 
     observer_done.store(true, std::memory_order_release);
     if (observer.joinable()) { observer.join(); }
@@ -621,26 +709,31 @@ static bool apply_terminal_batch_rc(int rc, const char* result_json,
 
 /**
  * @brief Generate via batch (non-streaming). (gh#81 cancel-aware, v2.4.2)
+ * v2.14.7 (gh#245): finish_reason is the backend's when it reports one.
+ *
  * @param ctx Loop context.
  * @return Generation result; finish_reason "context_overflow" when the
  *         backend refused the prompt (v2.13.0).
  * @req REQ-LOOP-003
  * @req REQ-INFER-026
- * @version 2.13.0
+ * @version 2.14.7
  */
 GenerateResult ResponseGenerator::generate_batch(LoopContext& ctx) {
     if (inference_.generate == nullptr
-        && inference_.generate_cancellable == nullptr) {
+        && inference_.generate_cancellable == nullptr
+        && inference_.generate_ex == nullptr) {
         logger->error("No generate function available");
         return {"", "[]", "error"};
     }
 
     auto [msgs_json, params_json] = prepare_prompts(ctx, "batch");
     char* result_json = nullptr;
+    char* finish = nullptr;
 
     // gh#81 (v2.4.2): prefer the cancellable dispatch so an interrupt
     // is honored mid-decode (was ~60s lag pre-fix).
-    int rc = dispatch_batch_generate(msgs_json, params_json, &result_json);
+    int rc = dispatch_batch_generate(msgs_json, params_json, &result_json,
+                                     &finish);
 
     GenerateResult result;
     // Cancellation and the v2.13.0 context refusal are both terminal and
@@ -650,7 +743,9 @@ GenerateResult ResponseGenerator::generate_batch(LoopContext& ctx) {
             // Issue #3 (v2.1.1): inbound boundary, batch path. See the
             // streaming branch above for rationale; same policy applies.
             result.content = mcp::sanitize_utf8(result_json);
-            result.finish_reason = "stop";
+            // gh#245 (v2.14.7): the backend's reason ("length" when the
+            // output budget cut the turn); "stop" when it reports none.
+            result.finish_reason = reported_finish(finish);
             result.tool_calls_json = "[]";
             // Fire observer once with full content so the non-streaming
             // fallback still reaches registered observers. (2.0.6-rc16)
@@ -664,9 +759,7 @@ GenerateResult ResponseGenerator::generate_batch(LoopContext& ctx) {
             logger->error("Generate failed (rc={})", rc);
         }
     }
-    if (result_json != nullptr && inference_.free_fn != nullptr) {
-        inference_.free_fn(result_json);
-    }
+    free_inference_strings(inference_.free_fn, result_json, finish);
     logger->info("Generate complete (batch): finish={}, {} chars",
                  result.finish_reason, result.content.size());
     return result;
@@ -912,6 +1005,34 @@ static std::string restrict_tools(const std::string& tools_json,
 }
 
 /**
+ * @brief Add a phase's set fields to the params as per-call values.
+ *
+ * Per-call values take precedence over the tier's own settings
+ * (REQ-INFER-021), so a phase overrides exactly the fields it sets.
+ *
+ * @param j Params object (mutated).
+ * @param pc The active phase's settings.
+ * @return One-line summary of what was applied, for the log.
+ * @req REQ-IDEN-004
+ * @version 2.14.8
+ */
+static std::string append_phase_params(nlohmann::json& j,
+                                       const PhaseConfig& pc) {
+    std::string applied;
+    auto put = [&](const char* key, const nlohmann::json& v) {
+        j[key] = v;
+        applied += std::string(applied.empty() ? "" : " ") + key + "="
+                 + v.dump();
+    };
+    if (pc.temperature) { put("temperature", *pc.temperature); }
+    if (pc.max_output_tokens) { put("max_tokens", *pc.max_output_tokens); }
+    if (pc.enable_thinking) { put("enable_thinking", *pc.enable_thinking); }
+    if (pc.repeat_penalty) { put("repeat_penalty", *pc.repeat_penalty); }
+    return applied;
+}
+
+
+/**
  * @brief Build generation params JSON, including per-tier tool defs.
  *
  * gh#87 (v2.7.0): embeds the tier's structured tool definitions (from the
@@ -920,18 +1041,23 @@ static std::string restrict_tools(const std::string& tools_json,
  * emits the model's native tool-call format. Replaces the old system-message
  * string injection.
  *
+ * v2.14.8 (gh#255): adds the active phase's set fields, logged at INFO.
+ *
  * @param tier Locked tier name.
  * @param session_key Session key ("" omitted).
  * @param force_tool_call v2.14.6: force this generation's tool call.
  * @param only_tool v2.14.6: when non-empty, offer only this tool; a tier not
  *        offered it gets its own tools and an UNforced generation.
- * @return JSON string {tier, session?, force_tool_call?, tools?}.
+ * @param phase Active phase.
+ * @return JSON string {tier, session?, force_tool_call?, tools?, phase
+ *         fields?}.
  * @req REQ-IDEN-001
- * @version 2.14.6 [reviewed 2]
+ * @version 2.14.8
  */
 std::string ResponseGenerator::build_params_json(
     const std::string& tier, const std::string& session_key,
-    bool force_tool_call, const std::string& only_tool) {
+    bool force_tool_call, const std::string& only_tool,
+    const std::string& phase) {
     nlohmann::json j = nlohmann::json::object();
     if (!tier.empty()) { j["tier"] = tier; }
     // gh#144 (v2.12.0): only emitted when non-empty, so a handle that never
@@ -952,6 +1078,11 @@ std::string ResponseGenerator::build_params_json(
     }
     // v2.14.6: forced only when the retry can actually conclude.
     if (force_tool_call && offered) { j["force_tool_call"] = true; }
+    auto pc = phase_resolver_ ? phase_resolver_(tier, phase) : std::nullopt;
+    if (pc) {
+        logger->info("[phase] tier '{}' phase '{}' applied: {}", tier, phase,
+                     append_phase_params(j, *pc));
+    }
     return j.dump();
 }
 

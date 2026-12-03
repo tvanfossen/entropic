@@ -28,7 +28,7 @@ namespace {
 std::string safe() { return mtp_unsupported_reason(0.0f, false, false); }
 }  // namespace
 
-TEST_CASE("gh#108 MTP envelope: the safe case yields no error", "[mtp][envelope]") {
+TEST_CASE("gh#108 MTP envelope: the safe case yields no error", "[mtp][envelope][REQ-INFER-015]") {
     REQUIRE(safe().empty());
 }
 
@@ -41,7 +41,7 @@ TEST_CASE("gh#108 MTP envelope: tools are NOT guarded (lossless-correct)",
 }
 
 TEST_CASE("gh#108 MTP envelope: all conditions are now open (full envelope)",
-          "[mtp][envelope]") {
+          "[mtp][envelope][REQ-INFER-015]") {
     // v2.10.0 (gh#108): grammar and streaming guards both removed. The
     // full envelope is now: any temperature, grammar OK, streaming OK.
     SECTION("grammar alone — not guarded") {
@@ -77,7 +77,7 @@ TEST_CASE("gh#108 MTP envelope: temperature is not guarded at any value",
 // ── gh#108 (v2.10.0): grammar is no longer a guard ──────────────────────────
 
 TEST_CASE("gh#108: grammar is not guarded (propagated via to_common_sampling)",
-          "[mtp][envelope][gh108-grammar][2.10.0]") {
+          "[mtp][envelope][gh108-grammar][2.10.0][REQ-INFER-015]") {
     // RED before fix: mtp_unsupported_reason returns a non-empty error when
     // has_grammar=true (the v2.9.4 guard blocked MTP+grammar).
     // GREEN after fix: to_common_sampling propagates params.grammar to
@@ -88,7 +88,7 @@ TEST_CASE("gh#108: grammar is not guarded (propagated via to_common_sampling)",
 // ── gh#108 (v2.10.0): streaming is no longer a hard guard ───────────────────
 
 TEST_CASE("gh#108: streaming is not guarded (StreamThinkFilter handles live strip)",
-          "[mtp][envelope][gh108-streaming][2.10.0]") {
+          "[mtp][envelope][gh108-streaming][2.10.0][REQ-INFER-015]") {
     // RED before fix: mtp_unsupported_reason returns a non-empty error when
     // streaming=true (the v2.9.1 guard blocked MTP+streaming because
     // strip_thinking_channels is post-buffer only). GREEN after fix:
@@ -100,7 +100,7 @@ TEST_CASE("gh#108: streaming is not guarded (StreamThinkFilter handles live stri
 // ── gh#107 (v2.10.0): MTP head detection ────────────────────────────────────
 
 TEST_CASE("gh#107: looks_like_mtp_head detects small-layer GGUFs",
-          "[mtp][envelope][gh107][2.10.0]") {
+          "[mtp][envelope][gh107][2.10.0][REQ-INFER-015]") {
     // An MTP head GGUF (e.g. Gemma4 assistant head) has 1-2 transformer
     // layers. A classical draft model has at least 4. The predicate guards
     // try_speculative_route_streaming: routing a head GGUF to the classical
@@ -123,4 +123,19 @@ TEST_CASE("gh#107: looks_like_mtp_head message mentions mtp flag",
     REQUIRE_FALSE(reason.empty());
     REQUIRE(reason.find("mtp") != std::string::npos);
     REQUIRE(reason.find("layer") != std::string::npos);
+}
+
+// gh#221 (v2.14.8): the E4B trunk with the E2B head aborted the process.
+SCENARIO("v2.14.8: an MTP head built for another trunk is named as a mismatch",
+         "[inference][mtp][gh221][2.14.8][REQ-INFER-015]") {
+    using entropic::mtp_head_mismatch;
+    // Widths from the GGUFs: E4B trunk 2560; E4B head out 2560; E2B head out 1536.
+    CHECK(mtp_head_mismatch(2560, 2560, 262144, 262144, "e4b", "mtp-e4b").empty());
+    const auto err = mtp_head_mismatch(2560, 1536, 262144, 262144,
+                                       "gemma-4-E4B.gguf", "mtp-gemma-4-E2B-it.gguf");
+    CHECK(err.find("2560 (trunk) vs 1536 (head)") != std::string::npos);
+    CHECK(err.find("mtp-gemma-4-E2B-it.gguf") != std::string::npos);
+    CHECK(err.find("gemma-4-E4B.gguf") != std::string::npos);
+    CHECK(mtp_head_mismatch(2560, 2560, 262144, 32000, "t", "h")
+              .find("vocabulary") != std::string::npos);
 }

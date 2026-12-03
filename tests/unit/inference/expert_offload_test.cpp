@@ -88,7 +88,7 @@ std::vector<std::string> gemma4_resident_tensors(int layer) {
 }  // namespace
 
 SCENARIO("v2.13.0: the expert pattern is llama.cpp's, not our invention",
-         "[expert_offload][gh153][2.13.0]") {
+         "[expert_offload][gh153][2.13.0][REQ-INFER-027]") {
     GIVEN("the vendored llama.cpp at this pin") {
         THEN("our copy of the expert tail regex is byte-identical") {
             // If this fires, upstream renamed the expert tensors or widened
@@ -110,7 +110,7 @@ SCENARIO("v2.13.0: the expert pattern is llama.cpp's, not our invention",
 }
 
 SCENARIO("v2.13.0: the patterns select gemma4 expert tensors and nothing else",
-         "[expert_offload][gh153][2.13.0]") {
+         "[expert_offload][gh153][2.13.0][REQ-INFER-027]") {
     GIVEN("the pattern for layer 3") {
         const std::string pattern = expert_block_pattern(3);
 
@@ -156,7 +156,7 @@ SCENARIO("v2.13.0: the patterns select gemma4 expert tensors and nothing else",
 }
 
 SCENARIO("v2.13.0: the override array is a valid, owning C contract",
-         "[expert_offload][gh153][2.13.0]") {
+         "[expert_offload][gh153][2.13.0][REQ-INFER-027]") {
     GIVEN("four layers of expert offload") {
         const ExpertOffloadOverrides overrides(
             4, ggml_backend_cpu_buffer_type());
@@ -212,7 +212,7 @@ SCENARIO("v2.13.0: the override array is a valid, owning C contract",
 }
 
 SCENARIO("v2.13.0: an absent cpu_moe_layers installs no overrides at all",
-         "[expert_offload][gh153][2.13.0]") {
+         "[expert_offload][gh153][2.13.0][REQ-INFER-027]") {
     GIVEN("a ModelConfig nobody set cpu_moe_layers on") {
         const ModelConfig cfg;
 
@@ -253,7 +253,7 @@ SCENARIO("v2.13.0: an absent cpu_moe_layers installs no overrides at all",
 }
 
 SCENARIO("v2.13.0: impossible expert-offload combinations are refused loudly",
-         "[expert_offload][gh153][2.13.0]") {
+         "[expert_offload][gh153][2.13.0][REQ-INFER-027]") {
     GIVEN("a negative count") {
         ModelConfig cfg;
         cfg.cpu_moe_layers = -1;
@@ -313,7 +313,7 @@ SCENARIO("v2.13.0: impossible expert-offload combinations are refused loudly",
 }
 
 SCENARIO("v2.13.0: the load-time refusals need the model, and say so",
-         "[expert_offload][gh153][2.13.0]") {
+         "[expert_offload][gh153][2.13.0][REQ-INFER-027]") {
     GIVEN("a dense model — no experts declared") {
         THEN("expert offload is refused instead of placing nothing") {
             const auto why = expert_offload_load_refusal(8, 30, 0);

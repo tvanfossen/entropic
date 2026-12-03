@@ -17,6 +17,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <entropic/entropic.h>
 #include <entropic/mcp/servers/bash.h>
+#include <entropic/mcp/servers/git.h>
 #include "engine_handle.h"  // white-box: tool_executor, server_manager
 
 #include <nlohmann/json.hpp>
@@ -87,7 +88,7 @@ std::string mcp_with(const std::string& bash) {
 }  // namespace
 
 SCENARIO("mcp.bash.timeout_seconds reaches the dispatched bash server",
-         "[api][bash][timeout][v2.13.0]") {
+         "[api][bash][timeout][v2.13.0][REQ-MCP-023]") {
     GIVEN("no mcp.bash section") {
         Handle h(mcp_with(""));
         REQUIRE(h.rc == ENTROPIC_OK);
@@ -133,5 +134,35 @@ SCENARIO("mcp.bash.timeout_seconds reaches the dispatched bash server",
         THEN("the configuration is refused") {
             CHECK(h.rc != ENTROPIC_OK);
         }
+    }
+}
+
+// gh#140 (v2.14.8): git had no timeout at all; mcp.git.timeout_seconds
+// mirrors mcp.bash.timeout_seconds.
+SCENARIO("v2.14.8: mcp.git.timeout_seconds reaches the git server",
+         "[api][git][timeout][gh140][2.14.8][REQ-MCP-023]") {
+    auto git_of = [](entropic_handle_t h) {
+        return dynamic_cast<entropic::GitServer*>(
+            h->server_manager->get_server("git"));
+    };
+    auto mcp_git = [](const std::string& git) {
+        std::string root = fs::temp_directory_path().string();
+        return R"({"working_dir":")" + root + R"(","git":)" + git + "}";
+    };
+    GIVEN("no mcp.git section") {
+        Handle h(mcp_with(""));
+        REQUIRE(h.rc == ENTROPIC_OK);
+        REQUIRE(git_of(h.h) != nullptr);
+        CHECK(git_of(h.h)->timeout_seconds() == 60);
+    }
+    GIVEN("timeout_seconds: 7") {
+        Handle h(mcp_git(R"({"timeout_seconds":7})"));
+        REQUIRE(h.rc == ENTROPIC_OK);
+        REQUIRE(git_of(h.h) != nullptr);
+        CHECK(git_of(h.h)->timeout_seconds() == 7);
+    }
+    GIVEN("timeout_seconds: 0") {
+        Handle h(mcp_git(R"({"timeout_seconds":0})"));
+        CHECK(h.rc != ENTROPIC_OK);
     }
 }

@@ -65,6 +65,15 @@ struct TierSpec {
     int context_length = 8192;
     int gpu_layers = 99;
     int n_parallel = 1;
+    /// @brief Tier-config `require_tool_call` (forced tool-call grammar).
+    /// v2.14.7: a tier key, not identity frontmatter (which does not read
+    /// it, gh#259).
+    bool require_tool_call = false;
+    /// @brief Identity-frontmatter `require_tool_call` (gh#259, v2.15.0):
+    ///        the frontmatter form the tier key above used to stand in for.
+    bool identity_require_tool_call = false;
+    /// @brief Identity `max_output_tokens` frontmatter (v2.15.0); 0 = unset.
+    int max_output_tokens = 0;
     bool enable_thinking = false;     ///< Identity enable_thinking frontmatter
 
     /// @brief Identity `temperature` frontmatter. Production default (0.7).
@@ -380,6 +389,10 @@ private:
                        + (t.enable_thinking ? "true" : "false") + "\n"
                        + "temperature: " + std::to_string(t.temperature) + "\n";
         if (!t.grammar_name.empty()) { fm += "grammar: " + t.grammar_name + "\n"; }
+        if (t.identity_require_tool_call) { fm += "require_tool_call: true\n"; }  // gh#259
+        if (t.max_output_tokens > 0) {
+            fm += "max_output_tokens: " + std::to_string(t.max_output_tokens) + "\n";
+        }
         if (t.explicit_completion.has_value()) {
             fm += std::string("explicit_completion: ")
                 + (*t.explicit_completion ? "true" : "false") + "\n";
@@ -388,7 +401,8 @@ private:
             fm += "max_iterations: "
                 + std::to_string(t.max_iterations) + "\n";
         }
-        if (t.max_consecutive_empty_turns > 0) {
+        // v2.14.8: 0 is meaningful (fail on the first empty turn); -1 = unset.
+        if (t.max_consecutive_empty_turns >= 0) {
             fm += "max_consecutive_empty_turns: "
                 + std::to_string(t.max_consecutive_empty_turns) + "\n";
         }
@@ -411,6 +425,7 @@ private:
              + "    context_length: " + std::to_string(t.context_length) + "\n"
              + "    gpu_layers: " + std::to_string(t.gpu_layers) + "\n"
              + "    n_parallel: " + std::to_string(t.n_parallel) + "\n"
+             + (t.require_tool_call ? "    require_tool_call: true\n" : "")
              + "    identity: " + (dir_ / ("identity_" + t.name + ".md")).string()
              + "\n";
     }

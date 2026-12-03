@@ -52,13 +52,17 @@ std::string generate_uuid() {
  * A call with no name key under any alias is genuinely unparseable
  * (the function is unknown) and yields an empty string.
  *
+ * v2.14.7: also `tool`, the key gemma-4 A4B used in a markdown call block
+ * (`{"tool": "read_file", "parameters": {...}}`, 2026-11-26 gate).
+ *
  * @param j Parsed JSON tool-call object.
  * @return The tool name, or empty string if no name key is present.
  * @utility
- * @version 2.3.8
+ * @version 2.14.7
  */
 std::string tool_name_from_json(const nlohmann::json& j) {
-    for (const char* key : {"name", "tool_name", "function", "function_name"}) {
+    for (const char* key : {"name", "tool_name", "function", "function_name",
+                            "tool"}) {
         if (j.contains(key) && j[key].is_string()) {
             return j[key].get<std::string>();
         }
@@ -287,12 +291,56 @@ static std::optional<ToolCall> action_envelope_to_call(
 }
 
 /**
+ * @brief The bodies of ``` fenced blocks in @p raw (v2.14.7).
+ * @param raw Assistant text.
+ * @return Each block's text between its fences, the language tag dropped.
+ * @utility
+ * @version 2.14.7
+ */
+static std::vector<std::string> fenced_blocks(const std::string& raw) {
+    std::vector<std::string> out;
+    size_t pos = raw.find("```");
+    while (pos != std::string::npos) {
+        const size_t body = raw.find('\n', pos);
+        const size_t end = body == std::string::npos
+            ? std::string::npos : raw.find("```", body);
+        if (end == std::string::npos) { break; }
+        out.push_back(raw.substr(body + 1, end - body - 1));
+        pos = raw.find("```", end + 3);
+    }
+    return out;
+}
+
+/**
+ * @brief Calls in fenced JSON blocks, each parsed whole (v2.14.7).
+ * @param raw Assistant text.
+ * @return Recovered calls; empty when no block is a call object.
+ * @req REQ-INFER-012
+ * @version 2.14.7
+ */
+static std::vector<ToolCall> recover_fenced_calls(const std::string& raw) {
+    std::vector<ToolCall> calls;
+    for (const auto& block : fenced_blocks(raw)) {
+        auto j = nlohmann::json::parse(block, nullptr, false);
+        if (!j.is_object()) { continue; }
+        if (auto tc = action_envelope_to_call(j)) {
+            calls.push_back(std::move(*tc));
+        }
+    }
+    return calls;
+}
+
+/**
  * @brief gh#88 bare-JSON recovery — see header for the full rationale.
- * @param raw Raw assistant output.
+ *
+ * v2.14.7: when no single line is a call, a ``` fenced block is parsed
+ * whole. A multi-line `{"tool": ..., "parameters": ...}` block was lost.
+ *
+ * @param raw Assistant text (the parsed content, reasoning removed).
  * @return Recovered tool calls; empty when no line parses as a
  *         `{"action": …}` envelope naming a real meta-tool.
  * @req REQ-INFER-012
- * @version 2.7.1
+ * @version 2.14.7
  */
 std::vector<ToolCall> recover_action_envelope_calls(const std::string& raw) {
     std::vector<ToolCall> calls;
@@ -307,6 +355,7 @@ std::vector<ToolCall> recover_action_envelope_calls(const std::string& raw) {
             calls.push_back(std::move(*tc));
         }
     }
+    if (calls.empty()) { calls = recover_fenced_calls(raw); }
     return calls;
 }
 

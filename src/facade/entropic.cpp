@@ -11,8 +11,14 @@
  */
 
 #include "engine_handle.h"
+#include "../inference/schema_grammar.h"  // gh#231
+#include "completion_gate.h"
+#include "gguf_metadata.h"   // gh#146: model identity for saved state
+#include "state_header.h"    // gh#146
+#include "dynamic_identity.h"
 #include "final_text.h"  // gh#209/#212 (v2.14.5)
 
+#include <functional>
 #include <entropic/config/loader.h>
 #include <entropic/config/validate.h>  // gh#154: configure-time grammar check
 #include <entropic/mcp/servers/entropic_server.h>
@@ -578,6 +584,41 @@ static void warn_grammar_completion(const std::string& name,
 }
 
 /**
+ * @brief A tier's parsed identity as a static IdentityConfig (gh#262).
+ * @param name Tier (and identity) name.
+ * @param parsed The tier's parsed identity file.
+ * @param info The engine's tier info just built from it.
+ * @return The identity config the identity API reports.
+ * @utility
+ * @version 2.15.0
+ */
+static entropic::IdentityConfig static_identity_config(
+    const std::string& name, const entropic::prompts::ParsedIdentity& parsed,
+    const entropic::ChildContextInfo& info) {
+    const auto& fm = parsed.frontmatter;
+    entropic::IdentityConfig cfg;
+    cfg.name = name;
+    cfg.system_prompt = parsed.body;
+    cfg.focus = fm.focus;
+    cfg.examples = fm.examples;
+    cfg.grammar_id = fm.grammar.value_or("");
+    cfg.auto_chain = fm.auto_chain.value_or("");
+    cfg.allowed_tools = info.allowed_tools;
+    cfg.bash_commands = fm.bash_commands.value_or(std::vector<std::string>{});
+    if (fm.max_output_tokens) { cfg.max_output_tokens = *fm.max_output_tokens; }
+    if (fm.temperature) { cfg.temperature = *fm.temperature; }
+    if (fm.enable_thinking) { cfg.enable_thinking = *fm.enable_thinking; }
+    cfg.interstitial = fm.interstitial;
+    cfg.routable = fm.routable;
+    cfg.explicit_completion = info.explicit_completion;
+    cfg.phases = info.phases;
+    cfg.max_iterations_override = fm.max_iterations;
+    cfg.max_tool_calls_per_turn_override = fm.max_tool_calls_per_turn;
+    cfg.origin = entropic::IdentityOrigin::STATIC;
+    return cfg;
+}
+
+/**
  * @brief Register per-tier ChildContextInfo with the engine.
  *
  * Extracted from configure_common to keep that function under the
@@ -588,11 +629,15 @@ static void warn_grammar_completion(const std::string& name,
  * @param data_dir Resolved data directory for identity files.
  * @param shared_prefix Prefix assembled from constitution + app context.
  * @utility
- * @version 2.14.5
+ *
+ * v2.15.0 (gh#262): also registers each tier's identity as a static
+ * identity, so the identity API lists the configured ones.
+ * @version 2.15.0
  */
 static void populate_tier_info(entropic_handle_t h,
                                const std::filesystem::path& data_dir,
                                const std::string& shared_prefix) {
+    std::vector<entropic::IdentityConfig> statics;  // gh#262
     for (const auto& [name, tier] : h->config.models.tiers) {
         entropic::ChildContextInfo info;
         info.valid = true;
@@ -614,8 +659,16 @@ static void populate_tier_info(entropic_handle_t h,
             parsed.frontmatter.max_consecutive_empty_turns;
         info.allowed_tools = resolve_allowed_tools(h, name)  // gh#121
             .value_or(std::vector<std::string>{});
+        // gh#255 (v2.14.8): the identity's phases, applied per generation.
+        if (parsed.frontmatter.phases) { info.phases = *parsed.frontmatter.phases; }
+        info.bash_commands = parsed.frontmatter.bash_commands;  // gh#257
         h->engine->set_tier_info(name, info);
+        statics.push_back(static_identity_config(name, parsed, info));
     }
+    // gh#262 (v2.15.0): IdentityManager::load_static had no production
+    // caller, so the configured identities never reached the manager and
+    // entropic_list_identities / get_identity_config saw only dynamic ones.
+    if (h->identity_manager) { h->identity_manager->load_static(statics); }
 }
 
 // ── configure_common ───────────────────────────────────────
@@ -694,7 +747,8 @@ static bool si_complete_delegation(
 /**
  * @brief StorageInterface bridge: save_conversation trampoline.
  * @callback
- * @version 2.1.6
+ * v2.15.0 (gh#224): replaces the conversation's messages.
+ * @version 2.15.0
  */
 static bool si_save_conversation(
         const char* conversation_id, const char* messages_json,
@@ -704,7 +758,9 @@ static bool si_save_conversation(
         || messages_json == nullptr) {
         return false;
     }
-    return sb->save_messages(conversation_id, messages_json);
+    // gh#224 (v2.15.0): the engine saves a conversation whole after every
+    // turn / delegation iteration, so this replaces (save_messages appends).
+    return sb->replace_messages(conversation_id, messages_json);
 }
 
 /**
@@ -742,6 +798,23 @@ static bool si_latest_delegation_for_target(
 }
 
 /**
+ * @brief The resume payload: the child conversation plus its row's fields.
+ * @param conv Loaded child conversation.
+ * @param del Delegation row.
+ * @param target Target tier.
+ * @return Payload JSON text.
+ * @utility
+ * @version 2.15.0
+ */
+static std::string resume_payload(nlohmann::json conv, const nlohmann::json& del,
+                                  const std::string& target) {
+    conv["target_tier"] = target;
+    conv["delegation_id"] = del.value("id", std::string{});
+    conv["status"] = del.value("status", std::string{});  // gh#232
+    return conv.dump();
+}
+
+/**
  * @brief StorageInterface bridge: load_delegation_with_messages.
  *
  * Resolves delegation id → child_conversation_id → conversation messages,
@@ -753,7 +826,9 @@ static bool si_latest_delegation_for_target(
  * @param user_data SqliteStorageBackend pointer.
  * @return true when the delegation and its conversation were found.
  * @callback
- * @version 2.1.6
+ *
+ * v2.15.0 (gh#232): also returns the row's status.
+ * @version 2.15.0
  */
 static bool si_load_delegation_with_messages(
         const char* delegation_id, std::string& result_json,
@@ -780,11 +855,7 @@ static bool si_load_delegation_with_messages(
         conv = nlohmann::json::parse(conv_json, nullptr, false);
         ok = conv.is_object();
     }
-    if (ok) {
-        conv["target_tier"] = target;
-        conv["delegation_id"] = del.value("id", std::string{});
-        result_json = conv.dump();
-    }
+    if (ok) { result_json = resume_payload(conv, del, target); }
     return ok;
 }
 
@@ -958,7 +1029,9 @@ static std::string build_shared_prompt_prefix(
  * @param tc Tier config (mutated).
  * @param fm Parsed identity frontmatter.
  * @req REQ-API-013
- * @version 2.7.4
+ *
+ * v2.15.0 (gh#259): threads require_tool_call.
+ * @version 2.15.0
  */
 static void thread_frontmatter_sampler(
     entropic::TierConfig& tc,
@@ -987,6 +1060,10 @@ static void thread_frontmatter_sampler(
     if (fm.repeat_penalty.has_value()) { tc.repeat_penalty = *fm.repeat_penalty; }
     if (fm.enable_thinking.has_value()) {
         tc.enable_thinking = *fm.enable_thinking;
+    }
+    // gh#259 (v2.15.0): parsed now, and threaded like the gh#86 fields.
+    if (fm.require_tool_call.has_value()) {
+        tc.require_tool_call = *fm.require_tool_call;
     }
 }
 
@@ -1020,10 +1097,13 @@ static void apply_identity_frontmatter(
 
 /**
  * @brief Cache per-tier frontmatter fields from identity files.
+ *
+ * v2.14.8 (gh#257): also wires the executor's bash_commands resolver.
+ *
  * @param h Engine handle with config + engine constructed.
  * @param data_dir Bundled data directory.
  * @req REQ-API-013
- * @version 2.5.2
+ * @version 2.14.8
  */
 static void cache_tier_allowed_tools(
     entropic_handle_t h,
@@ -1048,6 +1128,11 @@ static void cache_tier_allowed_tools(
     // keeps this order-independent vs wire_tool_executor.
     if (h->tool_executor) {
         h->tool_executor->set_tier_allowed_tools(&h->tier_allowed_tools);
+        // gh#257 (v2.14.8): bash.execute is checked against bash_commands.
+        h->tool_executor->set_bash_commands_resolver(
+            [h](const std::string& tier, const std::string& phase) {
+                return h->engine->resolve_bash_commands(tier, phase);
+            });
     }
 }
 
@@ -1228,7 +1313,7 @@ static char* sp_get_validation(void* ud) {
  * @param iface Inference interface (passed to validator for critique generation).
  * @param constitution_text Constitution text (may be empty).
  * @utility
- * @version 2.10.3
+ * @version 2.14.7
  */
 static void wire_hooks_and_validator(
     entropic_handle_t h,
@@ -1257,6 +1342,11 @@ static void wire_hooks_and_validator(
     // null HookInterface and silently skipped all tool hooks.
     if (h->tool_executor) {
         h->tool_executor->set_hooks(hook_iface);
+    }
+    // gh#226 (v2.14.7): the inference layer never got the dispatch, so
+    // ON_MODEL_LOAD/UNLOAD, ON_ADAPTER_SWAP and ON_VRAM_PRESSURE never fired.
+    if (h->orchestrator) {
+        h->orchestrator->set_hooks(hook_iface);
     }
 
     if (h->config.constitutional_validation.enabled
@@ -1475,6 +1565,35 @@ static char* sp_get_state(void* ud) {
 }
 
 /**
+ * @brief One TTFT aggregate as JSON (gh#261).
+ * @param t Aggregate.
+ * @return {count, first_ms, mean_ms, max_ms}.
+ * @utility
+ * @version 2.15.0
+ */
+static nlohmann::json ttft_stats_json(const entropic::TtftStats& t) {
+    return {{"count", t.count}, {"first_ms", t.first_ms},
+            {"mean_ms", t.mean_ms()}, {"max_ms", t.max_ms}};
+}
+
+/**
+ * @brief TTFT aggregates for entropic_metrics_json (gh#261, v2.15.0).
+ * @param h Engine handle.
+ * @return {runs: {session: stats}, per_tier: {tier: stats}}.
+ * @utility
+ * @version 2.15.0
+ */
+static nlohmann::json ttft_json(entropic_engine* h) {
+    nlohmann::json j = {{"runs", nlohmann::json::object()},
+                        {"per_tier", nlohmann::json::object()}};
+    if (h != nullptr && h->orchestrator) {
+        for (const auto& [k, t] : h->orchestrator->run_ttft()) { j["runs"][k] = ttft_stats_json(t); }
+        for (const auto& [k, t] : h->orchestrator->tier_ttft()) { j["per_tier"][k] = ttft_stats_json(t); }
+    }
+    return j;
+}
+
+/**
  * @brief Serialize the orchestrator's per-generation records (gh#154).
  *
  * One object per generation, oldest first. Until v2.13.0 NO
@@ -1487,13 +1606,18 @@ static char* sp_get_state(void* ud) {
  * @param h Engine handle (orchestrator may be null before configure).
  * @return JSON array; `[]` when nothing has generated yet.
  * @utility
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#261): each record carries ttft_ms, tier and session.
+ * @version 2.15.0
  */
 static nlohmann::json generations_json(entropic_engine* h) {
     nlohmann::json arr = nlohmann::json::array();
     if (h == nullptr || !h->orchestrator) { return arr; }
     for (const auto& rec : h->orchestrator->generation_records()) {
         arr.push_back({
+            {"ttft_ms",          rec.ttft_ms},       // gh#261
+            {"tier",             rec.tier},          // gh#261
+            {"session",          rec.session_key},   // gh#261
             {"finish_reason",    rec.finish_reason},
             {"token_count",      rec.token_count},
             {"prefill_tokens",   rec.prefill_tokens},
@@ -1526,7 +1650,9 @@ static nlohmann::json generations_json(entropic_engine* h) {
  * guess whether the key appears.
  *
  * @callback
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#261): `ttft` holds the per-run and per-tier aggregates.
+ * @version 2.15.0
  */
 static char* sp_get_metrics(void* ud) {
     auto* h = static_cast<entropic_engine*>(ud);
@@ -1534,6 +1660,7 @@ static char* sp_get_metrics(void* ud) {
     auto m = h->engine->last_loop_metrics();
     nlohmann::json j;
     j["generations"] = generations_json(h);
+    j["ttft"] = ttft_json(h);  // gh#261 (v2.15.0)
     j["iterations"]  = m.iterations;
     j["tool_calls"]  = m.tool_calls;
     j["tokens_used"] = m.tokens_used;
@@ -1723,7 +1850,7 @@ static std::vector<std::string> facade_unsafe_external_tools(
  * @brief Install the gh#160 session-root + dir-swap seams on the engine.
  * @param h Engine handle with engine + server_manager constructed.
  * @utility
- * @version 2.13.0 [reviewed]
+ * @version 2.14.8
  */
 static void wire_session_roots(entropic_handle_t h) {
     entropic::SessionRootInterface iface;
@@ -1732,6 +1859,14 @@ static void wire_session_roots(entropic_handle_t h) {
     iface.user_data = h;
     h->engine->set_session_root_interface(iface);
     h->engine->set_dir_swap(entropic::swap_session_tool_dir, h);
+    // gh#177 (v2.14.8): a finished child's own todo list is released.
+    entropic::TodoCallbacks todo;
+    todo.release_scope = [](const std::string& scope, void* ud) {
+        entropic::release_session_tool_state(static_cast<entropic_handle_t>(ud),
+                                             scope);
+    };
+    todo.user_data = h;
+    h->engine->set_todo_callbacks(todo);
 }
 
 /**
@@ -1960,13 +2095,20 @@ static void init_engine_and_interfaces(
  * Extracted from configure_common to keep it knots-clean.
  *
  * @param h Engine handle.
+ * v2.14.7 (gh#225): keeps the shared prefix on the handle so a dynamic
+ * identity's prompt is assembled the same way as a static tier's.
+ *
  * @param data_dir Resolved data directory.
  * @utility
- * @version 2.9.19
+ *
+ * v2.15.0 (gh#260): wires the orchestrator's raw-output sink to the
+ * session model log.
+ * @version 2.15.0
  */
 static void wire_prompts_and_persistence(
     entropic_handle_t h, const std::filesystem::path& data_dir) {
     auto shared_prefix = build_shared_prompt_prefix(h, data_dir);
+    h->shared_prompt_prefix = shared_prefix;
     cache_tier_allowed_tools(h, data_dir);       // gh#121: must fill h->tier_allowed_tools
     populate_tier_info(h, data_dir, shared_prefix);  // before populate reads it
     h->engine->set_handoff_rules(h->config.routing.handoff_rules);
@@ -1981,6 +2123,15 @@ static void wire_prompts_and_persistence(
         entropic::prompts::assemble(h->config, data_dir));
     if (h->session_logger) {
         h->engine->set_session_logger(h->session_logger.get());
+        // gh#260 (v2.15.0): non-streaming generations reach the model log
+        // too. Every MTP host is non-streaming, and its log stayed 0 bytes.
+        if (h->orchestrator) {
+            auto* log = h->session_logger.get();
+            h->orchestrator->set_raw_output_sink(
+                [log](const std::string& tier, const std::string& raw) {
+                    log->log_generation(tier, raw);
+                });
+        }
     }
 }
 
@@ -2010,6 +2161,44 @@ static entropic_error_t validate_prompt_sources(
         h->last_error = err;
         s_log->error("configure: {}", err);
         rc = ENTROPIC_ERROR_INVALID_CONFIG;
+    }
+    return rc;
+}
+
+/**
+ * @brief Refuse a tier that owes a completion it cannot call (gh#213).
+ *
+ * Runs with validate_prompt_sources, before the model loads: it reads only
+ * identity frontmatter.
+ *
+ * @param h Engine handle carrying the parsed config.
+ * @param data_dir Resolved data directory.
+ * @return ENTROPIC_OK, or ENTROPIC_ERROR_INVALID_CONFIG with last_error
+ *         naming the tier.
+ * @req REQ-LOOP-004
+ *
+ * v2.15.0: passes the identity's own max_iterations (a capped tier
+ * is not refused).
+ * @version 2.15.0
+ */
+static entropic_error_t validate_completion_reachable(
+    entropic_handle_t h, const std::filesystem::path& data_dir) {
+    entropic_error_t rc = ENTROPIC_OK;
+    for (const auto& [name, tier] : h->config.models.tiers) {
+        if (rc != ENTROPIC_OK) { break; }
+        auto parsed = entropic::prompts::resolve_tier_identity_full(
+            tier, name, data_dir);
+        auto err = entropic::unfinishable_completion_error(
+            name,
+            entropic::prompts::derive_explicit_completion(
+                tier, parsed.frontmatter),
+            parsed.frontmatter.allowed_tools,
+            parsed.frontmatter.max_iterations);  // v2.15.0: a cap is an exit
+        if (!err.empty()) {
+            h->last_error = err;
+            s_log->error("configure: {}", err);
+            rc = ENTROPIC_ERROR_INVALID_CONFIG;
+        }
     }
     return rc;
 }
@@ -2056,10 +2245,12 @@ static void warn_tier_grammars_step(
  * refused at first use instead — the calls that register one need the
  * orchestrator this function is about to build.
  *
+ * v2.14.8 (gh#213): refuses an unfinishable explicit_completion tier.
+ *
  * @return ENTROPIC_OK on success, else the first failing step's
  *        error code.
  * @req REQ-API-004
- * @version 2.14.0
+ * @version 2.14.8
  */
 static entropic_error_t configure_common(entropic_handle_t h) {
     auto rc = reject_if_configured(h);
@@ -2075,6 +2266,9 @@ static entropic_error_t configure_common(entropic_handle_t h) {
     // cannot be loaded is a config error, and it is raised HERE — before
     // init_orchestrator loads the model.
     rc = validate_prompt_sources(h, data_dir);
+    if (rc == ENTROPIC_OK) {
+        rc = validate_completion_reachable(h, data_dir);  // gh#213
+    }
     if (rc == ENTROPIC_OK) {
         // gh#94 (v2.7.3): thread per-tier frontmatter samplers into the
         // config BEFORE the orchestrator snapshots it by value. The
@@ -3206,6 +3400,71 @@ entropic_error_t entropic_interrupt_session(
     return found ? ENTROPIC_OK : ENTROPIC_ERROR_NOT_RUNNING;
 }
 
+/**
+ * @brief Pause one session at its next generation boundary (gh#233).
+ * @param handle Engine handle.
+ * @param session_key Session key.
+ * @return ENTROPIC_OK, or the documented error.
+ * @req REQ-LOOP-009
+ * @version 2.15.0
+ */
+entropic_error_t entropic_pause_session(entropic_handle_t handle,
+                                        const char* session_key) {
+    if (!handle) { return ENTROPIC_ERROR_INVALID_HANDLE; }
+    if (!handle->engine) { return ENTROPIC_ERROR_INVALID_STATE; }
+    handle->engine->pause_session(session_key != nullptr ? session_key : "");
+    return ENTROPIC_OK;
+}
+
+/**
+ * @brief Resume a paused session (gh#233).
+ * @param handle Engine handle.
+ * @param session_key Session key.
+ * @return ENTROPIC_OK when it was paused, or the documented error.
+ * @req REQ-LOOP-009
+ * @version 2.15.0
+ */
+entropic_error_t entropic_resume_session(entropic_handle_t handle,
+                                         const char* session_key) {
+    if (!handle) { return ENTROPIC_ERROR_INVALID_HANDLE; }
+    if (!handle->engine) { return ENTROPIC_ERROR_INVALID_STATE; }
+    return handle->engine->resume_session(session_key != nullptr ? session_key : "")
+        ? ENTROPIC_OK : ENTROPIC_ERROR_NOT_RUNNING;
+}
+
+/**
+ * @brief Resume a delegation a crash interrupted (gh#232). See header.
+ * @param handle Engine handle.
+ * @param delegation_id Delegation id.
+ * @param[out] result_json Result JSON (free with entropic_free).
+ * @return ENTROPIC_OK, or the documented error.
+ * @req REQ-DELEG-002
+ * @version 2.15.0
+ */
+entropic_error_t entropic_resume_delegation(entropic_handle_t handle,
+                                            const char* delegation_id,
+                                            char** result_json) {
+    entropic_error_t pre = ENTROPIC_OK;
+    if (!handle) {
+        pre = ENTROPIC_ERROR_INVALID_HANDLE;
+    } else if (delegation_id == nullptr || result_json == nullptr) {
+        pre = ENTROPIC_ERROR_INVALID_ARGUMENT;
+    } else if (!handle->configured.load() || !handle->engine) {
+        pre = ENTROPIC_ERROR_INVALID_STATE;
+    }
+    if (pre != ENTROPIC_OK) { return pre; }
+    *result_json = nullptr;
+    nlohmann::json out;
+    const bool ran = handle->engine->resume_interrupted_delegation(delegation_id, out);
+    *result_json = strdup(out.dump().c_str());
+    entropic_error_t rc = ENTROPIC_OK;
+    if (!ran) {
+        rc = out.value("error_kind", "") == "running"
+            ? ENTROPIC_ERROR_ALREADY_RUNNING : ENTROPIC_ERROR_STORAGE_FAILED;
+    }
+    return rc;
+}
+
 // ── Mid-generation user-message queue (gh#40, v2.1.10) ────────
 
 /**
@@ -3359,6 +3618,10 @@ entropic_error_t entropic_context_get(
     return ENTROPIC_OK;
 }
 
+static entropic_error_t run_session_with(
+    entropic_handle_t handle, const char* session_key, const char* input,
+    char** result_json, const std::function<std::vector<entropic::Message>()>& run);
+
 /**
  * @brief Run a turn on a named session (gh#144, v2.12.0).
  *
@@ -3382,13 +3645,132 @@ entropic_error_t entropic_context_get(
  *         already in flight on this handle.
  * @req REQ-API-009
  * @req REQ-LOOP-001
- * @version 2.14.5
+ *
+ * v2.15.0 (gh#231): body shared with run_session_opts (run_session_with).
+ * @version 2.15.0
  */
 entropic_error_t entropic_run_session(
     entropic_handle_t handle,
     const char* session_key,
     const char* input,
     char** result_json) {
+    return run_session_with(handle, session_key, input, result_json,
+                            [&] { return handle->engine->run_turn(input); });
+}
+
+/**
+ * @brief What is wrong with run_session_opts options, or "" (gh#231).
+ * @param j Parsed options.
+ * @return The problem, or "" when the shape is valid.
+ * @utility
+ * @version 2.15.0
+ */
+static std::string options_shape_error(const nlohmann::json& j) {
+    const bool has_g = j.is_object() && j.contains("grammar");
+    const bool has_s = j.is_object() && j.contains("json_schema");
+    std::string err;
+    if (has_g == has_s) {
+        err = "options must hold exactly one of \"grammar\" or \"json_schema\"";
+    } else if (has_g && !j["grammar"].is_string()) {
+        err = "\"grammar\" must be a GBNF string";
+    } else if (has_s && !j["json_schema"].is_object()) {
+        err = "\"json_schema\" must be a JSON Schema object";
+    }
+    return err;
+}
+
+/**
+ * @brief The grammar valid options name: given, or from the schema (gh#231).
+ * @param j Options with a valid shape.
+ * @param[out] gbnf The grammar.
+ * @return "" on success, else the conversion error.
+ * @utility
+ * @version 2.15.0
+ */
+static std::string options_grammar(const nlohmann::json& j, std::string& gbnf) {
+    std::string err;
+    if (j.contains("grammar")) {
+        gbnf = j["grammar"].get<std::string>();
+    } else if (!entropic::json_schema_to_gbnf(j["json_schema"].dump(), gbnf, err)) {
+        err = "json_schema could not be converted: " + err;
+    }
+    return err;
+}
+
+/**
+ * @brief The grammar a run_session_opts call is bound to (gh#231, v2.15.0).
+ *
+ * Exactly one of {"grammar": GBNF string} or {"json_schema": object}; the
+ * schema is converted (json_schema_to_gbnf). The result must be valid GBNF.
+ *
+ * @param h Handle (last_error is set on a refusal).
+ * @param options_json Options JSON.
+ * @param[out] gbnf The grammar.
+ * @return ENTROPIC_OK, or ENTROPIC_ERROR_INVALID_ARGUMENT.
+ * @utility
+ * @version 2.15.0
+ */
+static entropic_error_t grammar_from_options(entropic_handle_t h, const char* options_json,
+                                             std::string& gbnf) {
+    const auto j = options_json != nullptr
+        ? nlohmann::json::parse(options_json, nullptr, false) : nlohmann::json{};
+    std::string err = options_shape_error(j);
+    if (err.empty()) { err = options_grammar(j, gbnf); }
+    if (err.empty()) { err = entropic::GrammarRegistry::validate(gbnf); }
+    if (!err.empty()) {
+        h->last_error = "run_session_opts: " + err;
+        s_log->error("{}", h->last_error);
+    }
+    return err.empty() ? ENTROPIC_OK : ENTROPIC_ERROR_INVALID_ARGUMENT;
+}
+
+/**
+ * @brief Run a turn under options; a grammar makes it single-shot (gh#231). See header.
+ * @param handle Engine handle.
+ * @param session_key Session key.
+ * @param input User input.
+ * @param options_json {grammar} or {json_schema}.
+ * @param result_json Out: JSON result.
+ * @return ENTROPIC_OK, or the documented error.
+ * @req REQ-INFER-008
+ * @version 2.15.0
+ */
+entropic_error_t entropic_run_session_opts(
+    entropic_handle_t handle,
+    const char* session_key,
+    const char* input,
+    const char* options_json,
+    char** result_json) {
+    std::string gbnf;
+    entropic_error_t rc = !handle ? ENTROPIC_ERROR_INVALID_HANDLE
+        : (!input || !result_json) ? ENTROPIC_ERROR_INVALID_ARGUMENT
+        : grammar_from_options(handle, options_json, gbnf);
+    if (rc == ENTROPIC_OK) {
+        rc = run_session_with(handle, session_key, input, result_json, [&] {
+            return handle->engine->run_turn_with_grammar(input, gbnf);
+        });
+    }
+    return rc;
+}
+
+/**
+ * @brief The shared body of the run_session entry points (v2.15.0).
+ *
+ * Extracted from entropic_run_session so run_session_opts (gh#231) runs
+ * under the same turn guard, error mapping and result serialization.
+ *
+ * @param handle Engine handle.
+ * @param session_key Session key.
+ * @param input User input (checked non-null).
+ * @param result_json Out: JSON result.
+ * @param run The engine call that runs the turn.
+ * @return ENTROPIC_OK, or the run_session errors.
+ * @utility
+ * @version 2.15.0
+ */
+static entropic_error_t run_session_with(
+    entropic_handle_t handle, const char* session_key, const char* input,
+    char** result_json, const std::function<std::vector<entropic::Message>()>& run) {
     entropic::HandleTurnGuard turn(handle, session_key);
     auto rc = check_orchestrator(handle);
     if (rc != ENTROPIC_OK || !input || !result_json || !handle->engine
@@ -3400,7 +3782,7 @@ entropic_error_t entropic_run_session(
     }
     handle->engine->set_active_session(session_key ? session_key : "");
     try {
-        auto result = handle->engine->run_turn(input);
+        auto result = run();
         *result_json = alloc_cstr(
             facade_json::serialize_messages(result));
         if (handle->stream_observer != nullptr) {
@@ -3847,6 +4229,56 @@ entropic_error_t entropic_context_count(
 }
 
 /**
+ * @brief Convert a JSON Schema to GBNF (gh#231). See header.
+ * @param schema_json Schema JSON text.
+ * @param gbnf Output (malloc'd).
+ * @return ENTROPIC_OK, or the documented error.
+ * @req REQ-API-005
+ * @version 2.15.0
+ */
+entropic_error_t entropic_json_schema_to_gbnf(const char* schema_json,
+                                              char** gbnf) {
+    if (schema_json == nullptr || gbnf == nullptr) {
+        return ENTROPIC_ERROR_INVALID_ARGUMENT;
+    }
+    std::string out;
+    std::string why;
+    entropic_error_t rc = ENTROPIC_ERROR_INVALID_CONFIG;
+    if (entropic::json_schema_to_gbnf(schema_json, out, why)) {
+        *gbnf = alloc_cstr(out.c_str());
+        rc = ENTROPIC_OK;
+    } else {
+        s_log->error("entropic_json_schema_to_gbnf: {}", why);
+    }
+    return rc;
+}
+
+/**
+ * @brief One session's context-window pressure (gh#230). See header.
+ * @param handle Engine handle.
+ * @param session_key Session ("" or NULL = default).
+ * @param tokens_used Output.
+ * @param capacity Output.
+ * @return ENTROPIC_OK, or the documented error.
+ * @req REQ-API-005
+ * @version 2.15.0
+ */
+entropic_error_t entropic_session_context_usage(
+    entropic_handle_t handle,
+    const char* session_key,
+    size_t* tokens_used,
+    size_t* capacity) {
+    if (!handle || !handle->engine) { return ENTROPIC_ERROR_INVALID_HANDLE; }
+    if (!tokens_used || !capacity) { return ENTROPIC_ERROR_INVALID_ARGUMENT; }
+    entropic::HandleApiLock lock(handle);
+    auto [used, max] = handle->engine->context_usage(
+        handle->engine->messages_for(session_key ? session_key : ""));
+    *tokens_used = static_cast<size_t>(used);
+    *capacity = static_cast<size_t>(max);
+    return max > 0 ? ENTROPIC_OK : ENTROPIC_ERROR_INVALID_STATE;
+}
+
+/**
  * @brief Read current context-window pressure (gh#39, v2.1.8).
  *
  * Mirrors the `Context: N/M tokens (P%)` line emitted by
@@ -3876,9 +4308,34 @@ entropic_error_t entropic_context_usage(
 }
 
 /**
+ * @brief What a tier's saved KV state must have been written by (gh#146).
+ * @param handle Engine handle.
+ * @param tier_name Tier.
+ * @return The identity; model is "" for an unknown tier or unreadable GGUF.
+ * @req REQ-INFER-024
+ * @version 2.14.8
+ */
+static entropic::StateIdentity tier_state_identity(entropic_handle_t handle,
+                                                   const char* tier_name) {
+    entropic::StateIdentity id;
+    id.llama_revision = CONFIG_ENTROPIC_LLAMA_REVISION;
+    auto it = handle->config.models.tiers.find(tier_name);
+    if (it != handle->config.models.tiers.end()) {
+        id.model = entropic::gguf_identity_digest(it->second.path.string());
+        id.cache_type_k = it->second.cache_type_k;
+        id.cache_type_v = it->second.cache_type_v;
+    }
+    return id;
+}
+
+/**
  * @brief Save tier's KV cache to file body (gh#23 v2.3.25).
+ *
+ * v2.14.8 (gh#146): the file starts with a header naming the model,
+ * llama.cpp revision and cache types (state_header.h).
+ *
  * @utility
- * @version 2.13.0
+ * @version 2.14.8
  */
 static entropic_error_t do_state_save(
     entropic_handle_t handle, const char* tier_name, const char* path) {
@@ -3886,10 +4343,13 @@ static entropic_error_t do_state_save(
     auto* backend = require_ready_backend(handle, tier_name);
     std::vector<uint8_t> buf;
     if (!backend->save_state(0, buf)) { return ENTROPIC_ERROR_INTERNAL; }
+    auto blob = entropic::state_header_bytes(
+        tier_state_identity(handle, tier_name));
+    blob.insert(blob.end(), buf.begin(), buf.end());
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     bool ok = out.is_open()
-        && out.write(reinterpret_cast<const char*>(buf.data()),
-                     static_cast<std::streamsize>(buf.size())).good();
+        && out.write(reinterpret_cast<const char*>(blob.data()),
+                     static_cast<std::streamsize>(blob.size())).good();
     return ok ? ENTROPIC_OK : ENTROPIC_ERROR_IO;
 }
 
@@ -3942,18 +4402,59 @@ static bool read_state_file(const char* path, std::vector<uint8_t>& out_buf) {
 }
 
 /**
+ * @brief Why a saved state cannot be loaded into a tier, or "" (gh#146).
+ * @param handle Engine handle.
+ * @param tier_name Tier.
+ * @param buf The whole file.
+ * @param[out] payload_at Offset of the llama.cpp state.
+ * @return "" when the header matches the tier; otherwise the reason.
+ * @req REQ-INFER-024
+ * @version 2.14.8
+ */
+static std::string state_load_refusal(entropic_handle_t handle,
+                                      const char* tier_name,
+                                      const std::vector<uint8_t>& buf,
+                                      size_t& payload_at) {
+    entropic::StateIdentity got;
+    std::string err = entropic::read_state_header(buf, got, payload_at);
+    if (err.empty()) {
+        err = entropic::state_identity_mismatch(
+            tier_state_identity(handle, tier_name), got);
+    }
+    return err;
+}
+
+/**
  * @brief Load tier's KV cache from file body (gh#23 v2.3.25).
+ *
+ * v2.14.8 (gh#146): the header is checked BEFORE the tier's model is
+ * needed, so a stale or foreign blob is refused with
+ * ENTROPIC_ERROR_STATE_INCOMPATIBLE and last_error naming the field,
+ * without loading anything.
+ *
  * @utility
- * @version 2.13.0
+ * @version 2.14.8
  */
 static entropic_error_t do_state_load(
     entropic_handle_t handle, const char* tier_name, const char* path) {
     if (!handle->orchestrator) { return ENTROPIC_ERROR_INVALID_STATE; }
-    auto* backend = require_ready_backend(handle, tier_name);
     std::vector<uint8_t> buf;
     if (!read_state_file(path, buf)) { return ENTROPIC_ERROR_IO; }
-    return backend->restore_state(0, buf)
-        ? ENTROPIC_OK : ENTROPIC_ERROR_INTERNAL;
+    size_t at = 0;
+    const std::string refusal = state_load_refusal(handle, tier_name, buf, at);
+    entropic_error_t rc = ENTROPIC_ERROR_STATE_INCOMPATIBLE;
+    if (refusal.empty()) {
+        auto* backend = require_ready_backend(handle, tier_name);
+        const std::vector<uint8_t> payload(
+            buf.begin() + static_cast<long>(at), buf.end());
+        rc = backend->restore_state(0, payload) ? ENTROPIC_OK
+                                                : ENTROPIC_ERROR_INTERNAL;
+    } else {
+        handle->last_error = refusal;
+        s_log->error("entropic_state_load('{}', '{}'): {}", tier_name, path,
+                     refusal);
+    }
+    return rc;
 }
 
 /**
@@ -4831,13 +5332,48 @@ entropic_error_t entropic_deserialize_mcp_keys(
 // ── Dynamic Identity Management APIs (v1.9.6 → v2.0.0) ──────
 
 /**
+ * @brief Register (or report) a dynamic identity after create/update.
+ *
+ * gh#225 (v2.14.7): run_as gates on AgentEngine::has_tier, which only knew
+ * the tiers registered at configure, so a created identity could never be
+ * run. On success the identity's context goes to the engine; on a refusal
+ * the reason goes to last_error and the log.
+ *
+ * @param h Engine handle.
+ * @param cfg The identity just created or updated.
+ * @param rc Result of the create/update.
+ * @param err Parse refusal ("" when the JSON was accepted).
+ * @req REQ-IDEN-002
+ * @version 2.14.7
+ */
+static void register_dynamic_identity(entropic_handle_t h,
+                                      const entropic::IdentityConfig& cfg,
+                                      entropic_error_t rc,
+                                      const std::string& err) {
+    if (!err.empty()) {
+        h->last_error = err;
+        s_log->error("identity '{}' refused: {}", cfg.name, err);
+    } else if (rc == ENTROPIC_OK && h->engine) {
+        h->engine->set_tier_info(cfg.name,
+            entropic::facade::child_info_for_identity(
+                cfg, h->shared_prompt_prefix));
+        s_log->info("identity '{}' registered with the engine; it runs on "
+                    "fallback tier '{}'", cfg.name,
+                    h->config.routing.fallback_tier);
+    }
+}
+
+/**
  * @brief Create a dynamic identity from JSON config.
+ *
+ * v2.14.7 (gh#225): parses every accepted field, refuses the sampling and
+ * model fields by name, and registers the identity with the engine.
  *
  * @return ENTROPIC_OK on success.
  * @req REQ-IDEN-002
  * @req REQ-API-005
  * @req REQ-ABI-002
- * @version 2.0.0
+ * @version 2.14.7
  */
 entropic_error_t entropic_create_identity(
     entropic_handle_t handle,
@@ -4850,27 +5386,28 @@ entropic_error_t entropic_create_identity(
     try {
         auto j = nlohmann::json::parse(config_json);
         entropic::IdentityConfig cfg;
-        cfg.name = j.value("name", "");
-        cfg.system_prompt = j.value("system_prompt", "");
-        if (j.contains("focus") && j["focus"].is_array()) {
-            cfg.focus = j["focus"].get<std::vector<std::string>>();
-        }
-        cfg.origin = entropic::IdentityOrigin::DYNAMIC;
-        return handle->identity_manager->create(cfg);
+        auto err = entropic::facade::identity_config_from_json(
+            j, j.is_object() ? j.value("name", "") : "", cfg);
+        rc = err.empty() ? handle->identity_manager->create(cfg)
+                         : ENTROPIC_ERROR_INVALID_CONFIG;
+        register_dynamic_identity(handle, cfg, rc, err);
     } catch (const std::exception& e) {
         handle->last_error = e.what();
-        return ENTROPIC_ERROR_INVALID_CONFIG;
+        rc = ENTROPIC_ERROR_INVALID_CONFIG;
     }
+    return rc;
 }
 
 /**
  * @brief Update an existing dynamic identity.
  *
+ * v2.14.7 (gh#225): same parsing as create; re-registers with the engine.
+ *
  * @return ENTROPIC_OK on success.
  * @req REQ-IDEN-002
  * @req REQ-API-005
  * @req REQ-ABI-002
- * @version 2.0.0
+ * @version 2.14.7
  */
 entropic_error_t entropic_update_identity(
     entropic_handle_t handle,
@@ -4884,26 +5421,26 @@ entropic_error_t entropic_update_identity(
     try {
         auto j = nlohmann::json::parse(config_json);
         entropic::IdentityConfig cfg;
-        cfg.name = name;
-        cfg.system_prompt = j.value("system_prompt", "");
-        if (j.contains("focus") && j["focus"].is_array()) {
-            cfg.focus = j["focus"].get<std::vector<std::string>>();
-        }
-        cfg.origin = entropic::IdentityOrigin::DYNAMIC;
-        return handle->identity_manager->update(name, cfg);
+        auto err = entropic::facade::identity_config_from_json(j, name, cfg);
+        rc = err.empty() ? handle->identity_manager->update(name, cfg)
+                         : ENTROPIC_ERROR_INVALID_CONFIG;
+        register_dynamic_identity(handle, cfg, rc, err);
     } catch (const std::exception& e) {
         handle->last_error = e.what();
-        return ENTROPIC_ERROR_INVALID_CONFIG;
+        rc = ENTROPIC_ERROR_INVALID_CONFIG;
     }
+    return rc;
 }
 
 /**
  * @brief Destroy a dynamic identity.
  *
+ * v2.14.7 (gh#225): also unregisters it from the engine.
+ *
  * @return ENTROPIC_OK on success.
  * @req REQ-IDEN-002
  * @req REQ-API-005
- * @version 2.0.0
+ * @version 2.14.7
  */
 entropic_error_t entropic_destroy_identity(
     entropic_handle_t handle,
@@ -4913,7 +5450,111 @@ entropic_error_t entropic_destroy_identity(
     if (rc != ENTROPIC_OK || !name) {
         return rc != ENTROPIC_OK ? rc : ENTROPIC_ERROR_INVALID_ARGUMENT;
     }
-    return handle->identity_manager->destroy(name);
+    rc = handle->identity_manager->destroy(name);
+    if (rc == ENTROPIC_OK && handle->engine) {
+        handle->engine->remove_tier_info(name);  // gh#225
+    }
+    return rc;
+}
+
+/**
+ * @brief A phase's set fields as JSON (gh#262); unset fields are omitted.
+ * @param ph Phase config.
+ * @return Object holding only the fields the phase sets.
+ * @utility
+ * @version 2.15.0
+ */
+static nlohmann::json phase_json(const entropic::PhaseConfig& ph) {
+    nlohmann::json p = nlohmann::json::object();
+    if (ph.temperature) { p["temperature"] = *ph.temperature; }
+    if (ph.max_output_tokens) { p["max_output_tokens"] = *ph.max_output_tokens; }
+    if (ph.enable_thinking) { p["enable_thinking"] = *ph.enable_thinking; }
+    if (ph.repeat_penalty) { p["repeat_penalty"] = *ph.repeat_penalty; }
+    if (ph.bash_commands) { p["bash_commands"] = *ph.bash_commands; }
+    return p;
+}
+
+/**
+ * @brief One identity's configuration as JSON (gh#262, v2.15.0).
+ * @param cfg Identity config.
+ * @return name, system_prompt, origin, focus, examples, allowed_tools,
+ *         bash_commands, grammar_id, auto_chain, routable, interstitial,
+ *         explicit_completion, max_iterations, max_tool_calls_per_turn,
+ *         the sampler defaults, and phases (name to set fields).
+ * @utility
+ * @version 2.15.0
+ */
+static nlohmann::json identity_config_json(const entropic::IdentityConfig& cfg) {
+    nlohmann::json j;
+    j["name"] = cfg.name;
+    j["system_prompt"] = entropic::mcp::sanitize_utf8(cfg.system_prompt);
+    j["origin"] = (cfg.origin == entropic::IdentityOrigin::STATIC)
+                   ? "static" : "dynamic";
+    j["focus"] = cfg.focus;
+    j["examples"] = cfg.examples;
+    j["allowed_tools"] = cfg.allowed_tools;
+    j["bash_commands"] = cfg.bash_commands;
+    j["grammar_id"] = cfg.grammar_id;
+    j["auto_chain"] = cfg.auto_chain;
+    j["routable"] = cfg.routable;
+    j["interstitial"] = cfg.interstitial;
+    j["explicit_completion"] = cfg.explicit_completion;
+    j["max_iterations"] = cfg.max_iterations_override;
+    j["max_tool_calls_per_turn"] = cfg.max_tool_calls_per_turn_override;
+    j["max_output_tokens"] = cfg.max_output_tokens;
+    j["temperature"] = cfg.temperature;
+    j["enable_thinking"] = cfg.enable_thinking;
+    nlohmann::json phases = nlohmann::json::object();
+    for (const auto& [name, ph] : cfg.phases) { phases[name] = phase_json(ph); }
+    j["phases"] = std::move(phases);
+    return j;
+}
+
+/**
+ * @brief Add the model tier of the same name, when configured (gh#262).
+ * @param h Engine handle.
+ * @param name Identity (and tier) name.
+ * @param[in,out] j Identity JSON.
+ * @utility
+ * @version 2.15.0
+ */
+static void add_tier_fields(entropic_handle_t h, const std::string& name,
+                            nlohmann::json& j) {
+    auto it = h->config.models.tiers.find(name);
+    if (it != h->config.models.tiers.end()) {
+        j["tier"] = {{"model", it->second.path.string()},
+                     {"require_tool_call",
+                      it->second.require_tool_call.value_or(false)}};
+    }
+}
+
+/**
+ * @brief Re-read static identities and the constitution (gh#234). See header.
+ * @param handle Engine handle.
+ * @return ENTROPIC_OK, or the documented error.
+ * @req REQ-IDEN-002
+ * @version 2.15.0
+ */
+entropic_error_t entropic_reload_identities(entropic_handle_t handle) {
+    if (!handle) { return ENTROPIC_ERROR_INVALID_HANDLE; }
+    if (!handle->configured.load() || !handle->engine) {
+        return ENTROPIC_ERROR_INVALID_STATE;
+    }
+    entropic::HandleApiLock lock(handle);
+    const auto data_dir = entropic::config::resolve_data_dir(handle->config);
+    // Validate before changing anything: a bad file keeps the old config.
+    entropic_error_t rc = validate_prompt_sources(handle, data_dir);
+    if (rc == ENTROPIC_OK) {
+        const auto shared_prefix = build_shared_prompt_prefix(handle, data_dir);
+        handle->shared_prompt_prefix = shared_prefix;
+        cache_tier_allowed_tools(handle, data_dir);
+        populate_tier_info(handle, data_dir, shared_prefix);
+        handle->engine->set_system_prompt(
+            entropic::prompts::assemble(handle->config, data_dir));
+        s_log->info("identities reloaded from {} (new sessions only)",
+                    data_dir.string());
+    }
+    return rc;
 }
 
 /**
@@ -4924,7 +5565,10 @@ entropic_error_t entropic_destroy_identity(
  * @req REQ-API-008
  * @req REQ-API-005
  * @req REQ-ABI-002
- * @version 2.0.2
+ *
+ * v2.15.0 (gh#262): returns role, tools, flags, limits and phases, plus
+ * the model tier of the same name when one is configured.
+ * @version 2.15.0
  */
 char* entropic_get_identity_config(
     entropic_handle_t handle,
@@ -4934,11 +5578,8 @@ char* entropic_get_identity_config(
     try {
         auto* cfg = handle->identity_manager->get(name);
         if (!cfg) { throw std::runtime_error("identity not found"); }
-        nlohmann::json j;
-        j["name"] = cfg->name;
-        j["system_prompt"] = cfg->system_prompt;
-        j["origin"] = (cfg->origin == entropic::IdentityOrigin::STATIC)
-                       ? "static" : "dynamic";
+        nlohmann::json j = identity_config_json(*cfg);  // gh#262
+        add_tier_fields(handle, cfg->name, j);
         return alloc_cstr(j.dump().c_str());
     } catch (...) {
         return nullptr;

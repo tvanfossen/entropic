@@ -170,7 +170,7 @@ TEST_CASE("test_read_file_returns_json", "[filesystem]") {
     REQUIRE(result["lines"][1]["content"].get<std::string>() == "world");
 }
 
-TEST_CASE("test_read_file_not_found", "[filesystem]") {
+TEST_CASE("test_read_file_not_found", "[filesystem][REQ-MCP-021]") {
     /**
      * @brief Read a nonexistent file and verify not_found error.
      * @internal
@@ -188,7 +188,7 @@ TEST_CASE("test_read_file_not_found", "[filesystem]") {
     REQUIRE(result["error"].get<std::string>() == "not_found");
 }
 
-TEST_CASE("test_read_file_size_gate", "[filesystem]") {
+TEST_CASE("test_read_file_size_gate", "[filesystem][REQ-MCP-021]") {
     /**
      * @brief Exceed max_read_bytes and verify size_exceeded error.
      * @internal
@@ -211,7 +211,7 @@ TEST_CASE("test_read_file_size_gate", "[filesystem]") {
     REQUIRE(result["error"].get<std::string>() == "size_exceeded");
 }
 
-TEST_CASE("test_write_file_requires_read", "[filesystem]") {
+TEST_CASE("test_write_file_requires_read", "[filesystem][REQ-MCP-021]") {
     /**
      * @brief Write to an existing file without prior read, verify
      *        read_before_write error.
@@ -234,7 +234,7 @@ TEST_CASE("test_write_file_requires_read", "[filesystem]") {
 }
 
 TEST_CASE("test_write_file_allows_write_after_read_even_if_changed",
-          "[filesystem]") {
+          "[filesystem][REQ-MCP-021]") {
     /**
      * @brief Pin what the read-before-write gate ACTUALLY does.
      *
@@ -277,7 +277,7 @@ TEST_CASE("test_write_file_allows_write_after_read_even_if_changed",
 }
 
 TEST_CASE("gh#158: the read tracker is per session, and a lookup never "
-          "grows it", "[filesystem][gh158][v2.13.0]") {
+          "grows it", "[filesystem][gh158][v2.13.0][REQ-MCP-021]") {
     /**
      * @brief FileAccessTracker keys reads by session; was_read of an
      *        unknown session allocates nothing; release forgets one
@@ -302,7 +302,7 @@ TEST_CASE("gh#158: the read tracker is per session, and a lookup never "
 }
 
 TEST_CASE("gh#158: write_file consults the CALLING session's reads",
-          "[filesystem][gh158][v2.13.0]") {
+          "[filesystem][gh158][v2.13.0][REQ-MCP-021]") {
     /**
      * @brief The server keys by the session published to the dispatching
      *        thread (the ToolExecutor publishes the key it routed on).
@@ -604,7 +604,7 @@ TEST_CASE("test_grep_brace_expansion_in_glob",
 }
 
 TEST_CASE("test_grep_invalid_regex_returns_structured_error",
-          "[filesystem][2.1.4][issue-13]") {
+          "[filesystem][2.1.4][issue-13][REQ-MCP-021]") {
     /**
      * @brief Issue #13: malformed regex returns a structured tool
      *        error (`{"error":"invalid_regex",...}`) rather than
@@ -629,7 +629,7 @@ TEST_CASE("test_grep_invalid_regex_returns_structured_error",
 // ── Issue #15: gitignore + explorerignore ────────────────
 
 TEST_CASE("test_glob_respects_gitignore",
-          "[filesystem][2.1.4][issue-15]") {
+          "[filesystem][2.1.4][issue-15][REQ-MCP-022]") {
     /**
      * @brief Issue #15: a `.gitignore` listing `build/` excludes
      *        `build/foo.o` from glob results. Pre-2.1.4 only the
@@ -667,7 +667,7 @@ TEST_CASE("test_glob_respects_gitignore",
 }
 
 TEST_CASE("test_glob_respects_explorerignore_supplementary",
-          "[filesystem][2.1.4][issue-15]") {
+          "[filesystem][2.1.4][issue-15][REQ-MCP-022]") {
     /**
      * @brief Issue #15: .explorerignore is supplementary — it can
      *        add patterns on top of .gitignore.
@@ -701,7 +701,7 @@ TEST_CASE("test_glob_respects_explorerignore_supplementary",
 }
 
 TEST_CASE("test_explorerignore_negation_re_includes_path",
-          "[filesystem][2.1.4][issue-15]") {
+          "[filesystem][2.1.4][issue-15][REQ-MCP-022]") {
     /**
      * @brief Issue #15: gitignore `!pattern` re-includes a path
      *        previously excluded.
@@ -743,7 +743,7 @@ static void write_wide_tree(const fs::path& root, int dirs) {
 }
 
 TEST_CASE("test_glob_announces_a_truncated_walk",
-          "[filesystem][2.13.0][gh-161]") {
+          "[filesystem][2.13.0][gh-161][REQ-MCP-022]") {
     /**
      * @brief gh#161: a walk that hits `max_walk_entries` stops AND
      *        says so in the tool result. A silently short answer
@@ -773,7 +773,7 @@ TEST_CASE("test_glob_announces_a_truncated_walk",
 }
 
 TEST_CASE("test_grep_announces_a_truncated_walk",
-          "[filesystem][2.13.0][gh-161]") {
+          "[filesystem][2.13.0][gh-161][REQ-MCP-022]") {
     /**
      * @brief gh#161: grep carries the same bound as glob — it needs
      *        it more, since it also opens and reads every file the
@@ -799,7 +799,7 @@ TEST_CASE("test_grep_announces_a_truncated_walk",
 }
 
 TEST_CASE("test_glob_and_grep_are_silent_when_the_walk_completes",
-          "[filesystem][2.13.0][gh-161]") {
+          "[filesystem][2.13.0][gh-161][REQ-MCP-022]") {
     /**
      * @brief gh#161: the notice is a CEILING, not a decoration. With
      *        the shipped default (250k entries) a normal workspace
@@ -829,7 +829,7 @@ TEST_CASE("test_glob_and_grep_are_silent_when_the_walk_completes",
 }
 
 TEST_CASE("test_read_file_refuses_ignored_path",
-          "[filesystem][2.1.4][issue-15]") {
+          "[filesystem][2.1.4][issue-15][REQ-MCP-021]") {
     /**
      * @brief Issue #15: read_file returns a structured "ignored"
      *        error when asked to read a path excluded by
@@ -981,7 +981,7 @@ TEST_CASE("test_list_directory_recursive", "[filesystem]") {
 // ── gh#116 (v2.9.13): list_directory optional path default ──────────────────
 
 SCENARIO("gh#116: list_directory with path omitted uses project root default",
-         "[filesystem][gh116][regression][2.9.13]") {
+         "[filesystem][gh116][regression][2.9.13][REQ-MCP-021]") {
     GIVEN("a filesystem server with files at project root") {
         TempDir tmp;
         write_test_file(tmp.path(), "root_file.txt", "x");
@@ -1013,7 +1013,7 @@ SCENARIO("gh#116: list_directory with path omitted uses project root default",
 // ── gh#116 (v2.9.14): read_file with directory path ─────────────────────────
 
 SCENARIO("gh#116: read_file with a directory path returns is_directory error",
-         "[filesystem][gh116][regression][2.9.14]") {
+         "[filesystem][gh116][regression][2.9.14][REQ-MCP-021]") {
     GIVEN("a filesystem server with a subdirectory") {
         TempDir tmp;
         fs::create_directory(tmp.path() / "mydir");
@@ -1035,7 +1035,7 @@ SCENARIO("gh#116: read_file with a directory path returns is_directory error",
 }
 
 TEST_CASE("test_path_security_rejects_traversal",
-          "[filesystem][gh143][2.12.0]") {
+          "[filesystem][gh143][2.12.0][REQ-MCP-013][REQ-MCP-021]") {
     /**
      * @brief Attempt path traversal and verify rejection.
      *
@@ -1089,38 +1089,27 @@ TEST_CASE("test_path_security_rejects_traversal",
     CHECK(envelope["directives"].empty());
 }
 
-TEST_CASE("test_read_file_anchor_key", "[filesystem]") {
-    /**
-     * @brief Verify read_file response includes a ContextAnchor
-     *        directive (auto-injected by MCPServerBase for tools
-     *        that declare anchor_key).
-     * @internal
-     * @version 1.8.5
-     */
+// v2.14.7 (gh#253/gh#254): read_file declares anchor_key "file:<path>", but
+// file anchors are off until designed, so its envelope carries none.
+TEST_CASE("test_read_file_anchor_key", "[filesystem][2.14.7][REQ-MCP-021]") {
     TempDir tmp;
     write_test_file(tmp.path(), "anchored.txt", "content");
     auto server = make_server(tmp.path());
 
     json args;
     args["path"] = "anchored.txt";
-    auto envelope_str = server.execute("read_file", args.dump());
-    auto envelope = json::parse(envelope_str);
+    auto envelope = json::parse(server.execute("read_file", args.dump()));
 
     REQUIRE(envelope.contains("directives"));
-    auto& directives = envelope["directives"];
-    REQUIRE(directives.is_array());
-    REQUIRE_FALSE(directives.empty());
-
     bool found_anchor = false;
-    for (const auto& d : directives) {
-        if (d["type"].get<std::string>() == "context_anchor") {
-            found_anchor = true;
-        }
+    for (const auto& d : envelope["directives"]) {
+        found_anchor = found_anchor
+            || d["type"].get<std::string>() == "context_anchor";
     }
-    REQUIRE(found_anchor);
+    CHECK_FALSE(found_anchor);
 }
 
-TEST_CASE("test_skip_duplicate_check_read", "[filesystem]") {
+TEST_CASE("test_skip_duplicate_check_read", "[filesystem][REQ-MCP-015]") {
     /**
      * @brief Verify skip_duplicate_check returns true for
      *        read_file and false for other tools.
@@ -1186,7 +1175,7 @@ TEST_CASE("FilesystemServer accessors round-trip state",
 }
 
 TEST_CASE("FilesystemServer tools advertise their required access levels",
-          "[filesystem][v2.3.10][coverage]") {
+          "[filesystem][v2.3.10][coverage][REQ-MCP-011]") {
     TempDir tmp;
     auto server = make_server(tmp.path());
 
@@ -1209,7 +1198,7 @@ TEST_CASE("FilesystemServer tools advertise their required access levels",
 }
 
 TEST_CASE("gh#120: read_file lines are an ordered array not a keyed object",
-          "[filesystem][gh120][regression][2.9.18]") {
+          "[filesystem][gh120][regression][2.9.18][REQ-MCP-021]") {
     // With the old dict schema, string keys are iterated in lexicographic
     // order: "1","10","11","12","2","3",... — line 10 appears before line 2.
     // The fix changes lines to json::array() so natural file order is
@@ -1237,7 +1226,7 @@ TEST_CASE("gh#120: read_file lines are an ordered array not a keyed object",
 // ── gh#126 (v2.10.0): glob path matching — relative path + ** pattern ────────
 
 TEST_CASE("gh#126: glob ** pattern matches files at root and in subdirectories",
-          "[filesystem][gh126][regression]") {
+          "[filesystem][gh126][regression][REQ-MCP-021]") {
     // Pre-fix: classify_glob_entry matched entry.path().filename() (basename
     // only). A pattern like **/*.cpp compiled to regex .*.*\/.*\.cpp which
     // requires a '/' in the subject string — basenames never have one, so
@@ -1293,7 +1282,7 @@ TEST_CASE("gh#126: glob with directory prefix matches only files in that subdir"
 // ── gh#124 (v2.10.0): read_file not-found gives corrective guidance ──────────
 
 TEST_CASE("gh#124: read_file not-found error message names list_directory",
-          "[filesystem][gh124][regression]") {
+          "[filesystem][gh124][regression][REQ-MCP-021]") {
     // Pre-fix: error["message"] = "File not found: path" with no next step.
     // The agent stalls: no hint to use list_directory or that paths are
     // root-relative.

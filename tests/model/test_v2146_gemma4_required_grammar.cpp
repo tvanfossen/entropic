@@ -10,20 +10,22 @@
  * the pinned llama.cpp the REQUIRED root `start message* scan-to-toolcall
  * tool-call` accepts any text (each `until` can end mid-delimiter and the
  * loop restarts it), so it only masked EOG until a valid call appeared.
- * patch_gemma4_required_root mirrors upstream f072b10371.
+ * Upstream fixed the root in f072b10371. v2.14.6 mirrored that fix in a
+ * patch; v2.15.0's llama.cpp pin (f6d944f6d) carries it, so the patch was
+ * removed (maintainer decision 2026-11-30) and these checks now pin the
+ * same guarantees against UPSTREAM's own grammar.
  *
  * Vocab-only: the E4B GGUF is opened for its vocab and chat template, no
  * weights and no GPU. The render mirrors render_common_chat, and the grammar
  * runs through the production LlamaCppSamplerFactory with its prefill.
  *
- * @version 2.14.6
+ * @version 2.15.0
  */
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <entropic/types/config.h>
 #include "gemma4_dropped_tool_text.h"
-#include "gemma4_required_grammar.h"
 #include "llama_cpp_sampler.h"
 
 #include <chat.h>
@@ -209,8 +211,8 @@ TEST_CASE("v2.14.6: the Gemma 4 REQUIRED grammar forces one call, then EOG",
     const auto r = render_required(m.model);
     REQUIRE(r.format == COMMON_CHAT_FORMAT_PEG_GEMMA4);
     REQUIRE_FALSE(r.grammar_lazy);
-    const std::string gbnf = entropic::patch_gemma4_required_root(r.grammar);
-    INFO("root line: " << entropic::gbnf_root_line(gbnf));
+    // v2.15.0: upstream's own grammar (f072b10371 is in the pin).
+    const std::string gbnf = r.grammar;
 
     SECTION("the good <|\"|> call is accepted, and after it only EOG is allowed") {
         auto g = make_grammar(m.vocab, r, gbnf);
@@ -278,19 +280,25 @@ common_chat_params render_auto_read_file(llama_model* model) {
 
 /**
  * @brief Parse exactly as LlamaCppBackend::parse_response does.
+ * @param vocab Model vocab (token ids for the special-token rules).
  * @param r Rendered params (format, generation prompt, parser arena).
  * @param raw Raw emission.
  * @return Parsed message.
  * @internal
- * @version 2.14.6
+ * @version 2.15.0
  */
-common_chat_msg parse_like_backend(const common_chat_params& r,
+common_chat_msg parse_like_backend(const llama_vocab* vocab,
+                                   const common_chat_params& r,
                                    const std::string& raw) {
+    // v2.15.0 (llama.cpp f6d944f6d): the arena is an object (no load), and
+    // inputs are common_chat_input, as in LlamaCppBackend::parse_response.
     common_chat_parser_params pp;
     pp.format = r.format;
-    pp.generation_prompt = r.generation_prompt;
-    pp.parser.load(r.parser);
-    return common_chat_parse(raw, /*is_partial=*/false, pp);
+    // The PEG parsers match special tokens by id: tokenize, as the backend does.
+    pp.generation_prompt = common_chat_input_tokenize(vocab, r.generation_prompt);
+    pp.parser = r.parser;
+    return common_chat_parse(common_chat_input_tokenize(vocab, raw),
+                             /*is_partial=*/false, pp);
 }
 
 } // namespace
@@ -306,7 +314,7 @@ TEST_CASE("v2.14.6: upstream parse of a plain-quote native Gemma 4 call",
     std::string what = "parsed";
     common_chat_msg msg;
     try {
-        msg = parse_like_backend(r, kPlainQuoteNative);
+        msg = parse_like_backend(m.vocab, r, kPlainQuoteNative);
     } catch (const std::exception& e) {
         what = std::string("threw: ") + e.what();
     }
@@ -328,4 +336,79 @@ TEST_CASE("v2.14.6: upstream parse of a plain-quote native Gemma 4 call",
     entropic::restore_dropped_tool_spans(content, spans);
     CHECK(content.find("<|tool_call>call:read_file{path: \"/etc/hostname\"}")
           != std::string::npos);
+}
+
+// ── v2.15.0 prototype: Gemma 4 leaf typing (const / enum / integer / string) ──
+//
+// Upstream sends every schema leaf to gemma4-value (any value of any type),
+// and a string may run across the call closer. A consumer's const-keyed oneOf
+// therefore never selected a variant, and an unclosed string swallowed the
+// call. The prototype in extern/llama.cpp types the leaves; these cases are
+// its proof.
+
+namespace {
+
+/// A tool whose leaves are an enum, an integer and a string.
+common_chat_tool leaf_tool() {
+    common_chat_tool t;
+    t.name = "widgets.add";
+    t.description = "Add a widget.";
+    t.parameters = R"({"type":"object","properties":{
+        "kind":{"enum":["quiz","cards"]},
+        "count":{"type":"integer"},
+        "label":{"type":"string"}},
+        "required":["count","kind","label"],"additionalProperties":false})";
+    return t;
+}
+
+/// REQUIRED render with leaf_tool staged.
+common_chat_params render_leaf(llama_model* model) {
+    auto tmpls = common_chat_templates_init(model, "");
+    common_chat_templates_inputs in;
+    common_chat_msg usr;
+    usr.role = "user";
+    usr.content = "Add a quiz widget.";
+    in.messages = {usr};
+    in.add_generation_prompt = true;
+    in.use_jinja = true;
+    in.enable_thinking = false;
+    in.tools = {leaf_tool()};
+    in.tool_choice = COMMON_CHAT_TOOL_CHOICE_REQUIRED;
+    return common_chat_templates_apply(tmpls.get(), in);
+}
+
+/// The call, with each leaf supplied (keys sorted, as the template writes them).
+std::string leaf_call(const std::string& count, const std::string& kind, const std::string& label) {
+    return "<|tool_call>call:widgets.add{count:" + count + ",kind:" + kind
+         + ",label:" + label + "}<tool_call|>";
+}
+
+}  // namespace
+
+TEST_CASE("v2.15.0 prototype: the Gemma 4 tool grammar types its leaves",
+          "[2.15.0][grammar][gemma4][vocab_only]") {
+    REQUIRE(std::filesystem::exists(e4b_path()));
+    VocabOnly m(e4b_path());
+    REQUIRE(m.vocab != nullptr);
+    const auto r = render_leaf(m.model);
+    REQUIRE(r.format == COMMON_CHAT_FORMAT_PEG_GEMMA4);
+    const std::string q = "<|\"|>";
+    auto rejects = [&](const std::string& text) {
+        auto g = make_grammar(m.vocab, r, r.grammar);
+        REQUIRE(g.grammar != nullptr);
+        return first_rejected(g.grammar, tokenize(m.vocab, text)) >= 0;
+    };
+    SECTION("a call with every leaf right is accepted") {
+        CHECK_FALSE(rejects(leaf_call("3", q + "quiz" + q, q + "Counting" + q)));
+    }
+    SECTION("an enum value outside the enum is rejected") {
+        CHECK(rejects(leaf_call("3", q + "essay" + q, q + "Counting" + q)));
+    }
+    SECTION("an integer given as a string is rejected") {
+        CHECK(rejects(leaf_call(q + "3" + q, q + "quiz" + q, q + "Counting" + q)));
+    }
+    SECTION("a string cannot run across the call closer") {
+        CHECK(rejects("<|tool_call>call:widgets.add{count:3,kind:" + q + "quiz" + q
+                      + ",label:" + q + "Counting}<tool_call|> and then more"));
+    }
 }

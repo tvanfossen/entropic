@@ -106,21 +106,21 @@ private:
 
 // ── Tests ────────────────────────────────────────────────
 
-TEST_CASE("Server registers tools", "[server_base]") {
+TEST_CASE("Server registers tools", "[server_base][REQ-MCP-001]") {
     TestServer server;
     auto tools_json = server.list_tools();
     auto tools = nlohmann::json::parse(tools_json);
     REQUIRE(tools.size() == 2);
 }
 
-TEST_CASE("Execute dispatches to tool", "[server_base]") {
+TEST_CASE("Execute dispatches to tool", "[server_base][REQ-MCP-001]") {
     TestServer server;
     auto result = server.execute("simple", "{}");
     auto j = nlohmann::json::parse(result);
     REQUIRE(j["result"] == "simple result");
 }
 
-TEST_CASE("Unknown tool returns error", "[server_base]") {
+TEST_CASE("Unknown tool returns error", "[server_base][REQ-MCP-002]") {
     TestServer server;
     auto result = server.execute("nonexistent", "{}");
     auto j = nlohmann::json::parse(result);
@@ -128,7 +128,7 @@ TEST_CASE("Unknown tool returns error", "[server_base]") {
     REQUIRE(r.find("Error") != std::string::npos);
 }
 
-TEST_CASE("ServerResponse JSON envelope", "[server_base]") {
+TEST_CASE("ServerResponse JSON envelope", "[server_base][REQ-MCP-002]") {
     TestServer server;
     auto result = server.execute("simple", "{}");
     auto j = nlohmann::json::parse(result);
@@ -137,28 +137,35 @@ TEST_CASE("ServerResponse JSON envelope", "[server_base]") {
     REQUIRE(j["directives"].is_array());
 }
 
-TEST_CASE("Context anchor auto-injection", "[server_base]") {
+// v2.14.7: the base used to push an anchor carrying only its type, which
+// never reached the engine (gh#253). With directives now delivered whole,
+// auto-anchoring would put each read_file result in context twice; the
+// maintainer turned file anchors off pending a design (gh#254). A declared
+// anchor_key no longer adds a directive; a tool that wants an anchor
+// emits it with its key and content.
+TEST_CASE("v2.14.7: a declared anchor_key is not auto-anchored (gh#254)",
+          "[server_base][2.14.7]") {
     TestServer server;
     auto result = server.execute("read_file", R"({"path":"src/main.cpp"})");
     auto j = nlohmann::json::parse(result);
-    REQUIRE(j["directives"].size() >= 1);
+    REQUIRE(j["directives"].empty());
 }
 
-TEST_CASE("No anchor by default", "[server_base]") {
+TEST_CASE("No anchor by default", "[server_base][REQ-MCP-001]") {
     TestServer server;
     auto result = server.execute("simple", "{}");
     auto j = nlohmann::json::parse(result);
     REQUIRE(j["directives"].empty());
 }
 
-TEST_CASE("Default permission pattern", "[server_base]") {
+TEST_CASE("Default permission pattern", "[server_base][REQ-MCP-001]") {
     TestServer server;
     auto pattern = server.get_permission_pattern(
         "test.simple", "{}");
     REQUIRE(pattern == "test.simple");
 }
 
-TEST_CASE("Default skip duplicate check", "[server_base]") {
+TEST_CASE("Default skip duplicate check", "[server_base][REQ-MCP-001]") {
     TestServer server;
     REQUIRE_FALSE(server.skip_duplicate_check("simple"));
 }

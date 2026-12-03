@@ -10,6 +10,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+
 #include <exception>
 
 static auto logger = entropic::log::get("mcp.server_base");
@@ -340,10 +342,12 @@ static const char* directive_type_name(
  * know which kind produced it.
  *
  * @param response Response to serialize.
- * @return JSON object string `{"result":"<text>","directives":[{"type":...}]}`;
+ * @return JSON object string
+ *         `{"result":"<text>","directives":[{"type":...,"params":{...}}]}`;
+ *         `params` only when the directive carries some (gh#253, v2.14.7);
  *         `directives` is an empty array for a tool with no side effects.
  * @req REQ-MCP-002
- * @version 1.8.5
+ * @version 2.14.7
  */
 std::string MCPServerBase::serialize_response(
     const ServerResponse& response) {
@@ -354,6 +358,13 @@ std::string MCPServerBase::serialize_response(
     for (const auto& d : response.directives) {
         nlohmann::json dj;
         dj["type"] = directive_type_name(d.type);
+        // gh#253 (v2.14.7): the directive's own parameters. Only the type
+        // used to cross, so every directive needing a field was rebuilt
+        // empty or not at all.
+        if (!d.params_json.empty()) {
+            dj["params"] = nlohmann::json::parse(d.params_json, nullptr,
+                                                 false);
+        }
         directives.push_back(std::move(dj));
     }
     j["directives"] = std::move(directives);
@@ -362,30 +373,36 @@ std::string MCPServerBase::serialize_response(
 }
 
 /**
- * @brief Inject ContextAnchor if tool declares anchor_key.
+ * @brief Report a declared anchor_key that no anchor carries (gh#253).
  *
- * Automatic in the base so anchoring cannot be lost by a new server
- * forgetting to emit the directive itself. A tool whose anchor_key
- * returns empty leaves the directives array untouched.
+ * v2.14.7: this used to push an anchor directive with only its type, and
+ * the engine never received one (gh#253). Once directives carry their
+ * parameters, auto-injecting would put every read_file result in context a
+ * second time, as an anchor that survives compaction. User decision
+ * 2026-11-25: file anchors stay off until designed (gh#254). A tool that
+ * wants an anchor emits it with its key and content (TodoTool does). This
+ * keeps the declared key visible in the log.
  *
  * @param tool Tool that was executed.
  * @param args_json Original arguments.
- * @param response Response to augment in place.
+ * @param response Response (not modified).
  * @req REQ-MCP-001
- * @version 1.8.5
+ * @version 2.14.7
  */
 void MCPServerBase::inject_anchor_if_needed(
     const ToolBase& tool,
     const std::string& args_json,
     ServerResponse& response) {
     auto key = tool.anchor_key(args_json);
-    if (key.empty()) {
-        return;
+    const bool emitted = std::any_of(
+        response.directives.begin(), response.directives.end(),
+        [](const Directive& d) {
+            return d.type == ENTROPIC_DIRECTIVE_CONTEXT_ANCHOR;
+        });
+    if (!key.empty() && !emitted) {
+        logger->info("anchor_key '{}' declared but not anchored: automatic "
+                     "anchors are off (gh#254)", key);
     }
-    Directive anchor;
-    anchor.type = ENTROPIC_DIRECTIVE_CONTEXT_ANCHOR;
-    response.directives.push_back(std::move(anchor));
-    logger->info("Auto-injected ContextAnchor: {}", key);
 }
 
 } // namespace entropic

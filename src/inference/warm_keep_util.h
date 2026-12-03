@@ -78,6 +78,33 @@ inline std::size_t warm_keep_cut(const std::vector<Tok>& resident,
     return common;
 }
 
+/**
+ * @brief Whether the KV still holds what a reuse at `cut` attends to (v2.15.0).
+ *
+ * Mirrors llama.cpp's server rule (server_prompt::get_reuse). The first token
+ * decoded at position `cut` attends to positions > cut - n_swa. A windowed
+ * SWA cache (swa_full=false) keeps only its last window, so after a long
+ * prefill the early positions are gone; reusing a short prefix then decodes
+ * against evicted KV. Append-only histories never hit this (the cut is at
+ * the tail); anything that rewrites early history does (pruning,
+ * compaction, gh#254's supersede stubs).
+ *
+ * @param cut Reuse cut (first position to decode).
+ * @param kv_pos_min Lowest position the sequence still holds
+ *                   (llama_memory_seq_pos_min), or < 0 if empty.
+ * @param n_swa Sliding window for reuse: 0 for no SWA, or for recurrent and
+ *              hybrid models (one recurrent position only), as upstream.
+ * @return true when the reuse is valid.
+ * @utility
+ * @version 2.15.0
+ */
+inline bool swa_reuse_ok(std::size_t cut, long kv_pos_min, int n_swa) {
+    const long eval = static_cast<long>(cut);
+    const long thold = std::max(0L, n_swa > 0 ? eval - n_swa + 2 : eval);
+    // pos_min == 0: the whole history is still held (upstream accepts it too).
+    return kv_pos_min == 0 || (kv_pos_min > 0 && thold > kv_pos_min);
+}
+
 }  // namespace entropic
 
 #endif  // ENTROPIC_INFERENCE_WARM_KEEP_UTIL_H

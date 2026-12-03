@@ -51,7 +51,7 @@ TEST_CASE("Base adapter returns system prompt unchanged with vision=true",
 }
 
 TEST_CASE("Base adapter format_content_parts produces OpenAI JSON",
-          "[adapter][vision]") {
+          "[adapter][vision][REQ-INFER-025]") {
     TestAdapter adapter;
 
     std::vector<entropic::ContentPart> parts;

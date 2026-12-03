@@ -21,7 +21,7 @@ CATCH_REGISTER_LISTENER(ModelTestListener)
 // ── Test: Adapter lifecycle graceful failure ───────────────
 
 SCENARIO("LoRA adapter load failure is handled gracefully",
-         "[model][adapter_lifecycle]")
+         "[model][adapter_lifecycle][REQ-INFER-023]")
 {
     GIVEN("a model loaded with AdapterManager available") {
         REQUIRE(g_ctx.initialized);

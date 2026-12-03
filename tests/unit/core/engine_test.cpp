@@ -13,6 +13,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <atomic>
+#include <chrono>
+#include <thread>
+
 using namespace entropic;
 using namespace entropic::test;
 
@@ -50,7 +54,7 @@ TEST_CASE("Single iteration completes", "[engine]") {
 }
 
 TEST_CASE("State transitions IDLE->PLANNING->EXECUTING->COMPLETE",
-          "[engine]") {
+          "[engine][REQ-LOOP-001]") {
     MockInference mock;
     auto iface = make_mock_interface(mock);
     LoopConfig lc;
@@ -111,7 +115,37 @@ TEST_CASE("Root conversation created at run() init when storage wired (gh#48)",
     (void) captured_title;
 }
 
-TEST_CASE("Max iterations stops loop", "[engine]") {
+// gh#224 (v2.14.7): the root conversation row was created and never filled.
+SCENARIO("v2.14.7: a run saves its transcript to its root conversation",
+         "[engine][storage][2.14.7][REQ-DELEG-002]") {
+    MockInference mock;
+    mock.response = "The span is 412 m.";
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    struct Saved { std::string id, json; } saved;
+    StorageInterface si{};
+    si.create_conversation = [](const char*, std::string& out_id,
+                                void*) -> bool {
+        out_id = "root-1";
+        return true;
+    };
+    si.save_conversation = [](const char* cid, const char* mj,
+                              void* ud) -> bool {
+        auto* s = static_cast<Saved*>(ud);
+        s->id = cid;
+        s->json = mj;
+        return true;
+    };
+    si.user_data = &saved;
+    engine.set_storage(si);
+    engine.run(make_messages());
+    CHECK(saved.id == "root-1");
+    CHECK(saved.json.find("The span is 412 m.") != std::string::npos);
+}
+
+TEST_CASE("Max iterations stops loop", "[engine][REQ-LOOP-002]") {
     MockInference mock;
     mock.is_complete = false; // Never complete
     auto iface = make_mock_interface(mock);
@@ -124,7 +158,7 @@ TEST_CASE("Max iterations stops loop", "[engine]") {
     REQUIRE(mock.generate_call_count <= 3);
 }
 
-TEST_CASE("Interrupt stops loop", "[engine]") {
+TEST_CASE("Interrupt stops loop", "[engine][REQ-LOOP-006]") {
     MockInference mock;
     mock.is_complete = false;
     auto iface = make_mock_interface(mock);
@@ -244,7 +278,7 @@ TEST_CASE("Streaming interrupt propagates to backend cancel chain "
     REQUIRE(state.chars_seen <= 3);
 }
 
-TEST_CASE("Finish reason length continues loop", "[engine]") {
+TEST_CASE("Finish reason length continues loop", "[engine][REQ-LOOP-006]") {
     MockInference mock;
     mock.is_complete = false;
     auto iface = make_mock_interface(mock);
@@ -258,7 +292,7 @@ TEST_CASE("Finish reason length continues loop", "[engine]") {
     REQUIRE(mock.generate_call_count == 5);
 }
 
-TEST_CASE("Context anchors persist across runs", "[engine]") {
+TEST_CASE("Context anchors persist across runs", "[engine][REQ-COMPACT-002]") {
     MockInference mock;
     auto iface = make_mock_interface(mock);
     LoopConfig lc;
@@ -332,7 +366,7 @@ TEST_CASE("Batch generation works", "[engine]") {
 // ── v2.0.11: relay_single_delegate ──────────────────────
 
 SCENARIO("relay_single_delegate registers tier",
-         "[engine][v2.0.11]")
+         "[engine][v2.0.11][REQ-DELEG-003]")
 {
     GIVEN("an engine with relay_single_delegate set for lead") {
         MockInference mock;
@@ -357,7 +391,7 @@ SCENARIO("relay_single_delegate registers tier",
 // ── P1-4: interrupt dedup (2.0.6-rc16) ───────────────────
 
 SCENARIO("interrupt() is idempotent wrt state",
-         "[engine][P1-4][2.0.6-rc16]")
+         "[engine][P1-4][2.0.6-rc16][REQ-LOOP-006]")
 {
     GIVEN("a fresh engine") {
         MockInference mock;
@@ -383,7 +417,7 @@ SCENARIO("interrupt() is idempotent wrt state",
 // ── P1-6: zero-tool-call + explicit_completion failure ───
 
 SCENARIO("tier_requires_explicit_completion honours tier resolver",
-         "[engine][P1-6][2.0.6-rc16]")
+         "[engine][P1-6][2.0.6-rc16][REQ-IDEN-001]")
 {
     GIVEN("an engine with a tier resolver reporting explicit=true") {
         MockInference mock;
@@ -427,6 +461,77 @@ SCENARIO("tier_requires_explicit_completion honours tier resolver",
 }
 
 // ── gh#209 / gh#212 (v2.14.5): a failed turn is reported, not hidden ─
+
+// gh#245 (v2.14.7, option (c)): the interface carried content only, so the
+// loop never saw "length", and its "[DECISION] length, continuing" branch
+// was unreachable. The v2.14.6 length-loop model test had 8 backend length
+// finishes and 0 observed by the engine, and both turns burnt the nudge
+// ladder on forced calls that could not fit. A cut turn now fails, typed.
+SCENARIO("v2.14.7: a turn cut at max_output_tokens fails as "
+         "output_budget_exhausted", "[engine][2.14.7][REQ-LOOP-003]") {
+    for (bool streaming : {false, true}) {
+        DYNAMIC_SECTION((streaming ? "streaming" : "batch")) {
+            MockInference mock;
+            mock.response = "The first of six paragraphs, cut off mid-";
+            mock.tier = "lead";
+            mock.finish_reason = "length";
+            mock.is_complete = false;
+            mock.wire_ex = true;
+            auto iface = make_mock_interface(mock);
+            LoopConfig lc;
+            lc.max_iterations = 8;
+            lc.stream_output = streaming;
+            CompactionConfig cc;
+            AgentEngine engine(iface, lc, cc);
+            engine.run(make_messages());
+            auto why = engine.last_turn_failure();
+            INFO("failure: " << why);
+            CHECK(why.find("output_budget_exhausted") != std::string::npos);
+            CHECK(why.find("max_output_tokens") != std::string::npos);
+            CHECK(mock.generate_call_count == 1);  // no retry of a cut reply
+        }
+    }
+}
+
+// gh#213 (v2.14.8): the nudge listed the whole allowlist, or a default that
+// named entropic.inspect, which concludes nothing. It now names only the
+// concluding tools the tier can call.
+SCENARIO("v2.14.8: the no-tool-call nudge names only concluding tools the tier can call",
+         "[engine][gh213][2.14.8][REQ-LOOP-004]")
+{
+    MockInference mock;
+    mock.response = "Here is my answer in prose.";
+    mock.tier = "lead";
+    mock.finish_reason = "stop";
+    mock.is_complete = false;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 4;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    TierResolutionInterface tri{};
+    tri.get_tier_param = [](const std::string& tier, const std::string& param,
+                            void* /*ud*/) -> std::string {
+        std::string v;
+        if (tier == "lead" && param == "explicit_completion") { v = "true"; }
+        if (tier == "lead" && param == "allowed_tools") {
+            v = "filesystem.read_file,entropic.complete";
+        }
+        return v;
+    };
+    engine.set_tier_resolution(tri);
+    auto out = engine.run(make_messages());
+    std::string nudge;
+    for (const auto& m : out) {
+        if (m.content.find("contained no tool call") != std::string::npos) {
+            nudge = m.content;
+        }
+    }
+    REQUIRE_FALSE(nudge.empty());
+    CHECK(nudge.find("(entropic.complete)") != std::string::npos);
+    CHECK(nudge.find("read_file") == std::string::npos);
+    CHECK(nudge.find("entropic.inspect") == std::string::npos);
+}
 
 SCENARIO("gh#209/#212: a turn that ends in ERROR records why, for the caller",
          "[engine][gh209][gh212][2.14.5]")
@@ -801,7 +906,7 @@ SCENARIO("v2.14.6: after a prose answer is nudged, the forced retry may only "
 // ── P1-6 regression: zero-tool-call loop bounded (2.0.6-rc16.2) ─
 
 SCENARIO("zero-tool-call with explicit_completion halts within retry cap",
-         "[engine][P1-6][regression][2.0.6-rc16.2]")
+         "[engine][P1-6][regression][2.0.6-rc16.2][REQ-LOOP-004]")
 {
     GIVEN("lead tier requires explicit_completion, model emits no tool call") {
         MockInference mock;
@@ -840,7 +945,7 @@ SCENARIO("zero-tool-call with explicit_completion halts within retry cap",
 }
 
 SCENARIO("a context-overflow refusal fails the turn instead of retrying it",
-         "[engine][v2.13.0][context_fit]")
+         "[engine][v2.13.0][context_fit][REQ-INFER-026]")
 {
     // The v2.13.0 release gate's second failure: the backend could not fit
     // the prompt, so every turn came back empty, and the engine read those
@@ -900,7 +1005,7 @@ SCENARIO("a context-overflow refusal fails the turn instead of retrying it",
 // ── P1-9: circular delegation detection ──────────────────
 
 SCENARIO("is_delegation_cycle flags ancestor reuse",
-         "[engine][P1-9][2.0.6-rc16]")
+         "[engine][P1-9][2.0.6-rc16][REQ-DELEG-001]")
 {
     GIVEN("an engine and a loop context with ancestors [lead, eng]") {
         MockInference mock;
@@ -935,10 +1040,61 @@ SCENARIO("is_delegation_cycle flags ancestor reuse",
     }
 }
 
+// ── gh#187 (v2.14.7): the same (target, task) failing again is refused ──
+// gh#64 counts consecutive failures per target, so a lead alternating
+// between two delegations reset it and could re-run a failing one without
+// bound. The pair counter survives that, and the refusal names why.
+SCENARIO("v2.14.7: a delegation that keeps failing is refused with its "
+         "earlier reason, even when the lead alternates targets",
+         "[engine][delegation][2.14.7][REQ-DELEG-001]") {
+    MockInference mock;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;  // max_consecutive_failed_delegations = 2
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    LoopContext ctx{};
+    DelegationResult fail;
+    fail.success = false;
+    fail.summary = "the delegate's turn failed: notes.md is outside the root";
+    DelegationResult other_fail;
+    other_fail.success = false;
+    other_fail.summary = "the delegate's turn failed: something else";
+
+    GIVEN("eng failed 'read notes', then research failed, then eng failed "
+          "'read notes' again") {
+        engine.record_delegation_outcome(ctx, "eng", "read notes", fail);
+        engine.record_delegation_outcome(ctx, "research", "find x", other_fail);
+        engine.record_delegation_outcome(ctx, "eng", "read notes", fail);
+        THEN("gh#64 alone would allow it (the target alternated)") {
+            CHECK_FALSE(engine.is_delegation_repeat_blocked(ctx, "eng"));
+        }
+        THEN("the pair is refused, naming the earlier failure") {
+            auto why = engine.delegation_pair_block_reason(ctx, "eng",
+                                                           "read notes");
+            CHECK(why.find("outside the root") != std::string::npos);
+        }
+        THEN("a different task to the same tier is still allowed") {
+            CHECK(engine.delegation_pair_block_reason(ctx, "eng", "write x")
+                      .empty());
+        }
+    }
+    GIVEN("the pair failed once and then succeeded") {
+        DelegationResult ok;
+        ok.success = true;
+        engine.record_delegation_outcome(ctx, "eng", "read notes", fail);
+        engine.record_delegation_outcome(ctx, "eng", "read notes", ok);
+        engine.record_delegation_outcome(ctx, "eng", "read notes", fail);
+        THEN("one failure since the success is under the cap") {
+            CHECK(engine.delegation_pair_block_reason(ctx, "eng", "read notes")
+                      .empty());
+        }
+    }
+}
+
 // ── gh#64: max_consecutive_failed_delegations guard ──────
 
 SCENARIO("is_delegation_repeat_blocked enforces consecutive cap",
-         "[engine][gh64][delegation]") {
+         "[engine][gh64][delegation][REQ-DELEG-001]") {
     GIVEN("an engine with default max_consecutive_failed_delegations=2") {
         MockInference mock;
         auto iface = make_mock_interface(mock);
@@ -989,7 +1145,7 @@ SCENARIO("is_delegation_repeat_blocked enforces consecutive cap",
 }
 
 SCENARIO("max_consecutive_failed_delegations is configurable",
-         "[engine][gh64][delegation]") {
+         "[engine][gh64][delegation][REQ-DELEG-001]") {
     GIVEN("an engine configured with cap=4") {
         MockInference mock;
         auto iface = make_mock_interface(mock);
@@ -1021,7 +1177,7 @@ SCENARIO("max_consecutive_failed_delegations is configurable",
 // ── P1-10: external interrupt callback is invoked ────────
 
 SCENARIO("interrupt() fires external interrupt callback once",
-         "[engine][P1-10][2.0.6-rc16]")
+         "[engine][P1-10][2.0.6-rc16][REQ-LOOP-006]")
 {
     GIVEN("an engine with an external interrupt callback") {
         MockInference mock;
@@ -1056,7 +1212,7 @@ SCENARIO("interrupt() fires external interrupt callback once",
 // ── P3-18: per-identity overrides (2.0.6-rc16) ───────────────────
 
 SCENARIO("max_iterations override caps loop before global limit",
-         "[engine][P3-18][2.0.6-rc16]")
+         "[engine][P3-18][2.0.6-rc16][REQ-IDEN-001][REQ-LOOP-002]")
 {
     GIVEN("an engine with global max_iterations=50 and a resolver returning 2") {
         MockInference mock;
@@ -1114,7 +1270,7 @@ SCENARIO("max_iterations override caps loop before global limit",
 // ── E7 regression: forced synthetic complete marks terminal_reason ─
 
 SCENARIO("Budget-exhausted forced complete sets terminal_reason metadata",
-         "[engine][E7][2.0.6-rc18]")
+         "[engine][E7][2.0.6-rc18][REQ-LOOP-002]")
 {
     GIVEN("an engine that will hit max_iterations with no real complete") {
         MockInference mock;
@@ -1181,7 +1337,7 @@ static std::vector<Message> inject_delegation_once(
 }
 
 SCENARIO("budget_exhausted child is relayed partial to lead (E2)",
-         "[engine][E2][2.1.0]")
+         "[engine][E2][2.1.0][REQ-DELEG-003]")
 {
     GIVEN("an engine with relay_single_delegate for lead") {
         MockInference mock;
@@ -1271,7 +1427,7 @@ static entropic::Message make_complete_result_msg() {
 
 SCENARIO("fold_complete_into_assistant: happy path folds summary "
          "into empty assistant message (gh#68)",
-         "[engine][gh68][complete-shape]") {
+         "[engine][gh68][complete-shape][REQ-LOOP-007]") {
     MockInference mock;
     auto iface = make_mock_interface(mock);
     LoopConfig lc;
@@ -1716,7 +1872,7 @@ inline char* malloc_str(const char* s) {
 }  // namespace v2310
 
 SCENARIO("hook dispatch: info / PRE_GENERATE cancel / POST_GENERATE rewrite / ON_ERROR",
-         "[v2.3.10][core][engine_coverage][hooks]") {
+         "[v2.3.10][core][engine_coverage][hooks][REQ-HOOK-002][REQ-LOOP-001][REQ-LOOP-003]") {
     SECTION("info hooks fire across loop boundaries") {
         MockInference mock; auto iface = make_mock_interface(mock);
         LoopConfig lc; CompactionConfig cc; AgentEngine engine(iface, lc, cc);
@@ -1800,7 +1956,7 @@ SCENARIO("hook dispatch: info / PRE_GENERATE cancel / POST_GENERATE rewrite / ON
 }
 
 SCENARIO("dir_complete: hook rejection + coverage_gap metadata",
-         "[v2.3.10][core][engine_coverage][directives]") {
+         "[v2.3.10][core][engine_coverage][directives][REQ-DELEG-003][REQ-HOOK-002]") {
     SECTION("ON_COMPLETE rejection reverts to prior state with feedback") {
         MockInference mock; auto iface = make_mock_interface(mock);
         LoopConfig lc; CompactionConfig cc; AgentEngine engine(iface, lc, cc);
@@ -1871,7 +2027,7 @@ SCENARIO("dir_complete: hook rejection + coverage_gap metadata",
 }
 
 SCENARIO("directive handlers cover the remaining types",
-         "[v2.3.10][core][engine_coverage][directives]") {
+         "[v2.3.10][core][engine_coverage][directives][REQ-COMPACT-002]") {
     MockInference mock; auto iface = make_mock_interface(mock);
     LoopConfig lc; CompactionConfig cc; AgentEngine engine(iface, lc, cc);
     auto proc = [&](LoopContext& c, const Directive& d) {
@@ -1903,6 +2059,14 @@ SCENARIO("directive handlers cover the remaining types",
     PruneMessagesDirective pm(0);
     REQUIRE_NOTHROW(proc(pctx, pm));
 
+    // v2.14.8 (gh#255, REQ-IDEN-004): only a declared phase is accepted.
+    PhaseChangeDirective undeclared("review");
+    REQUIRE(proc(ctx, undeclared).injected_messages.size() == 1);
+    REQUIRE(ctx.active_phase == "default");
+    ChildContextInfo info;
+    info.valid = true;
+    info.phases["review"] = PhaseConfig{};
+    engine.set_tier_info("researcher", info);
     PhaseChangeDirective pc("review");
     proc(ctx, pc);
     REQUIRE(ctx.active_phase == "review");
@@ -1964,7 +2128,7 @@ inline bool msg_contains(const LoopContext& ctx, const std::string& s) {
 }  // namespace v2310
 
 SCENARIO("delegation guards reject depth/cycle/repeat/pipeline-depth",
-         "[v2.3.10][core][engine_coverage][delegation]") {
+         "[v2.3.10][core][engine_coverage][delegation][REQ-DELEG-001]") {
     using DI = v2310::DelegInjector;
     auto run_guard = [](DI& st, LoopContext& ctx) {
         MockInference mock;
@@ -2042,7 +2206,7 @@ inline ToolExecutionInterface terminal_plus_pipeline_executor(bool* fired_flag) 
 }  // namespace gh77
 
 SCENARIO("gh#77: entropic.complete is terminal when emitted with sibling pipeline",
-         "[v2.3.28][core][engine][gh77][terminal]") {
+         "[v2.3.28][core][engine][gh77][terminal][REQ-LOOP-003]") {
     MockInference mock;
     mock.tool_calls_queue.push_back(
         R"([{"name":"entropic.complete","arguments":{"summary":"done"}},
@@ -2109,7 +2273,7 @@ inline ToolExecutionInterface interrupt_during_tools_executor(
 }  // namespace gh81
 
 SCENARIO("gh#81: interrupt during tool processing halts before pending dispatch",
-         "[v2.4.3][core][engine][gh81][interrupt]") {
+         "[v2.4.3][core][engine][gh81][interrupt][REQ-LOOP-003]") {
     MockInference mock;
     mock.tool_calls_queue.push_back(
         R"([{"name":"entropic.pipeline","arguments":{"stages":["reader"]}}])");
@@ -2133,7 +2297,7 @@ SCENARIO("gh#81: interrupt during tool processing halts before pending dispatch"
 }
 
 SCENARIO("gh#81: run_loop(inherit_interrupt=true) preserves a pre-set interrupt",
-         "[v2.4.3][core][engine][gh81][interrupt]") {
+         "[v2.4.3][core][engine][gh81][interrupt][REQ-LOOP-006]") {
     MockInference mock;
     mock.is_complete = false;
     auto iface = make_mock_interface(mock);
@@ -2154,7 +2318,7 @@ SCENARIO("gh#81: run_loop(inherit_interrupt=true) preserves a pre-set interrupt"
 }
 
 SCENARIO("gh#81: run_loop(inherit_interrupt=false) clears a stale interrupt",
-         "[v2.4.3][core][engine][gh81][interrupt]") {
+         "[v2.4.3][core][engine][gh81][interrupt][REQ-LOOP-006]") {
     MockInference mock;
     auto iface = make_mock_interface(mock);
     LoopConfig lc; lc.max_iterations = 4; CompactionConfig cc;
@@ -2174,7 +2338,7 @@ SCENARIO("gh#81: run_loop(inherit_interrupt=false) clears a stale interrupt",
 }
 
 SCENARIO("resume_delegation failure paths surface typed errors",
-         "[v2.3.10][core][engine_coverage][delegation][resume]") {
+         "[v2.3.10][core][engine_coverage][delegation][resume][REQ-DELEG-002]") {
     auto run_resume = [](StorageInterface* si, const std::string& expect) {
         MockInference mock;
         mock.tool_calls_queue.push_back(R"([{"name":"x","arguments":{}}])");
@@ -2217,7 +2381,7 @@ SCENARIO("resume_delegation failure paths surface typed errors",
 }
 
 SCENARIO("validation_provider variants are all non-fatal",
-         "[v2.3.10][core][engine_coverage][validation]") {
+         "[v2.3.10][core][engine_coverage][validation][REQ-DELEG-003]") {
     auto run = [](char* (*fn)(void*)) {
         MockInference mock; auto iface = make_mock_interface(mock);
         LoopConfig lc; CompactionConfig cc; AgentEngine engine(iface, lc, cc);
@@ -2388,7 +2552,7 @@ SCENARIO("misc accessors: pause / context_usage / idle / project_dir",
 }
 
 SCENARIO("set_handoff_rules wires internal tier resolver trampolines",
-         "[v2.3.10][core][engine_coverage][tier_resolution]") {
+         "[v2.3.10][core][engine_coverage][tier_resolution][REQ-IDEN-001][REQ-IDEN-003]") {
     MockInference mock; auto iface = make_mock_interface(mock);
     LoopConfig lc; CompactionConfig cc; AgentEngine engine(iface, lc, cc);
     ChildContextInfo info;
@@ -2499,7 +2663,7 @@ inline bool any_msg_contains(const std::vector<Message>& msgs,
 }  // namespace gh80
 
 SCENARIO("gh#80: budget off (default) does not gate a tool-call-free spiral",
-         "[v2.5.0][core][engine][gh80][budget]") {
+         "[v2.5.0][core][engine][gh80][budget][REQ-LOOP-005]") {
     MockInference mock;
     mock.is_complete = false;                 // never completes naturally
     mock.response = std::string(600, 'x');    // ~150 token-equivalents
@@ -2520,7 +2684,7 @@ SCENARIO("gh#80: budget off (default) does not gate a tool-call-free spiral",
 }
 
 SCENARIO("gh#80: tokens budget nudges then hard-cuts a tool-call-free spiral",
-         "[v2.5.0][core][engine][gh80][budget]") {
+         "[v2.5.0][core][engine][gh80][budget][REQ-LOOP-005]") {
     MockInference mock;
     mock.is_complete = false;                 // never completes naturally
     mock.response = std::string(600, 'x');    // 600 chars ≈ 150 tokens
@@ -2547,7 +2711,7 @@ SCENARIO("gh#80: tokens budget nudges then hard-cuts a tool-call-free spiral",
 }
 
 SCENARIO("gh#80: a tool call resets the budget window",
-         "[v2.5.0][core][engine][gh80][budget]") {
+         "[v2.5.0][core][engine][gh80][budget][REQ-LOOP-005]") {
     MockInference mock;
     mock.is_complete = false;
     mock.response = std::string(600, 'x');     // ~150 tokens
@@ -2611,7 +2775,7 @@ inline ToolExecutionInterface kind_tagged_executor(const char* result_kind) {
 }  // namespace gh84
 
 SCENARIO("gh#84: rejected-duplicate tool calls do NOT reset the budget",
-         "[v2.5.1][core][engine][gh84][budget]") {
+         "[v2.5.1][core][engine][gh84][budget][REQ-LOOP-005]") {
     MockInference mock;
     mock.is_complete = false;
     mock.response = std::string(600, 'x');                 // ~150 tokens/turn
@@ -2637,7 +2801,7 @@ SCENARIO("gh#84: rejected-duplicate tool calls do NOT reset the budget",
 }
 
 SCENARIO("gh#84: a successful tool call DOES reset the budget",
-         "[v2.5.1][core][engine][gh84][budget]") {
+         "[v2.5.1][core][engine][gh84][budget][REQ-LOOP-005]") {
     MockInference mock;
     mock.is_complete = false;
     mock.response = std::string(600, 'x');
@@ -2663,7 +2827,7 @@ SCENARIO("gh#84: a successful tool call DOES reset the budget",
 
 // ── gh#99: per-call tier selection (run_turn_as) ──────────
 
-TEST_CASE("has_tier reflects set_tier_info (gh#99)", "[engine][gh99]") {
+TEST_CASE("has_tier reflects set_tier_info (gh#99)", "[engine][gh99][REQ-IDEN-001]") {
     MockInference mock;
     auto iface = make_mock_interface(mock);
     LoopConfig lc;
@@ -3114,7 +3278,7 @@ SCENARIO("gh#119: delegation auto-complete folds child summary into lead's "
 // list in the correction message; it never calls get_tier_param("allowed_tools").
 // GREEN after fix: the message includes the tier's actual tool names.
 TEST_CASE("gh#121: zero-tool-call correction names tier's actual tools",
-          "[engine][gh121][regression][2.9.18]") {
+          "[engine][gh121][regression][2.9.18][REQ-LOOP-004]") {
     MockInference mock;
     mock.response = "I'll do it!";  // no tool calls
     mock.tier = "worker";
@@ -3171,7 +3335,7 @@ TEST_CASE("gh#121: zero-tool-call correction names tier's actual tools",
 // GREEN after fix: counter resets to "0" on made_progress → only consecutive
 // empty turns count, so the 4th call is just another correction (n=1).
 TEST_CASE("gh#123 part 1: zero-tool-call counter resets after genuine tool call progress",
-          "[engine][gh123][2.9.19]") {
+          "[engine][gh123][2.9.19][REQ-LOOP-004]") {
     MockInference mock;
     mock.is_complete = false;
     mock.finish_reason = "stop";
@@ -3241,7 +3405,7 @@ TEST_CASE("gh#123 part 1: zero-tool-call counter resets after genuine tool call 
 // GREEN after fix: ceiling reads from get_tier_param("max_consecutive_empty_turns"),
 // so a tier declaring 4 doesn't error at the 3rd consecutive empty turn.
 TEST_CASE("gh#123 part 2: zero-tool-call ceiling is per-tier configurable",
-          "[engine][gh123][2.9.19]") {
+          "[engine][gh123][2.9.19][REQ-LOOP-004]") {
     MockInference mock;
     mock.is_complete = false;
     mock.finish_reason = "stop";
@@ -3276,7 +3440,7 @@ TEST_CASE("gh#123 part 2: zero-tool-call ceiling is per-tier configurable",
 }
 
 TEST_CASE("gh#123 part 3: prose-only nudge turn does NOT set failure_reason in metadata",
-          "[engine][gh123][2.9.20]") {
+          "[engine][gh123][2.9.20][REQ-LOOP-004]") {
     MockInference mock;
     mock.is_complete = false;
     mock.finish_reason = "stop";
@@ -3306,7 +3470,7 @@ TEST_CASE("gh#123 part 3: prose-only nudge turn does NOT set failure_reason in m
 }
 
 TEST_CASE("gh#123 part 4: ChildContextInfo.max_consecutive_empty_turns_override wired through engine",
-          "[engine][gh123][2.9.20]") {
+          "[engine][gh123][2.9.20][REQ-IDEN-001][REQ-LOOP-004]") {
     // With override=5 set on ChildContextInfo, the engine should allow
     // 5 consecutive empty turns before ERRORing (not the hardcoded 3 default).
     // With max_iterations=4 the loop exits normally (not via ERROR) because
@@ -3398,7 +3562,7 @@ static entropic::SessionRootInterface make_stub(RootStub& s) {
 } // namespace gh160_engine
 
 SCENARIO("gh#160: delegation isolation is opt-in and rooted at the "
-         "session's tool root", "[engine][gh160][v2.13.0]") {
+         "session's tool root", "[engine][gh160][v2.13.0][REQ-DELEG-005]") {
     using namespace gh160_engine;
     ScopedHomeEng home;
     auto tools_root = fs::temp_directory_path() /
@@ -3469,7 +3633,7 @@ SCENARIO("gh#160: delegation isolation is opt-in and rooted at the "
 // ── gh#162 (v2.13.0): resume a tier without knowing its storage id ──────
 
 SCENARIO("gh#162: resume by target picks that tier's latest delegation",
-         "[engine][gh162][v2.13.0][delegation][resume]") {
+         "[engine][gh162][v2.13.0][delegation][resume][REQ-DELEG-006]") {
     auto run_resume = [](StorageInterface& si, const std::string& target,
                          LoopContext& ctx) {
         MockInference mock;
@@ -3582,7 +3746,7 @@ inline std::string last_assistant(const LoopContext& ctx) {
 }  // namespace gh169
 
 SCENARIO("gh#169: a capped loop carries its last real content, annotated",
-         "[engine][gh169][regression][2.13.0]") {
+         "[engine][gh169][regression][2.13.0][REQ-LOOP-002]") {
     GIVEN("a loop that produces real work and never signals completion") {
         MockInference mock;
         mock.response = "curriculum drafted: unit 3 covers long division";
@@ -3627,7 +3791,7 @@ SCENARIO("gh#169: a capped loop carries its last real content, annotated",
 }
 
 SCENARIO("gh#169: a capped loop that produced nothing stays distinguishable",
-         "[engine][gh169][regression][2.13.0]") {
+         "[engine][gh169][regression][2.13.0][REQ-LOOP-002]") {
     GIVEN("a loop whose every turn is empty") {
         MockInference mock;
         mock.response = "";
@@ -3666,7 +3830,7 @@ SCENARIO("gh#169: a capped loop that produced nothing stays distinguishable",
 }
 
 SCENARIO("gh#169: the parent relay receives the capped child's real work",
-         "[engine][gh169][delegation][regression][2.13.0]") {
+         "[engine][gh169][delegation][regression][2.13.0][REQ-LOOP-002]") {
     GIVEN("a lead that relays a single delegate, and a child that is capped") {
         MockInference mock;
         mock.is_complete = false;
@@ -3768,7 +3932,7 @@ SCENARIO("gh#169: the parent relay receives the capped child's real work",
 // deliberately: both paths are asserted through the same lens.
 
 SCENARIO("gh#181: a thinking-budget hard cut carries the run's real content",
-         "[engine][gh181][budget][regression][2.13.0]") {
+         "[engine][gh181][budget][regression][2.13.0][REQ-LOOP-005]") {
     GIVEN("a model that narrates real work and never calls a tool") {
         MockInference mock;
         mock.is_complete = false;   // never completes naturally
@@ -3819,7 +3983,7 @@ SCENARIO("gh#181: a thinking-budget hard cut carries the run's real content",
 }
 
 SCENARIO("gh#181: a hard cut with nothing substantive stays distinguishable",
-         "[engine][gh181][budget][regression][2.13.0]") {
+         "[engine][gh181][budget][regression][2.13.0][REQ-LOOP-005]") {
     GIVEN("a model burning the budget on whitespace") {
         MockInference mock;
         mock.is_complete = false;
@@ -3861,7 +4025,7 @@ SCENARIO("gh#181: a hard cut with nothing substantive stays distinguishable",
 }
 
 SCENARIO("gh#181: the parent relay receives the hard-cut child's real work",
-         "[engine][gh181][budget][delegation][regression][2.13.0]") {
+         "[engine][gh181][budget][delegation][regression][2.13.0][REQ-LOOP-005]") {
     GIVEN("a lead relaying one delegate whose child burns its budget") {
         MockInference mock;
         mock.is_complete = false;
@@ -4138,7 +4302,7 @@ static std::string delegate_complete_json(const gh169::DelegHookCap& cap) {
 }  // namespace gh182
 
 SCENARIO("gh#182: a model-supplied max_turns bounds the delegated child",
-         "[engine][gh182][delegation][regression][2.13.0]") {
+         "[engine][gh182][delegation][regression][2.13.0][REQ-DELEG-002]") {
     GIVEN("an operator limit of 6 iterations and no tier override") {
         gh182::TierCap tier;  // the tier sets nothing
         gh169::DelegHookCap cap;
@@ -4275,7 +4439,7 @@ static std::string tier_param(const std::string& tier,
 }  // namespace gh183
 
 SCENARIO("gh#183: a tier's identity overrides reach a top-level run",
-         "[engine][gh183][identity][regression][2.13.0]") {
+         "[engine][gh183][identity][regression][2.13.0][REQ-IDEN-001]") {
     GIVEN("a 'lead' identity capped at 2 against an engine limit of 50") {
         MockInference mock;
         mock.is_complete = false;  // never finishes on its own
@@ -4365,6 +4529,765 @@ SCENARIO("gh#183: a fresh top-level run still clears a stale interrupt",
                 REQUIRE_FALSE(out.empty());
                 CHECK(out.back().role == "assistant");
             }
+        }
+    }
+}
+
+// gh#185 (v2.14.8): identity max_iterations / max_tool_calls_per_turn were
+// applied in the loop preamble only when the tier was named up front. A
+// routed lead locks its tier inside the first generation, after the
+// preamble, so its identity's loop limits never applied. A mid-run
+// tier_change kept the previous tier's values.
+namespace {
+
+/**
+ * @brief Tier params: "lead" and "a" cap iterations at 2; "b" sets nothing.
+ * @utility
+ * @version 2.14.8
+ */
+std::string capped_tier_params(const std::string& tier, const std::string& param,
+                               void* /*ud*/) {
+    std::string v;
+    if ((tier == "lead" || tier == "a") && param == "max_iterations") { v = "2"; }
+    return v;
+}
+
+}  // namespace
+
+SCENARIO("v2.14.8: a routed lead honours its identity's max_iterations",
+         "[engine][gh185][2.14.8][REQ-IDEN-001]") {
+    MockInference mock;
+    mock.tier = "lead";  // the router picks lead; nothing names it
+    mock.response = "working";
+    mock.tool_calls_json =
+        R"([{"name":"filesystem.read_file","arguments":{"path":"x"}}])";
+    mock.is_complete = false;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 6;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    TierResolutionInterface tri{};
+    tri.get_tier_param = capped_tier_params;
+    engine.set_tier_resolution(tri);
+    engine.run(make_messages());
+    CHECK(mock.route_call_count >= 1);       // the tier was routed
+    CHECK(mock.generate_call_count == 2);    // lead's cap, not the global 6
+}
+
+SCENARIO("v2.14.8: a tier change re-scopes the identity's loop limits",
+         "[engine][gh185][2.14.8][REQ-IDEN-001]") {
+    MockInference mock;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    TierResolutionInterface tri{};
+    tri.get_tier_param = capped_tier_params;
+    engine.set_tier_resolution(tri);
+    LoopContext ctx;
+    auto change = [&](const std::string& t) {
+        TierChangeDirective d(t, "test");
+        std::vector<const Directive*> l{&d};
+        engine.directive_processor().process(ctx, l);
+    };
+    change("a");
+    CHECK(ctx.effective_max_iterations == 2);   // a's override applied
+    change("b");
+    CHECK(ctx.effective_max_iterations == -1);  // b sets none: back to baseline
+}
+
+// gh#246 (v2.15.0): entropic.pipeline ran its stages without ON_DELEGATE /
+// ON_DELEGATE_COMPLETE, while entropic.delegate fired both. Also, the
+// ON_DELEGATE payload was built by string concatenation, so a task holding
+// a double quote produced invalid JSON.
+namespace gh246 {
+
+/// @brief Records ON_DELEGATE payloads and ON_DELEGATE_COMPLETE count.
+struct Cap {
+    std::vector<std::string> delegate_payloads;
+    int completes = 0;
+};
+
+/**
+ * @brief Hook interface recording delegation hooks.
+ * @param c Capture.
+ * @return Hook interface.
+ * @utility
+ * @version 2.15.0
+ */
+inline HookInterface hooks(Cap* c) {
+    HookInterface hi{};
+    hi.registry = c;
+    hi.fire_pre = [](void* r, entropic_hook_point_t p, const char* json,
+                     char**) -> int {
+        if (p == ENTROPIC_HOOK_ON_DELEGATE) {
+            static_cast<Cap*>(r)->delegate_payloads.emplace_back(json);
+        }
+        return 0;
+    };
+    hi.fire_post = [](void* r, entropic_hook_point_t p, const char*, char**) {
+        if (p == ENTROPIC_HOOK_ON_DELEGATE_COMPLETE) {
+            static_cast<Cap*>(r)->completes++;
+        }
+    };
+    hi.fire_info = [](void*, entropic_hook_point_t, const char*) {};
+    return hi;
+}
+
+/**
+ * @brief Tool executor that injects a two-stage pipeline once.
+ * @param ctx Loop context.
+ * @param calls Unused.
+ * @param ud bool* fired flag.
+ * @return One tool message.
+ * @utility
+ * @version 2.15.0
+ */
+inline std::vector<Message> inject_pipeline_once(
+    LoopContext& ctx, const std::vector<ToolCall>& /*calls*/, void* ud) {
+    auto* fired = static_cast<bool*>(ud);
+    if (!*fired) {
+        *fired = true;
+        ctx.pending_pipeline = PendingPipeline{
+            {"eng", "qa"}, R"(write "hello" to a.txt)", {}};
+    }
+    Message m;
+    m.role = "tool";
+    m.content = "injected pipeline";
+    return {m};
+}
+
+}  // namespace gh246
+
+SCENARIO("v2.15.0: each pipeline stage fires ON_DELEGATE with a valid payload",
+         "[engine][gh246][2.15.0][REQ-HOOK-002]") {
+    MockInference mock;
+    mock.is_complete = true;
+    mock.tool_calls_queue.push_back(R"([{"name":"test.mock","arguments":{}}])");
+    mock.tool_calls_json = "[]";
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 3;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    gh246::Cap cap;
+    engine.set_hooks(gh246::hooks(&cap));
+    TierResolutionInterface tri{};
+    tri.resolve_tier = [](const std::string&, void*) -> ChildContextInfo {
+        ChildContextInfo info;
+        info.valid = true;
+        info.system_prompt = "stage agent";
+        return info;
+    };
+    engine.set_tier_resolution(tri);
+    bool fired = false;
+    ToolExecutionInterface tex{};
+    tex.process_tool_calls = gh246::inject_pipeline_once;
+    tex.user_data = &fired;
+    engine.set_tool_executor(tex);
+    LoopContext ctx;
+    ctx.messages = make_messages();
+    ctx.locked_tier = "lead";
+    engine.run_loop(ctx);
+    REQUIRE(cap.delegate_payloads.size() == 2);  // one per stage
+    CHECK(cap.completes == 2);
+    for (const auto& p : cap.delegate_payloads) {
+        const auto j = nlohmann::json::parse(p, nullptr, false);
+        REQUIRE_FALSE(j.is_discarded());  // valid JSON despite the quotes
+        CHECK(j.at("task").get<std::string>().find(R"("hello")")
+              != std::string::npos);
+    }
+    CHECK(nlohmann::json::parse(cap.delegate_payloads[0]).at("target_tier")
+          == "eng");
+    CHECK(nlohmann::json::parse(cap.delegate_payloads[1]).at("target_tier")
+          == "qa");
+}
+
+// gh#230 (v2.15.0, maintainer design 2026-11-29): context usage per session,
+// as an event. A new info hook, ON_CONTEXT_USAGE, fires after each
+// generation (and each compaction) with the session's numbers;
+// ON_CONTEXT_ASSEMBLE carries the token counts too.
+namespace gh230 {
+
+/// @brief Records info-hook payloads by point.
+struct Cap {
+    std::vector<std::pair<int, std::string>> info;
+};
+
+/**
+ * @brief Hook interface recording info payloads.
+ * @param c Capture.
+ * @return Hook interface.
+ * @utility
+ * @version 2.15.0
+ */
+inline HookInterface hooks(Cap* c) {
+    HookInterface hi{};
+    hi.registry = c;
+    hi.fire_pre = [](void*, entropic_hook_point_t, const char*, char**) -> int {
+        return 0;
+    };
+    hi.fire_post = [](void*, entropic_hook_point_t, const char*, char**) {};
+    hi.fire_info = [](void* r, entropic_hook_point_t p, const char* json) {
+        static_cast<Cap*>(r)->info.emplace_back(static_cast<int>(p),
+                                                json ? json : "");
+    };
+    return hi;
+}
+
+}  // namespace gh230
+
+SCENARIO("v2.15.0: ON_CONTEXT_USAGE reports the session's context after a generation",
+         "[engine][gh230][hooks][2.15.0][REQ-HOOK-002]") {
+    MockInference mock;
+    mock.is_complete = true;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 2;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    gh230::Cap cap;
+    engine.set_hooks(gh230::hooks(&cap));
+    LoopContext ctx;
+    ctx.messages = make_messages();
+    ctx.session_key = "s1";
+    engine.run_loop(ctx);
+    int usage = 0;
+    bool assemble_has_tokens = false;
+    for (const auto& [point, json] : cap.info) {
+        const auto j = nlohmann::json::parse(json, nullptr, false);
+        if (point == ENTROPIC_HOOK_ON_CONTEXT_USAGE) {
+            ++usage;
+            REQUIRE_FALSE(j.is_discarded());
+            CHECK(j.at("session_key") == "s1");
+            CHECK(j.at("used_tokens").get<int>() >= 0);
+            CHECK(j.contains("max_tokens"));
+            CHECK(j.at("message_count").get<int>() > 0);
+        }
+        if (point == ENTROPIC_HOOK_ON_CONTEXT_ASSEMBLE && !j.is_discarded()
+            && j.contains("used_tokens") && j.contains("max_tokens")) {
+            assemble_has_tokens = true;
+        }
+    }
+    CHECK(usage >= 1);
+    CHECK(assemble_has_tokens);
+}
+
+// gh#233 (v2.15.0, maintainer design: pause only, at a generation
+// boundary). One session pauses; its run waits before its next generation;
+// resume releases it; an interrupt still ends a paused run.
+SCENARIO("v2.15.0: a paused session waits at its generation boundary until resumed",
+         "[engine][gh233][2.15.0][REQ-LOOP-009]") {
+    MockInference mock;
+    mock.is_complete = true;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 3;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    engine.pause_session("s");
+    CHECK(engine.is_session_paused("s"));
+    std::atomic<bool> done{false};
+    std::thread run([&] {
+        LoopContext ctx;
+        ctx.messages = make_messages();
+        ctx.session_key = "s";
+        engine.run_loop(ctx);
+        done = true;
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(mock.generate_call_count == 0);  // held at the boundary
+    CHECK_FALSE(done.load());
+    CHECK(engine.resume_session("s"));
+    run.join();
+    CHECK(done.load());
+    CHECK(mock.generate_call_count >= 1);
+    CHECK_FALSE(engine.is_session_paused("s"));
+    CHECK_FALSE(engine.resume_session("s"));  // nothing paused any more
+}
+
+SCENARIO("v2.15.0: an interrupt ends a paused session's run",
+         "[engine][gh233][2.15.0][REQ-LOOP-006]") {
+    MockInference mock;
+    mock.is_complete = true;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    engine.pause_session("s");
+    std::thread run([&] {
+        LoopContext ctx;
+        ctx.messages = make_messages();
+        ctx.session_key = "s";
+        engine.run_loop(ctx);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    engine.interrupt();  // handle-wide interrupt reaches the waiting run
+    run.join();          // returns instead of waiting for resume
+    CHECK(mock.generate_call_count == 0);
+    engine.resume_session("s");
+}
+
+// gh#234 (v2.15.0, maintainer design): a reload applies to NEW sessions only.
+// entropic_reload_identities ends in set_system_prompt; a conversation that
+// already started keeps the prompt it was seeded with, and a fresh one gets
+// the reloaded prompt.
+SCENARIO("v2.15.0: a reloaded system prompt reaches new conversations only",
+         "[engine][gh234][2.15.0][REQ-IDEN-002]") {
+    MockInference mock;
+    mock.is_complete = true;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    engine.set_system_prompt("PROMPT-A");
+    engine.run_turn("first");
+    REQUIRE_FALSE(engine.get_messages().empty());
+    REQUIRE(engine.get_messages().front().role == "system");
+    CHECK(engine.get_messages().front().content == "PROMPT-A");
+
+    engine.set_system_prompt("PROMPT-B");  // the reload
+    engine.run_turn("second");
+    CHECK(engine.get_messages().front().content == "PROMPT-A");  // in progress
+
+    engine.clear_conversation();  // a new conversation
+    engine.run_turn("third");
+    CHECK(engine.get_messages().front().content == "PROMPT-B");
+}
+
+namespace {
+/// @brief gh#224 (v2.15.0): what the mock storage saw.
+struct SessionSaves {
+    int creates = 0;                 ///< create_conversation calls
+    std::vector<std::string> ids;    ///< save_conversation ids, in order
+    std::string last_json;           ///< last saved messages
+};
+
+/**
+ * @brief Mock storage counting creates and recording saves.
+ * @param s State.
+ * @return The interface.
+ * @version 2.15.0
+ */
+StorageInterface session_storage(SessionSaves& s) {
+    StorageInterface si{};
+    si.create_conversation = [](const char*, std::string& out_id, void* ud) -> bool {
+        auto* st = static_cast<SessionSaves*>(ud);
+        out_id = "conv-" + std::to_string(++st->creates);
+        return true;
+    };
+    si.save_conversation = [](const char* cid, const char* mj, void* ud) -> bool {
+        auto* st = static_cast<SessionSaves*>(ud);
+        st->ids.emplace_back(cid);
+        st->last_json = mj;
+        return true;
+    };
+    si.user_data = &s;
+    return si;
+}
+}  // namespace
+
+// gh#224 (v2.15.0, maintainer decision 2026-11-30: persist top-level sessions
+// too). Every run created its own conversation row, so a session's turns were
+// spread across rows, each a full copy. One session = one row, saved whole
+// after each turn.
+SCENARIO("v2.15.0: a session's turns persist to one conversation row",
+         "[engine][storage][gh224][2.15.0][REQ-DELEG-002]") {
+    MockInference mock;
+    mock.is_complete = true;
+    mock.response = "noted";
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    SessionSaves saves;
+    engine.set_storage(session_storage(saves));
+    engine.run_turn("first question");
+    engine.run_turn("second question");
+    CHECK(saves.creates == 1);
+    REQUIRE(saves.ids.size() >= 2);
+    for (const auto& id : saves.ids) { CHECK(id == "conv-1"); }
+    CHECK(saves.last_json.find("first question") != std::string::npos);
+    CHECK(saves.last_json.find("second question") != std::string::npos);
+    engine.clear_conversation();  // a new session under the same key
+    engine.run_turn("third");
+    CHECK(saves.creates == 2);
+    CHECK(saves.ids.back() == "conv-2");
+}
+
+// gh#224 (v2.15.0): a failed turn is rolled back (gh#209), so it must not be
+// persisted either.
+SCENARIO("v2.15.0: a failed turn is not persisted",
+         "[engine][storage][gh224][2.15.0][REQ-DELEG-002]") {
+    MockInference mock;  // same failing-turn setup as the gh#209 scenario
+    mock.response = "Prose, no tool call.";
+    mock.tier = "lead";
+    mock.finish_reason = "stop";
+    mock.is_complete = false;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 15;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    SessionSaves saves;
+    engine.set_storage(session_storage(saves));
+    static bool strict = false;
+    strict = false;
+    TierResolutionInterface tri{};
+    tri.get_tier_param = [](const std::string& tier, const std::string& param,
+                            void*) -> std::string {
+        return (strict && tier == "lead" && param == "explicit_completion")
+            ? "true" : "";
+    };
+    engine.set_tier_resolution(tri);
+    engine.run_turn("first question");
+    const std::string after_first = saves.last_json;
+    strict = true;  // the next turn fails (no explicit completion)
+    engine.run_turn("second question");
+    REQUIRE_FALSE(engine.last_turn_failure().empty());
+    CHECK(saves.last_json == after_first);
+    CHECK(saves.last_json.find("second question") == std::string::npos);
+}
+
+// gh#232 (v2.15.0): a delegation child was saved once, after its loop, so a
+// crash mid-chain left nothing to resume from. It is now saved after every
+// completed iteration.
+SCENARIO("v2.15.0: a delegation child is saved after every iteration",
+         "[engine][storage][gh232][2.15.0][REQ-DELEG-002]") {
+    MockInference mock;
+    mock.is_complete = false;  // runs to the iteration cap
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 3;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    SessionSaves saves;
+    engine.set_storage(session_storage(saves));
+    LoopContext ctx;
+    ctx.messages = make_messages();
+    ctx.delegation_depth = 1;
+    ctx.conversation_id = "child-1";
+    engine.run_loop(ctx);
+    int child_saves = 0;
+    for (const auto& id : saves.ids) { child_saves += (id == "child-1") ? 1 : 0; }
+    CHECK(child_saves >= 3);
+    CHECK(saves.creates == 0);  // a child's row comes from its delegation
+}
+
+// gh#232 (v2.15.0): a tool call in flight at a crash must be reportable as
+// unknown, never silently replayed. So a child is saved after a generation
+// that made calls, BEFORE they run, and storage keeps which message is a
+// call (tool_calls) and which is a result (tool_results).
+SCENARIO("v2.15.0: a child's pending tool call is saved before it runs",
+         "[engine][storage][gh232][2.15.0][REQ-DELEG-002]") {
+    MockInference mock;
+    const std::string raw =
+        "<|tool_call>call:filesystem.read_file{path:<|\"|>a.txt<|\"|>}<tool_call|>";
+    mock.response_queue = {raw, "Done."};
+    mock.tool_calls_queue = {
+        R"([{"name":"filesystem.read_file","arguments":{"path":"a.txt"}}])", "[]"};
+    mock.parse_cleaned_override = "Reading the file.";
+    mock.is_complete = true;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 4;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    SessionSaves saves;
+    engine.set_storage(session_storage(saves));
+    static std::string saved_when_tool_ran;
+    saved_when_tool_ran.clear();
+    ToolExecutionInterface tex{};
+    tex.user_data = &saves;
+    tex.process_tool_calls = [](LoopContext&, const std::vector<ToolCall>&,
+                                void* ud) -> std::vector<Message> {
+        saved_when_tool_ran = static_cast<SessionSaves*>(ud)->last_json;
+        Message r;
+        r.role = "user";
+        r.content = "file text";
+        r.metadata["tool_call_id"] = "tc-1";
+        r.metadata["tool_name"] = "filesystem.read_file";
+        return {r};
+    };
+    engine.set_tool_executor(tex);
+    LoopContext ctx;
+    ctx.messages = make_messages();
+    ctx.delegation_depth = 1;
+    ctx.conversation_id = "child-1";
+    engine.run_loop(ctx);
+    INFO("at tool time: " << saved_when_tool_ran << "\nfinal: " << saves.last_json);
+    auto pending = nlohmann::json::parse(saved_when_tool_ran, nullptr, false);
+    REQUIRE(pending.is_array());
+    REQUIRE_FALSE(pending.empty());
+    const auto& last = pending.back();
+    CHECK(last.value("role", "") == "assistant");
+    REQUIRE(last.contains("tool_calls"));
+    CHECK(last["tool_calls"].dump().find("filesystem.read_file") != std::string::npos);
+    auto final_j = nlohmann::json::parse(saves.last_json, nullptr, false);
+    bool result_tagged = false;
+    for (const auto& m : final_j) {
+        result_tagged = result_tagged
+            || (m.contains("tool_results")
+                && m["tool_results"].dump().find("filesystem.read_file") != std::string::npos);
+    }
+    CHECK(result_tagged);
+}
+
+namespace gh232 {
+
+/// @brief Records POST_TOOL_CALL payloads.
+struct PostCap {
+    std::vector<std::string> post_tool;
+};
+
+/**
+ * @brief Hook interface recording POST_TOOL_CALL payloads.
+ * @param c Capture.
+ * @return Hook interface.
+ * @utility
+ * @version 2.15.0
+ */
+inline HookInterface hooks(PostCap* c) {
+    HookInterface hi{};
+    hi.registry = c;
+    hi.fire_pre = [](void*, entropic_hook_point_t, const char*, char**) -> int { return 0; };
+    hi.fire_post = [](void* r, entropic_hook_point_t p, const char* json, char**) {
+        if (p == ENTROPIC_HOOK_POST_TOOL_CALL) {
+            static_cast<PostCap*>(r)->post_tool.emplace_back(json ? json : "");
+        }
+    };
+    hi.fire_info = [](void*, entropic_hook_point_t, const char*) {};
+    return hi;
+}
+
+/**
+ * @brief Storage holding one delegation whose last turn left a call unanswered.
+ * @param status The row's status.
+ * @return The interface (static payload).
+ * @utility
+ * @version 2.15.0
+ */
+inline StorageInterface storage_with(const char* status) {
+    static std::string payload;
+    payload = nlohmann::json{
+        {"target_tier", "reader"}, {"delegation_id", "del-1"}, {"status", status},
+        {"messages", nlohmann::json::array({
+            {{"role", "user"}, {"content", "write the report"}},
+            {{"role", "assistant"}, {"content", "Writing it."},
+             {"tool_calls", nlohmann::json::array({
+                 {{"id", "c1"}, {"name", "filesystem.write_file"},
+                  {"arguments", R"({"path":"r.md"})"}}})}}})}}.dump();
+    StorageInterface si{};
+    si.load_delegation_with_messages = [](const char* id, std::string& out, void*) {
+        out = payload;
+        return std::string(id) == "del-1";
+    };
+    return si;
+}
+
+}  // namespace gh232
+
+// gh#232 (v2.15.0, maintainer design 2026-11-30): a host resumes an
+// interrupted chain from its last saved turn. A call that was in flight at
+// the crash is NOT re-run: the child is told its result is unknown, and the
+// host sees it in POST_TOOL_CALL with result_kind "interrupted".
+SCENARIO("v2.15.0: resuming an interrupted delegation reports its in-flight call as unknown",
+         "[engine][gh232][2.15.0][REQ-DELEG-002]") {
+    MockInference mock;
+    mock.response = "Checked r.md; the report is there.";
+    mock.is_complete = true;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 3;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    ChildContextInfo reader;  // the delegation's tier
+    reader.valid = true;
+    reader.system_prompt = "you read files";
+    engine.set_tier_info("reader", reader);
+    engine.set_handoff_rules({{"lead", {"reader"}}});
+    engine.set_storage(gh232::storage_with("interrupted"));
+    gh232::PostCap cap;
+    engine.set_hooks(gh232::hooks(&cap));
+    static int replays = 0;
+    replays = 0;
+    ToolExecutionInterface tex{};
+    tex.process_tool_calls = [](LoopContext&, const std::vector<ToolCall>& calls,
+                                void*) -> std::vector<Message> {
+        for (const auto& c : calls) { replays += c.name == "filesystem.write_file" ? 1 : 0; }
+        return {};
+    };
+    engine.set_tool_executor(tex);
+    nlohmann::json out;
+    REQUIRE(engine.resume_interrupted_delegation("del-1", out));
+    INFO(out.dump());
+    CHECK(out.at("unknown_tool_calls") == nlohmann::json::array({"filesystem.write_file"}));
+    CHECK(out.at("success").get<bool>());
+    CHECK(replays == 0);
+    REQUIRE(cap.post_tool.size() == 1);
+    const auto post = nlohmann::json::parse(cap.post_tool[0]);
+    CHECK(post.at("result_kind") == "interrupted");
+    CHECK(post.at("tool_name") == "filesystem.write_file");
+    CHECK(post.at("result").get<std::string>().find("not re-run") != std::string::npos);
+}
+
+SCENARIO("v2.15.0: a delegation still running elsewhere is not resumed",
+         "[engine][gh232][2.15.0][REQ-DELEG-002]") {
+    MockInference mock;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    engine.set_storage(gh232::storage_with("running"));
+    nlohmann::json out;
+    CHECK_FALSE(engine.resume_interrupted_delegation("del-1", out));
+    CHECK(out.at("error").get<std::string>().find("running") != std::string::npos);
+    CHECK(mock.generate_call_count == 0);
+}
+
+// gh#231 (v2.15.0, maintainer design 2026-11-29): a grammar-bound run is
+// single-shot. Its one generation carries the grammar and no tools, and its
+// output IS the answer: no tool parsing, no explicit completion owed, even
+// on a tier that would otherwise require one.
+SCENARIO("v2.15.0: a grammar-bound turn is one generation whose output is the answer",
+         "[engine][gh231][2.15.0][REQ-INFER-008]") {
+    MockInference mock;
+    mock.response = R"({"answer":"teal","confidence":0.9})";
+    mock.is_complete = false;  // a normal turn would keep iterating
+    mock.tool_calls_json = R"([{"name":"x.y","arguments":{}}])";  // must be ignored
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 5;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    TierResolutionInterface tri{};
+    tri.get_tier_param = [](const std::string&, const std::string& param, void*) -> std::string {
+        return param == "explicit_completion" ? "true" : "";
+    };
+    engine.set_tier_resolution(tri);
+    const std::string gbnf = R"(root ::= "{" [^}]* "}")";
+    auto out = engine.run_turn_with_grammar("What colour?", gbnf);
+    CHECK(mock.generate_call_count == 1);
+    REQUIRE_FALSE(mock.seen_params.empty());
+    const auto p = nlohmann::json::parse(mock.seen_params.back());
+    CHECK(p.value("grammar", "") == gbnf);
+    CHECK_FALSE(p.contains("tools"));
+    REQUIRE_FALSE(out.empty());
+    CHECK(out.back().role == "assistant");
+    CHECK(out.back().content == mock.response);
+    CHECK(engine.last_turn_failure().empty());
+    // The next ordinary turn is unconstrained again.
+    mock.is_complete = true;
+    mock.tool_calls_json = "[]";
+    engine.run_turn("And now?");
+    CHECK_FALSE(nlohmann::json::parse(mock.seen_params.back()).contains("grammar"));
+}
+
+// v2.15.0 (sassafras-class 2.14.6 trace, 4 of 10 runs): a capped child whose
+// turns were ALL tool calls wrote no text, so gh#169's handback said "no
+// substantive output" although create_lesson had succeeded, and the parent
+// told the user the lesson failed. With no text to carry, the handback now
+// carries the child's tool record: what completed and what failed.
+SCENARIO("v2.15.0: a capped child with no text hands back its tool record",
+         "[engine][gh169][2.15.0][REQ-LOOP-002]") {
+    MockInference mock;
+    const std::string raw = "<|tool_call>call:x{}<tool_call|>";
+    mock.response_queue = {raw, raw, raw};
+    mock.tool_calls_queue = {
+        R"([{"name":"sassafras.create_lesson","arguments":{"title":"Ladybugs"}}])",
+        R"([{"name":"sassafras.build_lesson_widgets","arguments":{"lesson_id":1}}])",
+        R"([{"name":"sassafras.build_lesson_widgets","arguments":{"lesson_id":2}}])"};
+    mock.parse_cleaned_override = " ";  // a pure call: no text once the call is stripped
+    mock.is_complete = false;
+    auto iface = make_mock_interface(mock);
+    LoopConfig lc;
+    lc.max_iterations = 3;
+    CompactionConfig cc;
+    AgentEngine engine(iface, lc, cc);
+    ToolExecutionInterface tex{};
+    tex.process_tool_calls = [](LoopContext&, const std::vector<ToolCall>& calls,
+                                void*) -> std::vector<Message> {
+        Message r;
+        r.role = "user";
+        r.metadata["tool_name"] = calls.front().name;
+        r.metadata["tool_call_id"] = "tc";
+        const bool lesson = calls.front().name == "sassafras.create_lesson";
+        r.content = lesson ? "Lesson created successfully (ID: 1)"
+                           : "Error: field 'cards': [0] unexpected key 'answer'";
+        r.metadata["result_kind"] = lesson ? "ok" : "error";
+        return {r};
+    };
+    engine.set_tool_executor(tex);
+    LoopContext ctx;
+    ctx.messages = make_messages();
+    engine.run_loop(ctx);
+    const auto last = gh169::last_assistant(ctx);
+    INFO("handback=[" << last << "]");
+    CHECK(last.find("iteration cap reached after 3 iterations") != std::string::npos);
+    CHECK(last.find("no substantive output") == std::string::npos);
+    CHECK(last.find("sassafras.create_lesson") != std::string::npos);
+    CHECK(last.find("Lesson created successfully (ID: 1)") != std::string::npos);
+    CHECK(last.find("failed") != std::string::npos);  // the widget calls
+    CHECK(last.find("unexpected key 'answer'") != std::string::npos);
+    CHECK(ctx.metadata.at("cap_carried_content") == "tool_results");
+    CHECK(ctx.metadata.at("terminal_reason") == "budget_exhausted");  // unchanged
+}
+
+// v2.15.0 (sassafras-class RC trace, 13 cases): a generation stopped on
+// finish_reason "length" in the middle of a tool call was parsed leniently
+// and DISPATCHED with args {}, and the tool answered "lesson_id and intent are
+// required", which is false, because the model wrote them and the cap cut them off.
+// A call from a length-cut generation is never run: the model is told it was
+// cut off, and POST_TOOL_CALL reports rejected_truncated.
+SCENARIO("v2.15.0: a tool call cut off at the output limit is not dispatched",
+         "[engine][2.15.0][REQ-LOOP-003]") {
+    for (bool streaming : {false, true}) {
+        DYNAMIC_SECTION((streaming ? "streaming" : "batch")) {
+            MockInference mock;
+            mock.response = "<|tool_call>call:sassafras.build_lesson_widgets{intent:"
+                            "<|\"|>Practice counting<|\"|>,lesson_id:1,widgets:[{";
+            mock.tool_calls_json =
+                R"([{"name":"sassafras.build_lesson_widgets","arguments":{}}])";
+            mock.parse_cleaned_override = " ";
+            mock.tier = "lead";
+            mock.finish_reason = "length";
+            mock.is_complete = false;
+            mock.wire_ex = true;
+            auto iface = make_mock_interface(mock);
+            LoopConfig lc;
+            lc.max_iterations = 2;
+            lc.stream_output = streaming;
+            CompactionConfig cc;
+            AgentEngine engine(iface, lc, cc);
+            gh232::PostCap cap;
+            engine.set_hooks(gh232::hooks(&cap));
+            static int dispatched = 0;
+            dispatched = 0;
+            ToolExecutionInterface tex{};
+            tex.process_tool_calls = [](LoopContext&, const std::vector<ToolCall>&,
+                                        void*) -> std::vector<Message> {
+                ++dispatched;
+                return {};
+            };
+            engine.set_tool_executor(tex);
+            const auto out = engine.run(make_messages());  // records the failure
+            CHECK(dispatched == 0);  // never run with the cut-off args
+            bool told = false;
+            for (const auto& m : out) {
+                told = told || m.content.find("cut off at the output limit") != std::string::npos;
+            }
+            CHECK(told);
+            REQUIRE_FALSE(cap.post_tool.empty());
+            const auto post = nlohmann::json::parse(cap.post_tool.front());
+            CHECK(post.at("result_kind") == "rejected_truncated");
+            CHECK(post.at("tool_name") == "sassafras.build_lesson_widgets");
+            // The FIRST cut call gets a retry (the model is told to send a
+            // shorter one); a second cut in a row fails the turn as gh#245
+            // does for any reply cut at the limit, so it cannot loop.
+            CHECK(mock.generate_call_count == 2);
+            CHECK(cap.post_tool.size() == 2);
+            CHECK(engine.last_turn_failure().find("output_budget_exhausted") != std::string::npos);
         }
     }
 }

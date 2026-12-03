@@ -54,8 +54,38 @@ set_target_properties(c4core PROPERTIES CXX_VISIBILITY_PRESET default)
 
 # ── llama.cpp ────────────────────────────────────────────
 # v1.8.2: Build llama.cpp as part of the inference backend.
-# Submodule pinned at b11009 (fb27a525d, 2026-09-16). v2.13.0 bumped it
-# from b9886; see design decision #60 in docs/architecture-cpp.md.
+# Submodule pinned at f6d944f6d (v2.15.0; was b11009 / fb27a525d from
+# v2.13.0, design decision #60 in docs/architecture-cpp.md).
+
+# v2.15.0: entropic's patches over the pinned llama.cpp, applied in order at
+# configure. Idempotent: a patch already applied (a re-configure) is skipped.
+# A patch that no longer applies (usually after a pin bump) stops configure
+# loudly: a silent unpatched build would ship behaviour we decided against.
+# Each patch documents what it fixes and when to drop it.
+file(GLOB ENTROPIC_LLAMA_PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/patches/llama.cpp/*.patch")
+list(SORT ENTROPIC_LLAMA_PATCHES)
+foreach(patch IN LISTS ENTROPIC_LLAMA_PATCHES)
+    get_filename_component(patch_name "${patch}" NAME)
+    execute_process(
+        COMMAND git apply --reverse --check "${patch}"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp"
+        RESULT_VARIABLE patch_present OUTPUT_QUIET ERROR_QUIET)
+    if(patch_present EQUAL 0)
+        message(STATUS "entropic: llama.cpp patch already applied: ${patch_name}")
+    else()
+        execute_process(
+            COMMAND git apply "${patch}"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp"
+            RESULT_VARIABLE patch_rc ERROR_VARIABLE patch_err)
+        if(NOT patch_rc EQUAL 0)
+            message(FATAL_ERROR
+                "entropic: llama.cpp patch ${patch_name} does not apply to the "
+                "pinned revision: ${patch_err}\nRebase it onto the new pin, or "
+                "drop it if the pin now carries the fix.")
+        endif()
+        message(STATUS "entropic: applied llama.cpp patch: ${patch_name}")
+    endif()
+endforeach()
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
@@ -101,9 +131,9 @@ add_subdirectory(llama.cpp EXCLUDE_FROM_ALL)
 # so this mirror has to be updated by hand on every pin bump. Values are
 # read from extern/llama.cpp/CMakeLists.txt lines 6-9.
 if (NOT DEFINED LLAMA_VERSION_MAJOR)
-    set(LLAMA_VERSION_MAJOR 0)
-    set(LLAMA_VERSION_MINOR 4)
-    set(LLAMA_VERSION_PATCH 1)
+    set(LLAMA_VERSION_MAJOR 1)  # v2.15.0: f6d944f6d is 1.1.0 (was 0.4.1)
+    set(LLAMA_VERSION_MINOR 1)
+    set(LLAMA_VERSION_PATCH 0)
     set(LLAMA_VERSION_BASE "${LLAMA_VERSION_MAJOR}.${LLAMA_VERSION_MINOR}.${LLAMA_VERSION_PATCH}")
 endif()
 add_subdirectory(

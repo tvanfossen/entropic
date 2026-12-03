@@ -45,7 +45,7 @@ struct EnvGuard {
     }
 };
 
-SCENARIO("ENTROPIC_LOG_LEVEL overrides config", "[config][env]") {
+SCENARIO("ENTROPIC_LOG_LEVEL overrides config", "[config][env][REQ-CFG-001]") {
     GIVEN("a default config") {
         entropic::ParsedConfig config;
         config.log_level = "info";
@@ -61,7 +61,7 @@ SCENARIO("ENTROPIC_LOG_LEVEL overrides config", "[config][env]") {
     }
 }
 
-SCENARIO("ENTROPIC_ROUTING__ENABLED overrides routing flag", "[config][env]") {
+SCENARIO("ENTROPIC_ROUTING__ENABLED overrides routing flag", "[config][env][REQ-CFG-001]") {
     GIVEN("a config with routing enabled") {
         entropic::ParsedConfig config;
         config.routing.enabled = true;
@@ -78,7 +78,7 @@ SCENARIO("ENTROPIC_ROUTING__ENABLED overrides routing flag", "[config][env]") {
 }
 
 SCENARIO("ENTROPIC_COMPACTION__THRESHOLD_PERCENT overrides threshold",
-         "[config][env]") {
+         "[config][env][REQ-CFG-001]") {
     GIVEN("a config with default compaction threshold") {
         entropic::ParsedConfig config;
         config.compaction.threshold_percent = 75.0f;
@@ -94,7 +94,7 @@ SCENARIO("ENTROPIC_COMPACTION__THRESHOLD_PERCENT overrides threshold",
     }
 }
 
-SCENARIO("Unset env vars leave config unchanged", "[config][env]") {
+SCENARIO("Unset env vars leave config unchanged", "[config][env][REQ-CFG-001]") {
     GIVEN("a config with known values and no env vars set") {
         entropic::ParsedConfig config;
         config.log_level = "warn";
@@ -116,7 +116,7 @@ SCENARIO("Unset env vars leave config unchanged", "[config][env]") {
 // ── v2.3.10: coverage for remaining ENTROPIC_* env vars ────────
 
 SCENARIO("ENTROPIC_MODELS__DEFAULT overrides default tier",
-         "[config][env][v2.3.10]") {
+         "[config][env][v2.3.10][REQ-CFG-001]") {
     GIVEN("a config with a non-default tier name") {
         entropic::ParsedConfig config;
         config.models.default_tier = "lead";
@@ -133,7 +133,7 @@ SCENARIO("ENTROPIC_MODELS__DEFAULT overrides default tier",
 }
 
 SCENARIO("ENTROPIC_ROUTING__FALLBACK_TIER overrides fallback",
-         "[config][env][v2.3.10]") {
+         "[config][env][v2.3.10][REQ-CFG-001]") {
     GIVEN("a config with a default fallback tier") {
         entropic::ParsedConfig config;
         config.routing.fallback_tier = "lead";
@@ -150,7 +150,7 @@ SCENARIO("ENTROPIC_ROUTING__FALLBACK_TIER overrides fallback",
 }
 
 SCENARIO("ENTROPIC_COMPACTION__ENABLED toggles compaction",
-         "[config][env][v2.3.10]") {
+         "[config][env][v2.3.10][REQ-CFG-001]") {
     GIVEN("a config with compaction enabled") {
         entropic::ParsedConfig config;
         config.compaction.enabled = true;
@@ -181,7 +181,7 @@ SCENARIO("ENTROPIC_COMPACTION__ENABLED toggles compaction",
 }
 
 SCENARIO("ENTROPIC_VRAM_RESERVE_MB overrides VRAM reserve",
-         "[config][env][v2.3.10]") {
+         "[config][env][v2.3.10][REQ-CFG-001]") {
     GIVEN("a default config") {
         entropic::ParsedConfig config;
 
@@ -197,7 +197,7 @@ SCENARIO("ENTROPIC_VRAM_RESERVE_MB overrides VRAM reserve",
 }
 
 SCENARIO("ENTROPIC_CONFIG_DIR overrides config_dir path",
-         "[config][env][v2.3.10]") {
+         "[config][env][v2.3.10][REQ-CFG-001]") {
     GIVEN("a default config") {
         entropic::ParsedConfig config;
 
@@ -213,7 +213,7 @@ SCENARIO("ENTROPIC_CONFIG_DIR overrides config_dir path",
 }
 
 SCENARIO("parse_bool accepts every truth alias",
-         "[config][env][v2.3.10][parse_bool]") {
+         "[config][env][v2.3.10][parse_bool][REQ-CFG-001]") {
     // parse_bool is internal but is exercised transitively via
     // ENTROPIC_ROUTING__ENABLED and ENTROPIC_COMPACTION__ENABLED.
     // Cover each alias once so the four branches of parse_bool

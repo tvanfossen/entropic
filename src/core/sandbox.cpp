@@ -36,7 +36,7 @@ namespace {
  * @brief Quote a path for safe inclusion in a shell command.
  * @param p Path to quote.
  * @return Single-quoted shell-escaped string.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 std::string shell_quote(const std::filesystem::path& p) {
@@ -60,7 +60,7 @@ std::string shell_quote(const std::filesystem::path& p) {
  * @param cmd Full shell command.
  * @param[out] output Captured output.
  * @return Exit status (0 on success).
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 int run_capture(const std::string& cmd, std::string& output) {
@@ -79,7 +79,7 @@ int run_capture(const std::string& cmd, std::string& output) {
 /**
  * @brief Resolve `~/.entropic/sandbox/` honoring `$HOME`.
  * @return Sandbox root path.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 std::filesystem::path sandbox_root() {
@@ -94,7 +94,7 @@ std::filesystem::path sandbox_root() {
 /**
  * @brief Generate `<pid>-<hex8>` session id.
  * @return Session identifier.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 std::string make_session_id() {
@@ -113,7 +113,7 @@ std::string make_session_id() {
  *
  * @param pid Process id.
  * @return true if alive or not ours.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 bool pid_is_alive(long pid) {
@@ -126,7 +126,7 @@ bool pid_is_alive(long pid) {
  * @param name Directory basename.
  * @param[out] pid Extracted pid on success.
  * @return true if `name` matches the session-id pattern.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 bool parse_session_pid(const std::string& name, long& pid) {
@@ -149,7 +149,7 @@ bool parse_session_pid(const std::string& name, long& pid) {
  * @brief Return true when `dir` is the root of a git repository.
  * @param dir Directory to inspect.
  * @return true if `dir/.git` exists (file or directory).
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 bool is_git_repo(const std::filesystem::path& dir) {
@@ -164,7 +164,7 @@ bool is_git_repo(const std::filesystem::path& dir) {
 /**
  * @brief Construct with the user's project directory.
  * @param project_dir Project root (read-only to this class).
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 SandboxManager::SandboxManager(const std::filesystem::path& project_dir)
@@ -186,7 +186,7 @@ SandboxManager::SandboxManager(const std::filesystem::path& project_dir)
 
 /**
  * @brief Destructor — remove this session's sandbox tree.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 SandboxManager::~SandboxManager() {
@@ -204,7 +204,7 @@ SandboxManager::~SandboxManager() {
  *
  * @param p Path to check.
  * @return true if `p` is inside `session_base_`.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 bool SandboxManager::path_in_session_base(
@@ -221,7 +221,7 @@ bool SandboxManager::path_in_session_base(
 /**
  * @brief Recursive remove guarded by `path_in_session_base()`.
  * @param p Path to remove.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 void SandboxManager::safe_remove(const std::filesystem::path& p) {
@@ -250,7 +250,7 @@ void SandboxManager::safe_remove(const std::filesystem::path& p) {
 
 /**
  * @brief Remove dead-session sandbox dirs from `~/.entropic/sandbox/`.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 void SandboxManager::prune_stale_sessions() {
@@ -282,7 +282,7 @@ void SandboxManager::prune_stale_sessions() {
  * the second caller wants the finished snapshot, not its own.
  *
  * @return true on success.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.13.0
  */
 bool SandboxManager::ensure_base_snapshot() {
@@ -307,7 +307,7 @@ bool SandboxManager::ensure_base_snapshot() {
  * @param source Git repository root.
  * @param target Destination directory.
  * @return true on success.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 static bool snapshot_git_project(
@@ -344,7 +344,7 @@ static bool snapshot_git_project(
  * @param source Source directory.
  * @param target Destination directory.
  * @return true on success.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 static bool snapshot_plain_copy(
@@ -370,7 +370,7 @@ static bool snapshot_plain_copy(
  * @param source Source directory.
  * @param target Destination (must be inside `session_base_`).
  * @return true on success.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 bool SandboxManager::snapshot_tree(
@@ -392,7 +392,7 @@ bool SandboxManager::snapshot_tree(
  * @param delegation_id Short id (becomes the sandbox dir name).
  * @param chain_from Optional prior sandbox to chain from.
  * @return SandboxInfo on success.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 std::optional<SandboxInfo> SandboxManager::create_sandbox(
@@ -433,7 +433,7 @@ std::optional<SandboxInfo> SandboxManager::create_sandbox(
  * @param head Final sandbox directory.
  * @param[out] patch Captured unified diff (may be empty when no changes).
  * @return true on success (zero or one exit code from git diff).
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 static bool capture_diff(
@@ -460,7 +460,7 @@ static bool capture_diff(
  * @brief Strip a directory prefix `p` from the front of `line`.
  * @param[in,out] line Path line to trim in place.
  * @param p Prefix directory (a trailing slash is added if missing).
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.3.7
  */
 static void trim_path_prefix(std::string& line, std::string p) {
@@ -480,7 +480,7 @@ static void trim_path_prefix(std::string& line, std::string p) {
  * @param base Snapshot directory.
  * @param head Final sandbox directory.
  * @return Vector of relative paths.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.3.7
  */
 static std::vector<std::filesystem::path> diff_files(
@@ -508,7 +508,7 @@ static std::vector<std::filesystem::path> diff_files(
  * @brief Produce the final patch artifact for a sandbox.
  * @param info Sandbox to finalize.
  * @return SandboxResult on success.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 std::optional<SandboxResult> SandboxManager::finalize_sandbox(
@@ -535,7 +535,7 @@ std::optional<SandboxResult> SandboxManager::finalize_sandbox(
 /**
  * @brief Remove a sandbox directory.
  * @param info Sandbox to remove.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 void SandboxManager::discard_sandbox(const SandboxInfo& info) {
@@ -554,7 +554,7 @@ void SandboxManager::discard_sandbox(const SandboxInfo& info) {
  * @param delegation_id Short id (basename for the .patch file).
  * @param patch         Unified-diff text.
  * @return Path written, or `std::nullopt` on failure.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 std::optional<std::filesystem::path> SandboxManager::write_pending_patch(
@@ -591,7 +591,7 @@ std::optional<std::filesystem::path> SandboxManager::write_pending_patch(
 /**
  * @brief Get the project directory this manager snapshots from.
  * @return Project root path.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 const std::filesystem::path& SandboxManager::project_dir() const {
@@ -601,7 +601,7 @@ const std::filesystem::path& SandboxManager::project_dir() const {
 /**
  * @brief Get this session's sandbox base directory.
  * @return Path to `~/.entropic/sandbox/<session-id>/`.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 const std::filesystem::path& SandboxManager::session_base() const {
@@ -628,7 +628,7 @@ std::string SandboxManager::next_delegation_id(const std::string& prefix) {
  * @param user_data     Opaque pointer for `swap_fn`.
  * @param sandbox_path  Target sandbox directory.
  * @param original_path Original directory to restore.
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.1.5
  */
 ScopedSandbox::ScopedSandbox(
@@ -650,7 +650,7 @@ ScopedSandbox::ScopedSandbox(
 
 /**
  * @brief Restore the caller's active directory (gh#160).
- * @utility
+ * @req REQ-DELEG-005
  * @version 2.13.0
  */
 ScopedSandbox::~ScopedSandbox() {

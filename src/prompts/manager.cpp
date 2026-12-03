@@ -176,10 +176,28 @@ std::string parse_prompt_file(
 }
 
 /**
+ * @brief Set an optional from a YAML key only when the key is present.
+ * @tparam T int, float or bool.
+ * @param node YAML node.
+ * @param key Key.
+ * @param[out] out Engaged with the value when present; untouched otherwise.
+ * @utility
+ * @version 2.14.8
+ */
+template <typename T>
+static void extract_optional(ryml::ConstNodeRef node, c4::csubstr key,
+                             std::optional<T>& out) {
+    T value{};
+    if (extract(node, key, value)) { out = value; }
+}
+
+// v2.14.8 (gh#255): phase fields are optional, so a phase overrides only
+// what it sets and the rest falls through to the tier.
+/**
  * @brief Extract phase configs from identity frontmatter.
  * @param root ryml root node.
  * @param[out] fm Output identity frontmatter.
- * @version 1.8.2
+ * @version 2.14.8
  * @utility
  */
 static void extract_phases(
@@ -192,10 +210,10 @@ static void extract_phases(
     for (auto child : root["phases"]) {
         PhaseConfig phase;
         std::string phase_name = to_string(child.key());
-        extract(child, "temperature", phase.temperature);
-        extract(child, "max_output_tokens", phase.max_output_tokens);
-        extract(child, "enable_thinking", phase.enable_thinking);
-        extract(child, "repeat_penalty", phase.repeat_penalty);
+        extract_optional(child, "temperature", phase.temperature);
+        extract_optional(child, "max_output_tokens", phase.max_output_tokens);
+        extract_optional(child, "enable_thinking", phase.enable_thinking);
+        extract_optional(child, "repeat_penalty", phase.repeat_penalty);
         extract_string_list_opt(child, "bash_commands", phase.bash_commands);
         (*fm.phases)[phase_name] = std::move(phase);
     }
@@ -276,7 +294,9 @@ static void extract_sampler_knobs(ryml::ConstNodeRef root,
  * @param root YAML root node.
  * @param[out] fm Identity frontmatter to populate.
  * @utility
- * @version 2.9.20
+ *
+ * v2.15.0 (gh#259): parses require_tool_call.
+ * @version 2.15.0
  */
 static void extract_identity_flags(ryml::ConstNodeRef root,
                                    IdentityFrontmatter& fm) {
@@ -287,6 +307,8 @@ static void extract_identity_flags(ryml::ConstNodeRef root,
     if (extract(root, "explicit_completion", ec_val)) {
         fm.explicit_completion = ec_val;
     }
+    bool rtc{};  // gh#259 (v2.15.0): was never parsed
+    if (extract(root, "require_tool_call", rtc)) { fm.require_tool_call = rtc; }
     extract(root, "relay_single_delegate", fm.relay_single_delegate);
     // E6 (2.0.6-rc18): per-identity loop + tool-call caps
     extract(root, "max_iterations", fm.max_iterations);

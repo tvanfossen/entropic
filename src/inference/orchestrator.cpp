@@ -26,6 +26,7 @@
 #include "response_parse.h"
 #include "grammar_source.h"    // gh#154: provenance for the result record
 #include "mtp_envelope.h"
+#include "mtp_repack.h"     // gh#235: MTP tiers load unrepacked
 #include <entropic/core/stream_think_filter.h>
 #include "adapters/adapter_registry.h"
 #include <entropic/inference/adapters/adapter_base.h>  // gh#88 recovery
@@ -33,6 +34,7 @@
 #include <llama.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 
@@ -73,8 +75,8 @@ std::string extract_latest_user_message(const std::vector<Message>& messages) {
  *
  * @param config Full engine config.
  * @return true on success.
- * @utility
- * @version 2.1.11
+ * @req REQ-INFER-019
+ * @version 2.14.7
  */
 bool ModelOrchestrator::create_tier_backends(const ParsedConfig& config) {
     for (const auto& [name, tier_config] : config.models.tiers) {
@@ -91,6 +93,7 @@ bool ModelOrchestrator::create_tier_backends(const ParsedConfig& config) {
         }
         if (model_pool_.find(path_key) == model_pool_.end()) {
             model_pool_[path_key] = std::make_shared<LlamaCppBackend>();
+            model_pool_[path_key]->set_hooks(hooks_);  // gh#226
         }
         tiers_[name] = model_pool_[path_key];
         adapters_[name] = create_adapter(
@@ -264,10 +267,16 @@ void ModelOrchestrator::route_ggml_logs(const ParsedConfig& config) {
  * @param config Parsed engine config.
  * @return true on success.
  * @utility
- * @version 2.14.0
+ * @version 2.14.7 [reviewed 2]
  */
 bool ModelOrchestrator::initialize(const ParsedConfig& config) {
     config_ = config;
+    // gh#235 (v2.14.7): before any load. The target is loaded before its MTP
+    // head attaches, and a repacked target rejects every draft.
+    for (const auto& name : disable_repack_for_mtp_tiers(config_)) {
+        logger->info("[mtp] tier '{}': CPU weight repacking off for MTP "
+                     "(gh#235)", name);
+    }
     default_tier_ = config.models.default_tier;
     // gh#198: a deferred handle leaves the device alone until it loads.
     if (budget_resolves_at_init(config)) {
@@ -282,6 +291,10 @@ bool ModelOrchestrator::initialize(const ParsedConfig& config) {
 
     logger->info("Initializing model orchestrator");
 
+    // gh#228 (v2.14.7): before any admission, which applies a tier's named
+    // profile. load_bundled had no production caller, so the four bundled
+    // profiles did not exist and entropic_profile_get returned defaults.
+    profile_registry_.load_bundled();
     if (!create_tier_backends(config)) { return false; }
     build_routing_tables(config);
     // gh#157 (v2.13.0): a no-op when `models.defer_load` is set.
@@ -367,7 +380,8 @@ bool ModelOrchestrator::resolve_mtp_effective(const std::string& tier_name) cons
 /**
  * @brief Run a generate call through speculative (if enabled+pair
  *        compatible) or fall back to plain decode.
- * @utility
+ * @return The generation result.
+ * @req REQ-INFER-016
  * @version 2.9.4
  */
 GenerationResult ModelOrchestrator::run_generate_dispatch(
@@ -539,7 +553,8 @@ bool ModelOrchestrator::try_speculative_route_streaming(
  *
  * gh#108: passes an EMPTY std::function (not a bound no-op lambda) so the MTP
  * path can distinguish non-streaming from streaming by callback bound-ness.
- * @utility
+ * @return true when the speculative route handled the call (result filled).
+ * @req REQ-INFER-016
  * @version 2.9.4
  */
 bool ModelOrchestrator::try_speculative_route(
@@ -809,7 +824,7 @@ static void log_orchestration(const GenerationResult& result,
  * @param params Generation parameters.
  * @param tier_name Explicit tier or empty for routing.
  * @return GenerationResult.
- * @utility
+ * @req REQ-INFER-020
  * @version 2.13.0
  */
 GenerationResult ModelOrchestrator::generate(
@@ -867,7 +882,8 @@ GenerationResult ModelOrchestrator::generate(
  * gh#154 (v2.13.0): carries the same pre-model tier-grammar gate as the
  * other overload — one rule, every entry point.
  *
- * @utility
+ * @return The generation result.
+ * @req REQ-INFER-020
  * @version 2.13.0
  */
 GenerationResult ModelOrchestrator::generate(
@@ -949,8 +965,12 @@ const std::string& batch_arm_tier(const std::vector<std::string>& tiers,
  * batch — a single decode over a shared prefill cannot run
  * half-constrained.
  *
- * @utility
- * @version 2.13.0
+ * @return One GenerationResult per request, in request order.
+ * @req REQ-INFER-018
+ *
+ * v2.15.0 (gh#260): each arm's raw output reaches the raw-output sink.
+ * v2.15.0 (gh#261): each arm's record names its tier.
+ * @version 2.15.0 [reviewed 2]
  */
 std::vector<GenerationResult> ModelOrchestrator::generate_batch(
     const std::vector<std::vector<Message>>& messages_list,
@@ -985,10 +1005,12 @@ std::vector<GenerationResult> ModelOrchestrator::generate_batch(
     for (std::size_t i = 0; i < results.size(); ++i) {
         apply_adapter_parse(
             model, get_adapter(batch_arm_tier(tiers, i, lead)), results[i]);
+        emit_raw_output(batch_arm_tier(tiers, i, lead), results[i]);  // gh#260
         // gh#154: a batch request is a generation. Each arm carries its
         // OWN resolved params, so each gets its own provenance — a
         // per-batch record would hide a tier whose grammar missed.
-        record_generation(results[i], resolved[i], model);
+        record_generation(results[i], resolved[i], model,
+                          batch_arm_tier(tiers, i, lead));
     }
     return results;
 }
@@ -1004,7 +1026,7 @@ std::vector<GenerationResult> ModelOrchestrator::generate_batch(
  * @param tiers Per-request tier names ("" = `lead`).
  * @param lead Lead tier name.
  * @param resolved Grammar-resolved params, staged in place.
- * @utility
+ * @req REQ-INFER-018
  * @version 2.13.0
  */
 void ModelOrchestrator::stage_batch_arms(
@@ -1069,7 +1091,9 @@ static void stream_token_trampoline(const char* data, std::size_t len,
  * @req REQ-INFER-005
  * @req REQ-INFER-008
  * @req REQ-INFER-007
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0
  */
 GenerationResult ModelOrchestrator::generate_streaming(
     const std::vector<Message>& messages,
@@ -1138,7 +1162,7 @@ GenerationResult ModelOrchestrator::generate_streaming(
     // gh#154: the streaming path runs the speculative/MTP kernels, so
     // leaving it unrecorded would omit exactly the decodes whose
     // drafted/accepted counts the record exists to carry.
-    record_generation(result, resolved_params, model);
+    record_generation(result, resolved_params, model, selected);
     return result;
 }
 
@@ -1354,6 +1378,33 @@ void ModelOrchestrator::log_fit_recommendation(
 }
 
 /**
+ * @brief Write a derived auto placement into the tier's config (gh#243).
+ *
+ * Extracted from resolve_auto_gpu_layers. v2.13.2: n_ubatch is only ever
+ * LOWERED, and only when that is what bought full residency; 0 means auto
+ * did not touch it, so an operator's own value is preserved unless it was
+ * the thing standing between them and the whole model on the card.
+ *
+ * @param tier_name Tier being resolved.
+ * @param shape The model's shape.
+ * @param placement The placement to apply (known).
+ * @param file_bytes Size of the tier's GGUF.
+ * @utility
+ * @version 2.14.8
+ */
+void ModelOrchestrator::apply_auto_placement(const std::string& tier_name,
+                                             const GgufShape& shape,
+                                             const AutoPlacement& placement,
+                                             uint64_t file_bytes) {
+    auto it = config_.models.tiers.find(tier_name);
+    if (it == config_.models.tiers.end()) { return; }
+    log_auto_placement(tier_name, shape, placement, file_bytes);
+    it->second.gpu_layers = placement.gpu_layers;
+    it->second.cpu_moe_layers = placement.cpu_moe_layers;
+    if (placement.n_ubatch > 0) { it->second.n_ubatch = placement.n_ubatch; }
+}
+
+/**
  * @brief Resolve `gpu_layers: auto` against measured free VRAM (gh#148).
  *
  * Writes the derived split into the tier's config so the activation that
@@ -1373,7 +1424,9 @@ void ModelOrchestrator::log_fit_recommendation(
  * @param tier_name Tier being admitted.
  * @utility
  * @req REQ-INFER-019
- * @version 2.14.6
+ *
+ * v2.14.8: nothing fitting keeps the operator's config (gh#243).
+ * @version 2.14.8
  */
 void ModelOrchestrator::resolve_auto_gpu_layers(const std::string& tier_name) {
     auto it = config_.models.tiers.find(tier_name);
@@ -1397,19 +1450,21 @@ void ModelOrchestrator::resolve_auto_gpu_layers(const std::string& tier_name) {
     const AutoPlacement placement = derive_tier_auto_placement(
         it->second, static_cast<uint64_t>(file_bytes), vram_budget_bytes_,
         config_.vram_reserve_mb, resident_draft_bytes(), shape);
-    if (!placement.known) {
+    const AutoLayersAction action = auto_layers_action(placement);
+    if (action == AutoLayersAction::keep_config) {
+        // gh#243 (v2.14.8): the shape WAS read and nothing fits under the
+        // reserve. Leave the operator's config; the footprint gate that
+        // follows refuses the tier typed (TIER_MODEL_TOO_LARGE).
+        logger->warn("[residency] tier '{}': gpu_layers=auto found no "
+                     "placement that fits {} MiB free with a {} MiB reserve "
+                     "({}) — keeping gpu_layers={}", tier_name,
+                     vram_budget_bytes_ / (1024 * 1024), config_.vram_reserve_mb,
+                     placement.reason, it->second.gpu_layers);
+    } else if (action == AutoLayersAction::weights_estimate) {
         fall_back_to_weights_estimate(tier_name, file_bytes, placement.reason);
-        return;
+    } else {
+        apply_auto_placement(tier_name, shape, placement, file_bytes);
     }
-
-    log_auto_placement(tier_name, shape, placement, file_bytes);
-    it->second.gpu_layers = placement.gpu_layers;
-    it->second.cpu_moe_layers = placement.cpu_moe_layers;
-    // v2.13.2: only ever LOWERED, and only when that is what bought full
-    // residency. 0 means auto did not touch it, so an operator's own value
-    // is preserved unless it was the thing standing between them and the
-    // whole model on the card.
-    if (placement.n_ubatch > 0) { it->second.n_ubatch = placement.n_ubatch; }
 }
 
 /**
@@ -1441,13 +1496,17 @@ uint64_t ModelOrchestrator::resident_draft_bytes() const {
  * @param file_bytes Size of the tier's GGUF.
  * @param why Why the shape was unusable, for the log.
  * @utility
- * @version 2.13.1
+ *
+ * v2.14.8: the weights-only fallback charges vram_reserve_mb (gh#243).
+ * @version 2.14.8
  */
 void ModelOrchestrator::fall_back_to_weights_estimate(
     const std::string& tier_name, uint64_t file_bytes, const char* why) {
     auto it = config_.models.tiers.find(tier_name);
     if (it == config_.models.tiers.end()) { return; }
-    const int layers = partial_gpu_layers_for(file_bytes, vram_budget_bytes_);
+    const int layers = partial_gpu_layers_for(  // gh#243: reserve charged
+        file_bytes, vram_budget_bytes_, 30,
+        static_cast<uint64_t>(config_.vram_reserve_mb) * 1024ull * 1024ull);
     logger->warn("[residency] tier '{}': gpu_layers=auto could not read the "
                  "model's shape ({}) — falling back to the weights-only "
                  "estimate, {} layers", tier_name, why, layers);
@@ -1569,7 +1628,7 @@ bool ModelOrchestrator::config_admits(const std::string& tier_name) {
  * @param why Operator-actionable explanation.
  * @utility
  * @req REQ-INFER-019
- * @version 2.13.0
+ * @version 2.14.7
  */
 void ModelOrchestrator::refuse_residency(const std::string& tier_name,
                                          entropic_error_t code,
@@ -1577,6 +1636,85 @@ void ModelOrchestrator::refuse_residency(const std::string& tier_name,
     logger->error("[residency] tier '{}' refused: {}", tier_name, why);
     last_residency_error_ = code;
     last_residency_message_ = "Tier '" + tier_name + "': " + why;
+    fire_vram_pressure("refuse", tier_name, why);  // gh#226
+}
+
+/**
+ * @brief Apply a tier's named GPUResourceProfile (gh#228).
+ *
+ * v2.14.7: `entropic_profile_register` stored profiles that no production
+ * code read. A tier naming one now gets its n_batch, n_threads and
+ * n_threads_batch wherever the tier leaves the field at its default (0
+ * for the thread counts, ModelConfig's default for n_batch, so an explicit
+ * n_batch equal to the default cannot be told apart and the profile wins
+ * it). An unregistered name refuses the tier: falling back to "balanced",
+ * as ProfileRegistry::get does, would hide a typo.
+ *
+ * @param tier_name Tier being admitted.
+ * @return false when the tier names an unregistered profile.
+ * @req REQ-INFER-019
+ * @version 2.14.7
+ */
+bool ModelOrchestrator::apply_tier_profile(const std::string& tier_name) {
+    auto it = config_.models.tiers.find(tier_name);
+    if (it == config_.models.tiers.end() || it->second.profile.empty()) {
+        return true;
+    }
+    auto& cfg = it->second;
+    if (!profile_registry_.has(cfg.profile)) {
+        refuse_residency(tier_name, ENTROPIC_ERROR_INVALID_CONFIG,
+            "profile '" + cfg.profile + "' is not registered. Register it "
+            "with entropic_profile_register, or use a bundled one "
+            "(maximum, balanced, background, minimal).");
+        return false;
+    }
+    const auto prof = profile_registry_.get(cfg.profile);
+    if (cfg.n_batch == ModelConfig{}.n_batch) { cfg.n_batch = prof.n_batch; }
+    if (cfg.n_threads == 0) { cfg.n_threads = prof.n_threads; }
+    if (cfg.n_threads_batch == 0) { cfg.n_threads_batch = prof.n_threads_batch; }
+    logger->info("[residency] tier '{}': profile '{}' -> n_batch={} "
+                 "n_threads={} n_threads_batch={} (0 = physical cores)",
+                 tier_name, cfg.profile, cfg.n_batch, cfg.n_threads,
+                 cfg.n_threads_batch);
+    return true;
+}
+
+/**
+ * @brief Give the inference layer the handle's hook dispatch (gh#226).
+ * @param hooks Hook dispatch.
+ * @req REQ-HOOK-002
+ * @version 2.14.7
+ */
+void ModelOrchestrator::set_hooks(const HookInterface& hooks) {
+    hooks_ = hooks;
+    for (auto& [path, backend] : model_pool_) { backend->set_hooks(hooks); }
+    lora_manager_.set_hook_interface(hooks);
+    secondary_loader_.set_hooks(hooks);
+}
+
+/**
+ * @brief Fire ON_VRAM_PRESSURE (gh#226).
+ *
+ * context_json: {"action": "refuse"|"evict", "tier", "detail",
+ * "vram_budget_mib"}. "refuse": a tier could not be admitted (detail is the
+ * operator-facing reason). "evict": the resident main tier is leaving
+ * VRAM so another can load (detail names the incoming model path).
+ *
+ * @param action "refuse" or "evict".
+ * @param tier Tier refused or evicted.
+ * @param detail Reason or incoming model.
+ * @req REQ-HOOK-002
+ * @version 2.14.7
+ */
+void ModelOrchestrator::fire_vram_pressure(const char* action,
+                                           const std::string& tier,
+                                           const std::string& detail) const {
+    if (hooks_.fire_info == nullptr) { return; }
+    const nlohmann::json j = {
+        {"action", action}, {"tier", tier}, {"detail", detail},
+        {"vram_budget_mib", vram_budget_bytes_ / (1024 * 1024)}};
+    hooks_.fire_info(hooks_.registry, ENTROPIC_HOOK_ON_VRAM_PRESSURE,
+                     j.dump().c_str());
 }
 
 /**
@@ -1607,8 +1745,11 @@ uint64_t ModelOrchestrator::host_expert_bytes_for(const ModelConfig& cfg) {
  * `last_residency_error_ = TIER_MODEL_TOO_LARGE` when the single-tier
  * estimate exceeds a known engine VRAM budget. Returns true to admit.
  *
+ * v2.14.7: fires ON_VRAM_PRESSURE on refusal (gh#226); applies the tier's
+ * named profile before pricing it (gh#228, second change this release).
+ *
  * @utility
- * @version 2.14.0
+ * @version 2.14.7 [reviewed 2]
  */
 bool ModelOrchestrator::residency_admits(const std::string& tier_name) {
     // gh#198: a deferred handle measures here, on its first admission.
@@ -1617,7 +1758,9 @@ bool ModelOrchestrator::residency_admits(const std::string& tier_name) {
     // cannot work, BEFORE pricing the footprint — both change what is being
     // priced, and both are loud rather than silently corrected.
     resolve_auto_gpu_layers(tier_name);
-    if (!config_admits(tier_name)) { return false; }
+    if (!apply_tier_profile(tier_name) || !config_admits(tier_name)) {
+        return false;  // gh#228: an unregistered profile is refused
+    }
 
     size_t footprint = estimate_footprint_bytes(tier_name);
     if (footprint > 0) {
@@ -1634,6 +1777,10 @@ bool ModelOrchestrator::residency_admits(const std::string& tier_name) {
         // case the context length is not the lever and saying so is honest.
         log_fit_recommendation(tier_name);
         last_residency_error_ = ENTROPIC_ERROR_TIER_MODEL_TOO_LARGE;
+        fire_vram_pressure("refuse", tier_name,
+                           "TIER_MODEL_TOO_LARGE: footprint "
+                           + std::to_string(footprint / (1024 * 1024))
+                           + " MiB exceeds the VRAM budget");  // gh#226
         return false;
     }
     return true;
@@ -1791,7 +1938,7 @@ void ModelOrchestrator::ensure_tier_lora(const std::string& tier_name,
  *
  * @param incoming The backend about to be activated.
  * @utility
- * @version 2.3.7
+ * @version 2.14.7
  */
 void ModelOrchestrator::deactivate_current_if_needed(InferenceBackend* incoming) {
     auto it = loaded_main_tier_.empty()
@@ -1813,6 +1960,8 @@ void ModelOrchestrator::deactivate_current_if_needed(InferenceBackend* incoming)
             llama_backend->llama_context_ptr());
     }
 
+    fire_vram_pressure("evict", loaded_main_tier_,
+                       "swapping in another model");  // gh#226
     unload_or_warm_current(it->second.get());
 }
 
@@ -1859,7 +2008,8 @@ RoutingResult ModelOrchestrator::last_routing_result() const {
 
 /**
  * @brief Last used tier name.
- * @utility
+ * @return The tier name; empty before any generation.
+ * @req REQ-INFER-020
  * @version 1.8.2
  */
 std::string ModelOrchestrator::last_used_tier() const {
@@ -1893,7 +2043,8 @@ std::vector<std::string> ModelOrchestrator::loaded_models() const {
 
 /**
  * @brief All configured tier names.
- * @utility
+ * @return Every configured tier name.
+ * @req REQ-INFER-020
  * @version 2.1.11
  */
 std::vector<std::string> ModelOrchestrator::available_models() const {
@@ -2093,7 +2244,7 @@ ChatAdapter* ModelOrchestrator::get_adapter(const std::string& tier_name) const 
  * @brief Deactivate any active LoRA adapter.
  * @param ctx llama_context to clear from.
  * @return true if an adapter was deactivated.
- * @utility
+ * @req REQ-INFER-023
  * @version 1.9.2
  */
 bool ModelOrchestrator::deactivate_if_active(llama_context* ctx) {
@@ -2193,7 +2344,7 @@ void ModelOrchestrator::preload_adapters_for_model(
  * Scans ENTROPIC_DATA_DIR/grammars/ for .gbnf files and registers
  * each with the grammar registry.
  *
- * @utility
+ * @req REQ-INFER-007
  * @version 2.0.6
  */
 void ModelOrchestrator::load_bundled_grammars() {
@@ -2222,7 +2373,7 @@ void ModelOrchestrator::load_bundled_grammars() {
  *
  * @param grammar_dir Path to directory containing .gbnf files.
  * @return Number of grammars loaded.
- * @utility
+ * @req REQ-INFER-007
  * @version 2.0.6
  */
 size_t ModelOrchestrator::load_grammars_from(
@@ -2289,7 +2440,7 @@ std::string ModelOrchestrator::select_vision_tier() const {
  *
  * @return Pointer to the loaded llama_model, or nullptr when no main
  *         tier is loaded or the backend is not LlamaCppBackend.
- * @utility
+ * @req REQ-INFER-016
  * @version 2.1.11
  */
 static llama_model* resolve_target_model(
@@ -2379,7 +2530,10 @@ ModelOrchestrator::check_speculative_compat() const {
  * @param swap_ms Model-swap time.
  * @param t_start Start of the whole orchestration.
  * @req REQ-INFER-008
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#260): sends the raw output to the raw-output sink.
+ * v2.15.0 (gh#261): time to first token is measured on this path.
+ * @version 2.15.0 [reviewed 2]
  */
 void ModelOrchestrator::finish_generation(
     GenerationResult& result,
@@ -2393,13 +2547,14 @@ void ModelOrchestrator::finish_generation(
     apply_adapter_parse(model, get_adapter(selected), result);
     // gh#134 (v2.10.4): name a budget-starved mandatory-tool turn.
     warn_turn_diagnostics(result, selected, config_.models.tiers);
+    emit_raw_output(selected, result);  // gh#260: the non-streaming raw log
 
     result.routing_ms = routing_ms;
     result.swap_ms = swap_ms;
     result.total_ms = elapsed_ms(t_start, now());
     // gh#154: one record per generation, at the tail every orchestrated
     // path already shares — so a new decode path cannot ship unrecorded.
-    record_generation(result, resolved_params, model);
+    record_generation(result, resolved_params, model, selected);
     log_orchestration(result, selected, last_routing_result_.adapter_name,
                       resolved_params, routing_ms, swap_ms);
 }
@@ -2410,12 +2565,17 @@ void ModelOrchestrator::finish_generation(
  * @param resolved_params Params as the backend saw them.
  * @param model Backend that ran the decode (may be null).
  * @req REQ-INFER-008
- * @version 2.13.0
+ *
+ * v2.15.0 (gh#261): records tier and session, and adds the TTFT to the
+ * run and tier aggregates.
+ * @param tier Tier that generated.
+ * @version 2.15.0
  */
 void ModelOrchestrator::record_generation(
     GenerationResult& result,
     const GenerationParams& resolved_params,
-    const InferenceBackend* model)
+    const InferenceBackend* model,
+    const std::string& tier)
 {
     const std::string tool_grammar =
         model != nullptr ? model->active_tool_grammar() : std::string{};
@@ -2425,7 +2585,45 @@ void ModelOrchestrator::record_generation(
     if (generation_records_.size() >= kMaxGenerationRecords) {
         generation_records_.erase(generation_records_.begin());
     }
-    generation_records_.push_back(make_generation_record(result));
+    auto rec = make_generation_record(result);
+    rec.tier = tier;                                // gh#261
+    rec.session_key = resolved_params.session_key;  // gh#261
+    run_ttft_[rec.session_key].add(rec.ttft_ms);
+    tier_ttft_[tier].add(rec.ttft_ms);
+    generation_records_.push_back(std::move(rec));
+}
+
+/**
+ * @brief Start a session's run-scoped TTFT aggregate (gh#261). See header.
+ * @param session_key Session.
+ * @req REQ-INFER-008
+ * @version 2.15.0
+ */
+void ModelOrchestrator::begin_run(const std::string& session_key) {
+    std::lock_guard<std::mutex> lock(records_mutex_);
+    run_ttft_[session_key] = TtftStats{};
+}
+
+/**
+ * @brief TTFT of each session's current or last run (gh#261).
+ * @return A copy, so the caller never holds the lock.
+ * @req REQ-INFER-008
+ * @version 2.15.0
+ */
+std::map<std::string, TtftStats> ModelOrchestrator::run_ttft() const {
+    std::lock_guard<std::mutex> lock(records_mutex_);
+    return run_ttft_;
+}
+
+/**
+ * @brief TTFT per tier since start (gh#261).
+ * @return A copy, so the caller never holds the lock.
+ * @req REQ-INFER-008
+ * @version 2.15.0
+ */
+std::map<std::string, TtftStats> ModelOrchestrator::tier_ttft() const {
+    std::lock_guard<std::mutex> lock(records_mutex_);
+    return tier_ttft_;
 }
 
 /**
@@ -2618,14 +2816,28 @@ ModelOrchestrator::refuse_unresolved_batch_grammars(
 
 namespace {
 /**
- * @brief Apply a tier override iff set AND the field is still at its
- *        GenerationParams default (preserving a per-call override).
+ * @brief Apply a tier override iff set AND the caller did not decide.
+ *
+ * v2.14.8 (gh#255): the caller decided when it named the key
+ * (`GenerationParams::caller_set`), or, for a caller that does not fill
+ * caller_set, when the field is off its struct default. Before, a per-call
+ * value equal to the default (a phase's temperature 0.7) lost to the tier.
+ *
+ * @param field Params field (mutated).
+ * @param ov Tier override.
+ * @param dflt The field's GenerationParams default.
+ * @param caller_set Keys the caller set.
+ * @param key This field's params key.
  * @req REQ-INFER-021
- * @version 2.5.3
+ * @version 2.14.8
  */
 template <typename T>
-inline void apply_if_default(T& field, const std::optional<T>& ov, T dflt) {
-    if (ov.has_value() && field == dflt) { field = *ov; }
+inline void apply_if_default(T& field, const std::optional<T>& ov, T dflt,
+                             const std::vector<std::string>& caller_set,
+                             const char* key) {
+    bool named = std::find(caller_set.begin(), caller_set.end(), key)
+                 != caller_set.end();
+    if (ov.has_value() && !named && field == dflt) { field = *ov; }
 }
 }  // namespace
 
@@ -2633,28 +2845,36 @@ inline void apply_if_default(T& field, const std::optional<T>& ov, T dflt) {
  * @brief Pure precedence helper — see header. (gh#82/gh#85)
  *
  * Each field takes the tier's value only when the tier set one AND the
- * caller left that field at its GenerationParams default — so a per-call
- * knob is never overwritten by tier config.
+ * caller did not decide it — so a per-call knob is never overwritten by
+ * tier config. v2.14.8 (gh#255): a key in params.caller_set counts as
+ * decided even at the struct default.
  *
  * @param params Generation parameters (mutated in place).
  * @param ov The tier's optional sampler overrides.
  * @req REQ-INFER-021
- * @version 2.8.2
+ * @version 2.14.8
  */
 void apply_tier_sampler_overrides(
     GenerationParams& params, const TierSamplerOverrides& ov)
 {
-    // GenerationParams struct defaults (see types/config.h).
-    apply_if_default(params.temperature,       ov.temperature,       0.7f);
-    apply_if_default(params.max_tokens,        ov.max_output_tokens, 4096);
-    apply_if_default(params.top_p,             ov.top_p,             0.9f);
-    apply_if_default(params.top_k,             ov.top_k,             40);
-    apply_if_default(params.min_p,             ov.min_p,             0.0f);
-    apply_if_default(params.presence_penalty,  ov.presence_penalty,  0.0f);
-    apply_if_default(params.frequency_penalty, ov.frequency_penalty, 0.0f);
-    apply_if_default(params.repeat_penalty,    ov.repeat_penalty,    1.1f);  // gh#86
-    apply_if_default(params.enable_thinking,   ov.enable_thinking,   true);  // gh#86
-    apply_if_default(params.tool_call_mode,    ov.tool_call_mode, std::string{});  // gh#103
+    // GenerationParams struct defaults (see types/config.h); the key is
+    // the params-JSON name the caller would have set (gh#255).
+    const auto& cs = params.caller_set;
+    apply_if_default(params.temperature, ov.temperature, 0.7f, cs, "temperature");
+    apply_if_default(params.max_tokens, ov.max_output_tokens, 4096, cs, "max_tokens");
+    apply_if_default(params.top_p, ov.top_p, 0.9f, cs, "top_p");
+    apply_if_default(params.top_k, ov.top_k, 40, cs, "top_k");
+    apply_if_default(params.min_p, ov.min_p, 0.0f, cs, "min_p");
+    apply_if_default(params.presence_penalty, ov.presence_penalty, 0.0f, cs,
+                     "presence_penalty");
+    apply_if_default(params.frequency_penalty, ov.frequency_penalty, 0.0f, cs,
+                     "frequency_penalty");
+    apply_if_default(params.repeat_penalty, ov.repeat_penalty, 1.1f, cs,
+                     "repeat_penalty");  // gh#86
+    apply_if_default(params.enable_thinking, ov.enable_thinking, true, cs,
+                     "enable_thinking");  // gh#86
+    apply_if_default(params.tool_call_mode, ov.tool_call_mode, std::string{},
+                     cs, "tool_call_mode");  // gh#103
 }
 
 /**
@@ -2761,7 +2981,7 @@ void ModelOrchestrator::ensure_vram_budget() {
  * @brief Whether initialize() should probe the device now (gh#198).
  * @param config Parsed engine config.
  * @return true unless defer_load is set and there is no env override.
- * @utility
+ * @req REQ-INFER-019
  * @version 2.14.0
  */
 bool ModelOrchestrator::budget_resolves_at_init(const ParsedConfig& config) {
@@ -2804,7 +3024,8 @@ size_t ModelOrchestrator::estimate_footprint_bytes(
 
 /**
  * @brief Public footprint accessor — memoizes via tier_footprint_bytes_.
- * @utility
+ * @return The tier's estimated footprint in bytes.
+ * @req REQ-INFER-019
  * @version 2.2.4
  */
 size_t ModelOrchestrator::tier_footprint_bytes(
@@ -2821,12 +3042,37 @@ size_t ModelOrchestrator::tier_footprint_bytes(
 
 /**
  * @brief Register / replace / clear the residency observer.
- * @utility
+ * @req REQ-INFER-019
  * @version 2.2.4
  */
 void ModelOrchestrator::set_residency_observer(ResidencyObserverFn cb) {
     std::lock_guard<std::mutex> lock(swap_mutex_);
     residency_observer_ = std::move(cb);
+}
+
+/**
+ * @brief Register the raw-output sink (gh#260). See header.
+ * @param sink Sink callable, or empty to clear.
+ * @utility
+ * @version 2.15.0
+ */
+void ModelOrchestrator::set_raw_output_sink(RawOutputSinkFn sink) {
+    raw_output_sink_ = std::move(sink);
+}
+
+/**
+ * @brief Send one non-streaming generation's raw output to the sink.
+ * @param tier Tier that generated it.
+ * @param result The generation (raw_content, else content).
+ * @utility
+ * @version 2.15.0
+ */
+void ModelOrchestrator::emit_raw_output(const std::string& tier,
+                                        const GenerationResult& result) const {
+    if (raw_output_sink_) {
+        raw_output_sink_(tier, result.raw_content.empty() ? result.content
+                                                          : result.raw_content);
+    }
 }
 
 /**
@@ -2866,7 +3112,7 @@ void ModelOrchestrator::fire_residency_observer(
  * @param vram_reserve_mb Configured headroom reserve.
  * @param last_ms Last activation time (ms).
  * @return JSON entry object.
- * @utility
+ * @req REQ-INFER-019
  * @version 2.3.7
  */
 static nlohmann::json make_residency_entry(
@@ -2916,7 +3162,7 @@ void ModelOrchestrator::forget_session_kv(const std::string& session_key) {
 /**
  * @brief Serialize the current VRAM residency snapshot to JSON.
  * @return JSON object describing budget, tiers and footprints.
- * @utility
+ * @req REQ-INFER-019
  * @version 2.14.0
  */
 std::string ModelOrchestrator::residency_snapshot_json() const {

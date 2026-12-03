@@ -127,7 +127,7 @@ static std::string mock_call_response(int id,
 }
 
 TEST_CASE("Connect sends initialize and tools/list",
-          "[external_client]") {
+          "[external_client][REQ-MCP-025]") {
     auto transport = std::make_unique<MockTransport>();
     auto* mock = transport.get();
 
@@ -148,7 +148,7 @@ TEST_CASE("Connect sends initialize and tools/list",
 }
 
 TEST_CASE("Execute sends tools/call and returns result",
-          "[external_client]") {
+          "[external_client][REQ-MCP-025]") {
     auto transport = std::make_unique<MockTransport>();
     auto* mock = transport.get();
 
@@ -193,7 +193,7 @@ TEST_CASE("gh#190: a tools/call result flagged isError reaches the engine as a f
 }
 
 TEST_CASE("Execute when disconnected returns error",
-          "[external_client]") {
+          "[external_client][REQ-MCP-025]") {
     auto transport = std::make_unique<MockTransport>();
     transport->open_result = false;
 
@@ -238,7 +238,7 @@ TEST_CASE("Disconnect clears cached tools",
 }
 
 TEST_CASE("Refresh tools detects additions",
-          "[external_client]") {
+          "[external_client][REQ-MCP-025]") {
     auto transport = std::make_unique<MockTransport>();
     auto* mock = transport.get();
 
@@ -259,7 +259,7 @@ TEST_CASE("Refresh tools detects additions",
 }
 
 TEST_CASE("Refresh tools detects removals",
-          "[external_client]") {
+          "[external_client][REQ-MCP-025]") {
     auto transport = std::make_unique<MockTransport>();
     auto* mock = transport.get();
 
@@ -280,7 +280,7 @@ TEST_CASE("Refresh tools detects removals",
 }
 
 TEST_CASE("Execute timeout returns error",
-          "[external_client]") {
+          "[external_client][REQ-MCP-025]") {
     auto transport = std::make_unique<MockTransport>();
     auto* mock = transport.get();
 
@@ -296,4 +296,52 @@ TEST_CASE("Execute timeout returns error",
     auto j = json::parse(result);
     std::string r = j["result"];
     REQUIRE(r.find("timed out") != std::string::npos);
+}
+
+// gh#227 (v2.15.0, maintainer design 2026-11-29): a tools/call result kept
+// only its text items; images, resources and structuredContent vanished.
+// The model now sees the text plus a placeholder per non-text item, and the
+// original items travel in the envelope for the POST_TOOL_CALL hook.
+TEST_CASE("v2.15.0: an external result keeps its non-text items for the host",
+          "[external_client][gh227][2.15.0][REQ-MCP-025]") {
+    auto transport = std::make_unique<MockTransport>();
+    auto* mock = transport.get();
+    mock->responses.push_back(mock_init_response(1));
+    mock->responses.push_back(mock_tools_response(2, {"render"}));
+    json rich = json::parse(mock_call_response(3, "Here is the chart."));
+    rich["result"]["content"].push_back(
+        {{"type", "image"}, {"mimeType", "image/png"}, {"data", std::string(4096, 'A')}});
+    rich["result"]["content"].push_back(
+        {{"type", "resource"}, {"resource", {{"uri", "file:///tmp/chart.csv"}}}});
+    rich["result"]["structuredContent"] = {{"rows", 3}};
+    mock->responses.push_back(rich.dump());
+    ExternalMCPClient client("mock", std::move(transport));
+    client.connect();
+    const auto env = json::parse(client.execute("render", "{}"));
+    const std::string text = env.at("result").get<std::string>();
+    CHECK(text.find("Here is the chart.") != std::string::npos);
+    CHECK(text.find("[image: image/png, 3 KB]") != std::string::npos);
+    CHECK(text.find("[resource: file:///tmp/chart.csv]") != std::string::npos);
+    REQUIRE(env.contains("content"));
+    CHECK(env.at("content").size() == 3);  // the original items, untouched
+    CHECK(env.at("structuredContent") == json({{"rows", 3}}));
+    CHECK(env.at("directives").empty());  // still never injectable
+}
+
+// v2.15.0 (sassafras-class report): a server that already writes "Error: ..."
+// with isError=true reached the model as "Error: Error: ...". The prefix is
+// added only when the text does not already carry it.
+TEST_CASE("v2.15.0: an isError result already prefixed is not prefixed twice",
+          "[external_client][gh190][2.15.0][REQ-MCP-025]") {
+    auto transport = std::make_unique<MockTransport>();
+    auto* mock = transport.get();
+    mock->responses.push_back(mock_init_response(1));
+    mock->responses.push_back(mock_tools_response(2, {"get_lesson"}));
+    json prefixed = json::parse(mock_call_response(3, "Error: no lesson with id 1."));
+    prefixed["result"]["isError"] = true;
+    mock->responses.push_back(prefixed.dump());
+    ExternalMCPClient client("mock", std::move(transport));
+    client.connect();
+    const auto j = json::parse(client.execute("get_lesson", "{}"));
+    CHECK(j["result"] == "Error: no lesson with id 1.");
 }

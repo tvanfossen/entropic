@@ -2,6 +2,214 @@ _Last 10 releases. Older history: [OLD_NOTES.md](OLD_NOTES.md). Kept short
 because `gh release create --notes-file` hits GitHub's 125,000-char release
 body limit once this file accumulates full project history — see v2.9.3._
 
+# entropic v2.15.0
+
+A minor that bundles everything since v2.14.6: patches 2.14.7 and 2.14.8
+were not published, so their changes ship here (2.14.7's own notes follow
+below; 2.14.8 is summarised in this section). llama.cpp moves to f6d944f6d.
+
+## Read this first
+
+- **llama.cpp fb27a525d -> f6d944f6d (1842 commits).** The PEG chat parsers
+  now match special tokens by token id. The backend tokenizes parse input
+  against the vocab, without which every tool call failed to parse. The
+  Gemma 4 and Qwen3.5 AUTO tool grammars are now non-lazy upstream (they run
+  from the first token, with free text inside). The v2.14.6 Gemma 4 REQUIRED
+  root patch is removed, since its upstream fix is in the pin.
+- **Behaviour change: special tokens typed in messages stay text (gh#263).**
+  User, tool and assistant content no longer tokenizes to control tokens,
+  so a tool result can no longer inject a fake `<tool_call>`. Vision turns
+  get the same protection through a zero-width space inside each special
+  token's text in the render mtmd tokenizes.
+- **Behaviour change: re-reading a file supersedes the earlier copy
+  (gh#254).** An earlier `read_file` result for the same path and range
+  becomes `[superseded: ...]`, and a file read pruned under context
+  pressure becomes a deterministic digest. Three reads of one file grew
+  context by 99 tokens, where they grew it by 4653.
+- **Fix: warm-keep no longer reuses evicted sliding-window KV.** Gemma 4 runs
+  a 512-token windowed SWA cache. When early history changed (pruning,
+  compaction, supersede), warm-keep reused a prefix those layers had already
+  evicted, and the model answered the previous turn's question. Reuse is now
+  gated by llama.cpp's own server rule.
+- **Sessions persist (gh#224).** With storage on, each session keeps one
+  conversation row, saved after every successful turn; failed turns are not
+  saved.
+- **Crash recovery (gh#232).** At storage open, a dead process's running
+  delegations become `interrupted`. `entropic_resume_delegation` resumes one
+  from its last saved turn. A tool call in flight at the crash is not re-run:
+  POST_TOOL_CALL fires for it with `result_kind: "interrupted"`. Storage
+  migration 005 runs automatically.
+- **A capped delegate reports its tool work.** A delegate stopped at its
+  iteration cap that wrote no text told its parent "no substantive output",
+  even after a tool call had succeeded (found by a consumer trace: a lesson
+  created, then reported to the user as failed). The handback now lists the
+  child's tool results, each marked completed or failed;
+  `cap_carried_content` is `"tool_results"`.
+- **A tool call cut off at the output limit is never run.** A generation that
+  stopped on `finish_reason: "length"` inside a call was parsed leniently and
+  dispatched with missing or empty arguments, so tools reported arguments the
+  model had written as missing. The model is now told the call was cut off,
+  and POST_TOOL_CALL fires with `result_kind: "rejected_truncated"` (a new
+  `ToolResultKind`).
+- **Gemma 4 tool calls: typed argument values (entropic patch over
+  llama.cpp).** Upstream's Gemma 4 tool grammar enforced object keys and
+  required fields but let every leaf take any value. With the patch, `const`
+  and `enum` are exact, integers, numbers and booleans are typed, and a string
+  can no longer run across the end of the call. Carried in
+  `extern/patches/llama.cpp/`, to be upstreamed.
+- **An `isError` result's "Error:" prefix is no longer doubled.** A server
+  that writes "Error: ..." itself reached the model as "Error: Error: ...".
+- **New hook point `ENTROPIC_HOOK_ON_CONTEXT_USAGE = 24`** (gh#230). Hook
+  arrays sized from the old count need `ENTROPIC_HOOK_COUNT_` (now 25).
+
+## New features
+
+- `entropic_run_session_opts` with `{grammar}` or `{json_schema}`: a
+  single-shot constrained answer. `entropic_json_schema_to_gbnf` (gh#231).
+- `entropic_pause_session` / `entropic_resume_session`, at a generation
+  boundary (gh#233).
+- `entropic_reload_identities`: identities and constitution re-read for new
+  sessions; a bad file keeps the old config (gh#234).
+- `entropic_session_context_usage` and the ON_CONTEXT_USAGE hook;
+  ON_CONTEXT_ASSEMBLE gains token counts (gh#230).
+- Time to first token on every decode path, in the `Generated:` line and
+  `entropic_metrics_json` (`ttft.runs`, `ttft.per_tier`, per generation)
+  (gh#261).
+- `entropic_get_identity_config` returns role, tools, flags, phases and
+  limits, and configured identities are now listed by the identity API
+  (gh#262).
+- Pipeline stages fire PRE/POST delegate hooks; a cancel stops the pipeline
+  (gh#246).
+- External MCP results keep images, resources and structuredContent for the
+  host in POST_TOOL_CALL; the model sees text plus placeholders (gh#227).
+- Identity frontmatter `require_tool_call` is honoured (gh#259).
+- From 2.14.8:
+  - identity phases reach the generation (gh#255);
+  - `bash_commands` restricts `bash.execute` (gh#257);
+  - saved KV states carry a header and are refused for another model (gh#146);
+  - git commands get a timeout and cancel (gh#140).
+
+## Engine bug fixes
+
+- Non-streaming generations reach the session model log (gh#260).
+- A rejected duplicate's POST_TOOL_CALL carries the text delivered (gh#247).
+- A mismatched mmproj fails activation (gh#240); `vram_bytes` reports device
+  memory (gh#242).
+- From 2.14.8:
+  - `gpu_layers: auto` keeps the operator's config when nothing fits (gh#243);
+  - a lazy tool grammar arms on every path (gh#241);
+  - a delegated child's todos and anchors are its own (gh#177);
+  - a routed lead honours its identity's loop limits (gh#185);
+  - a mismatched MTP head is a typed error (gh#221);
+  - a tier owing explicit completion with no concluding tool is refused
+    (gh#213).
+
+## Breaking changes
+
+- None at the C ABI: every addition is append-only, and
+  `ENTROPIC_API_VERSION` is unchanged. The storage schema migrates forward
+  (005).
+
+## Distribution
+
+- CPU tarball: `entropic-2.15.0-linux-x86_64-cpu.tar.gz` (sha256 in companion file)
+- CUDA tarball: `entropic-2.15.0-linux-x86_64-cuda.tar.gz` (sha256 in companion file)
+- Python wrapper: `pip install entropic-engine==2.15.0` then `entropic install-engine`
+
+## Known limitations
+
+- A dead owner whose PID has been reused by an unrelated process keeps its
+  delegation rows `running` (gh#232).
+
+# entropic v2.14.7 (not published; ships in v2.15.0)
+
+Conversations are persisted, every directive a tool emits reaches the
+engine, and a reply cut at its output budget fails typed instead of looping.
+
+## Read this first
+
+- **A reply cut at `max_output_tokens` now fails the turn** with
+  `output_budget_exhausted` and a remedy (raise `max_output_tokens`, or ask
+  for less). The engine never saw a "length" finish before, so such turns
+  looped through nudges cut at the same limit (gh#245). This needed an
+  append-only interface addition, `InferenceInterface::generate_ex` and
+  `generate_stream_ex` (proposal gh#245). The existing pointers are
+  unchanged.
+- **CPU threads default to physical cores** (they counted hyperthreads),
+  and `n_threads_batch` now reaches llama.cpp; it follows `n_threads`
+  unless set (gh#228).
+- **Resource profiles are applied.** Bundled profiles load at initialize,
+  a tier's `profile:` fills its unset batch and thread settings, and an
+  unregistered profile name refuses the tier with `INVALID_CONFIG`. It used
+  to fall back to "balanced" silently (gh#228).
+- **Behaviour change: a tool call the model starts on an AUTO turn is now
+  grammar-constrained.** tool_choice AUTO renders a lazy grammar that binds
+  once a call starts. Its triggers were dropped, so it never armed on any
+  decode path, and a started call could be malformed. Example:
+  `{path:/etc/hostname}`, with no string delimiters, which the parser then
+  dropped (gh#241). This changes decoding on every tools-staged turn.
+- **Behaviour change: `enable_thinking: false` is enforced in decoding.**
+  The flag used to reach the chat template only, and gemma-4 E4B still
+  opened a reasoning block about one turn in three, spending its output
+  budget there. With thinking off, the model's reasoning-open token is
+  now banned on every decode path (plain, speculative, MTP): gemma4
+  `<|channel>`, Qwen/Nemotron `<think>`. A forced (REQUIRED) gemma4 tool
+  call no longer admits a thought block when thinking is off.
+- **A `gpu_layers: 0` tier is CPU-only and takes no VRAM.** An MTP tier is
+  loaded without CPU weight repacking. With repacking every draft was
+  rejected, so a CPU MTP tier decoded at about 2 tok/s and looked hung
+  (gh#235).
+
+## Engine bug fixes
+
+- gh#224: conversations are saved at the run and delegation boundaries, so
+  `resume_delegation` has history to load.
+- gh#253: seven directive types a tool can emit never reached their
+  handlers (the todo tool's context anchor among them); every directive now
+  arrives with its parameters. A context anchor stays in the session that
+  set it.
+- gh#252 / gh#225: a rejected completion reaches the model with its reason,
+  and its retry is dispatched again rather than served from the duplicate
+  cache. Dynamic identities are reachable and say which fields they ignore.
+- gh#222: a tool call missing a required argument reaches the model as an
+  error it can fix.
+- gh#187: a delegation that keeps failing is refused at the lead, naming
+  why.
+- gh#226: the inference layer receives the handle's hooks;
+  `ON_VRAM_PRESSURE` fires from the residency gate.
+- gh#244: a load that fails after its weights are resident frees them, so
+  the host exits cleanly.
+- gh#235: KV is priced from the model's attention shape (per-layer heads,
+  sliding-window layers), not a flat 16 KiB per token. That rate
+  under-counted gemma-4 26B-A4B by about 300 MiB and admitted placements
+  that then failed to fit.
+
+## Tool-call fixes
+
+- A fenced `{"tool": ..., "parameters": ...}` JSON call is recovered from
+  the parsed content.
+- The delegate and resume_delegation results described `max_turns` as
+  "-1 = the tier's own limit". A model read that as a value to send, was
+  refused (the minimum is 1), retried with 1, and its child got a single
+  iteration. The description now says -1 is only the echo of an omitted
+  `max_turns`, and the `[delegate]` / `[resume_delegation]` log lines print
+  `max_turns=omitted` instead of -1.
+
+## Other fixes
+
+- gh#184: `entropic download` checks a model file is whole and resumes a
+  partial one.
+- MTP prefill and decode progress is logged, so a slow decode is visible as
+  such.
+
+## Tests
+
+- Multi-turn model coverage for the loop and tool changes, plus two
+  handles on two devices (CPU + GPU) in one process.
+- The gh#93 autoparser probe asserts the file the call wrote, not words in
+  the prompt (gh#176).
+- Gate: see the release's model-results-v2.14.7.json.
+
 # entropic v2.14.6
 
 Three ways one turn could take down a served host (gh#214, gh#216, gh#217).

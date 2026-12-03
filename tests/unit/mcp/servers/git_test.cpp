@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 #include <filesystem>
 #include <cstdlib>
+#include <chrono>
 #include <fstream>
 
 using json = nlohmann::json;
@@ -117,7 +118,7 @@ static GitServer make_git_server(const TempGitRepo& repo) {
 
 // ── Tests ───────────────────────────────────────────────
 
-TEST_CASE("Git status returns JSON result", "[git]") {
+TEST_CASE("Git status returns JSON result", "[git][REQ-MCP-023]") {
     TempGitRepo repo;
     auto server = make_git_server(repo);
 
@@ -149,7 +150,7 @@ TEST_CASE("Git log returns commit entries", "[git]") {
     REQUIRE(result.find("initial commit") != std::string::npos);
 }
 
-TEST_CASE("Git add stages files", "[git]") {
+TEST_CASE("Git add stages files", "[git][REQ-MCP-023]") {
     TempGitRepo repo;
     repo.create_file("test.txt", "staged content\n");
 
@@ -167,7 +168,7 @@ TEST_CASE("Git add stages files", "[git]") {
 // ── v2.3.10: coverage for commit / branch / checkout / reset ──
 
 TEST_CASE("Git commit creates a commit on staged content",
-          "[git][v2.3.10][coverage]") {
+          "[git][v2.3.10][coverage][REQ-MCP-023]") {
     TempGitRepo repo;
     repo.create_file("new.txt", "new content\n");
     repo.stage("new.txt");
@@ -200,7 +201,7 @@ TEST_CASE("Git commit with add_all=true stages and commits in one call",
 }
 
 TEST_CASE("Git branch lists branches and creates new ones",
-          "[git][v2.3.10][coverage]") {
+          "[git][v2.3.10][coverage][REQ-MCP-023]") {
     TempGitRepo repo;
     repo.create_file("seed.txt", "seed\n");
     repo.commit("seed.txt", "seed commit");
@@ -227,7 +228,7 @@ TEST_CASE("Git branch lists branches and creates new ones",
 }
 
 TEST_CASE("Git checkout switches branches",
-          "[git][v2.3.10][coverage]") {
+          "[git][v2.3.10][coverage][REQ-MCP-023]") {
     TempGitRepo repo;
     repo.create_file("a.txt", "a\n");
     repo.commit("a.txt", "first commit on main");
@@ -254,7 +255,7 @@ TEST_CASE("Git checkout switches branches",
 }
 
 TEST_CASE("Git reset rolls back a staged change",
-          "[git][v2.3.10][coverage]") {
+          "[git][v2.3.10][coverage][REQ-MCP-023]") {
     TempGitRepo repo;
     repo.create_file("reset.txt", "to reset\n");
     repo.stage("reset.txt");
@@ -282,7 +283,7 @@ TEST_CASE("Git reset rolls back a staged change",
 // ── gh#143: the reported reproduction ───────────────────
 
 TEST_CASE("gh#143: git.diff with no arguments does not throw",
-          "[git][gh143][regression][2.12.0]") {
+          "[git][gh143][regression][2.12.0][REQ-MCP-013]") {
     /**
      * @brief The exact call shape from the consumer's report.
      *
@@ -325,4 +326,31 @@ TEST_CASE("gh#143: git.diff with no arguments does not throw",
         CHECK(out != baseline);
         CHECK(out.find("Error") != std::string::npos);
     }
+}
+
+// gh#140 (v2.14.8): run_git drained the pipe and blocked in waitpid with no
+// deadline, so a git that never returns (a hook, a credential prompt, a
+// lock, a network remote) held the turn forever.
+SCENARIO("v2.14.8: a git command that hangs is killed at the timeout",
+         "[git][gh140][2.14.8][REQ-MCP-023]") {
+    TempGitRepo repo;
+    repo.create_file("a.txt", "a\n");
+    repo.stage("a.txt");
+    const auto hook = repo.path / ".git" / "hooks" / "pre-commit";
+    {
+        std::ofstream f(hook);
+        f << "#!/bin/sh\nsleep 30\n";
+    }
+    std::filesystem::permissions(hook, std::filesystem::perms::owner_all);
+    GitServer server(repo.path, TEST_DATA_DIR, 1);
+    json args;
+    args["message"] = "hangs in its hook";
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto out = parse_result(server.execute("commit", args.dump()));
+    const auto secs = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::steady_clock::now() - t0).count();
+    INFO(out);
+    CHECK(secs < 10);  // not the hook's 30 s
+    CHECK(out.find("timed out") != std::string::npos);
+    CHECK(out.find("mcp.git.timeout_seconds") != std::string::npos);
 }

@@ -42,7 +42,7 @@ TEST_CASE("StdioTransport falls back to command when display_name empty",
 }
 
 TEST_CASE("StdioTransport sanitizes leading slash (BBCode collision)",
-          "[mcp][stdio][gh19][v2.1.5]") {
+          "[mcp][stdio][gh19][v2.1.5][REQ-MCP-025]") {
     // A registered name beginning with `/` would otherwise produce
     // log lines like `[/foo]` — Rich interprets that as a BBCode
     // close tag and strips surrounding markup.
@@ -115,7 +115,7 @@ TEST_CASE("StdioTransport open() is idempotent on already-connected state",
 }
 
 TEST_CASE("StdioTransport.send_request times out cleanly when child doesn't reply",
-          "[mcp][stdio][v2.3.10][coverage][failure-mode]") {
+          "[mcp][stdio][v2.3.10][coverage][failure-mode][REQ-MCP-025]") {
     // /bin/cat echoes stdin to stdout but the echoed payload won't
     // match the JSON-RPC id parsing entropic does — so send_request
     // either times out or returns a non-matching response. Either
@@ -143,7 +143,7 @@ TEST_CASE("StdioTransport.close() with no prior open() is safe",
 }
 
 TEST_CASE("gh#158: an abandoned request's late reply is drained, not returned",
-          "[mcp][stdio][gh158][2.13.0]") {
+          "[mcp][stdio][gh158][2.13.0][REQ-MCP-026]") {
     // The cross-session leak in its smallest form, with a real pipe. The
     // child answers 300ms late. The first request gives up at 100ms — the
     // shape a read timeout or a per-session interrupt produces — and the

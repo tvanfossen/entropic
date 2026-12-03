@@ -17,6 +17,7 @@ set(INFERENCE_SOURCES
     device_memory.cpp
     # v2.13.1: metadata-only GGUF reads, so auto knows the real shape.
     gguf_metadata.cpp
+    schema_grammar.cpp  # gh#231 (v2.15.0): JSON Schema to GBNF
     secondary_model_loader.cpp
     speculative_compat.cpp
     adapter_manager.cpp
@@ -68,6 +69,9 @@ target_include_directories(${INFERENCE_LIB_NAME}
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${PROJECT_SOURCE_DIR}/extern/llama.cpp/vendor  # stb_image.h for image preprocessing
         ${PROJECT_SOURCE_DIR}/extern/llama.cpp/common  # common.h/sampling.h/speculative.h (v2.1.11)
+        # gh#242 (v2.15.0): llama-ext.h, for llama_get_memory_breakdown (the
+        # call llama.cpp's own common/fit.cpp makes). Private to inference.
+        ${PROJECT_SOURCE_DIR}/extern/llama.cpp/src
 )
 
 target_link_libraries(${INFERENCE_LIB_NAME}

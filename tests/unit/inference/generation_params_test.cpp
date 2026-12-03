@@ -126,7 +126,7 @@ SCENARIO("min_p coexists with top_p / top_k / temperature without aliasing",
 }
 
 SCENARIO("min_p default preserves pre-v2.3.10 sampler-chain shape exactly",
-         "[params][min_p][gh23][backward-compat]")
+         "[params][min_p][gh23][backward-compat][REQ-INFER-006]")
 {
     // Backward-compat contract: a caller that does NOT set min_p must
     // produce a sampler chain bit-identical to v2.3.9. The chain's
@@ -368,7 +368,7 @@ SCENARIO("logit_bias is independent of other sampler knobs",
 }
 
 SCENARIO("logit_bias empty leaves the sampler stage disabled (backward-compat)",
-         "[params][logit_bias][gh23][backward-compat]")
+         "[params][logit_bias][gh23][backward-compat][REQ-INFER-006]")
 {
     // The new sampler stage in `create_sampler` is gated on
     // `!params.logit_bias.empty()`. Empty (default) MUST skip it so

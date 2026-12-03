@@ -26,7 +26,7 @@ using entropic::mcp::sanitize_utf8;
 constexpr const char* kReplacement = "\xEF\xBF\xBD";  // U+FFFD
 
 SCENARIO("sanitize_utf8 passes ASCII through unchanged",
-         "[mcp][utf8][2.1.0]")
+         "[mcp][utf8][2.1.0][REQ-SAFE-001]")
 {
     GIVEN("a pure ASCII string") {
         const std::string in = "hello, world! 0123 ~`!@#$%^&*()_+";
@@ -38,7 +38,7 @@ SCENARIO("sanitize_utf8 passes ASCII through unchanged",
 }
 
 SCENARIO("sanitize_utf8 passes well-formed multi-byte UTF-8 through",
-         "[mcp][utf8][2.1.0]")
+         "[mcp][utf8][2.1.0][REQ-SAFE-001]")
 {
     GIVEN("strings spanning the four valid UTF-8 byte-widths") {
         // 1-byte: ASCII; 2-byte: ä; 3-byte: 中; 4-byte: 𝄞 (musical symbol)
@@ -51,7 +51,7 @@ SCENARIO("sanitize_utf8 passes well-formed multi-byte UTF-8 through",
 }
 
 SCENARIO("sanitize_utf8 replaces lone continuation bytes with U+FFFD",
-         "[mcp][utf8][2.1.0]")
+         "[mcp][utf8][2.1.0][REQ-SAFE-001]")
 {
     GIVEN("a string with a stray continuation byte (0x80) between ASCII") {
         const std::string in = std::string("a") + '\x80' + "b";
@@ -65,7 +65,7 @@ SCENARIO("sanitize_utf8 replaces lone continuation bytes with U+FFFD",
 }
 
 SCENARIO("sanitize_utf8 replaces truncated multi-byte sequences",
-         "[mcp][utf8][2.1.0]")
+         "[mcp][utf8][2.1.0][REQ-SAFE-001]")
 {
     GIVEN("a 3-byte sequence cut short to 2 bytes at end of input") {
         // 0xE4 0xB8 needs a third continuation byte for U+4E00..; missing.
@@ -82,7 +82,7 @@ SCENARIO("sanitize_utf8 replaces truncated multi-byte sequences",
 }
 
 SCENARIO("sanitize_utf8 rejects overlong encodings",
-         "[mcp][utf8][2.1.0]")
+         "[mcp][utf8][2.1.0][REQ-SAFE-001]")
 {
     GIVEN("an overlong 2-byte form of NUL (0xC0 0x80, illegal per RFC 3629)") {
         const std::string in = std::string("a") + '\xC0' + '\x80' + "b";
@@ -98,7 +98,7 @@ SCENARIO("sanitize_utf8 rejects overlong encodings",
 }
 
 SCENARIO("sanitize_utf8 rejects UTF-16 surrogate codepoints",
-         "[mcp][utf8][2.1.0]")
+         "[mcp][utf8][2.1.0][REQ-SAFE-001]")
 {
     GIVEN("a surrogate-half encoded as 3-byte UTF-8 (0xED 0xA0 0x80, U+D800)") {
         const std::string in = std::string("X") + '\xED' + '\xA0' + '\x80';
@@ -113,7 +113,7 @@ SCENARIO("sanitize_utf8 rejects UTF-16 surrogate codepoints",
 }
 
 SCENARIO("sanitize_utf8 output round-trips through nlohmann::json::dump",
-         "[mcp][utf8][2.1.0]")
+         "[mcp][utf8][2.1.0][REQ-SAFE-001]")
 {
     GIVEN("a payload mixing valid UTF-8, ASCII, and a malformed byte") {
         const std::string in =
@@ -133,7 +133,7 @@ SCENARIO("sanitize_utf8 output round-trips through nlohmann::json::dump",
 }
 
 SCENARIO("sanitize_utf8 handles empty input",
-         "[mcp][utf8][2.1.0]")
+         "[mcp][utf8][2.1.0][REQ-SAFE-001]")
 {
     GIVEN("an empty string") {
         WHEN("sanitized") {

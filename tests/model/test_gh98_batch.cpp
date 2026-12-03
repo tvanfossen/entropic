@@ -79,7 +79,7 @@ entropic::GenerationParams forced_grammar(const char* gbnf) {
 }  // namespace
 
 SCENARIO("gh#98: multi-seq batch decodes N sequences together",
-         "[model][gh98]")
+         "[model][gh98][REQ-INFER-004][REQ-INFER-018]")
 {
     GIVEN("a plain-KV model (gemma4_e4b_qat) with n_parallel >= the batch size") {
         fs::path gguf = model_path("gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf");
@@ -141,7 +141,7 @@ SCENARIO("gh#98: multi-seq batch decodes N sequences together",
 }
 
 SCENARIO("gh#98: hybrid arch falls back to serial (no seq-op corruption)",
-         "[model][gh98]")
+         "[model][gh98][REQ-INFER-018]")
 {
     GIVEN("a hybrid model (Nemotron-3-Nano-4B, nemotron_h)") {
         fs::path gguf = model_path("NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf");

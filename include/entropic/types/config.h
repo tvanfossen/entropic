@@ -173,6 +173,15 @@ struct ModelConfig {
     /// @version 2.13.0
     bool gpu_layers_auto = false;
 
+    /// @brief Let llama.cpp repack CPU-resident weights (gh#235).
+    ///
+    /// Maps to llama.cpp's `use_extra_bufts` for this model and its MTP head.
+    /// The orchestrator turns it off for a tier that runs MTP: with either
+    /// model repacked, every MTP draft was rejected (0 of 1024 on E4B) and a
+    /// CPU-resident MTP tier decoded at about 2 tok/s. See mtp_repack.h.
+    /// @version 2.14.7
+    bool cpu_weight_repack = true;
+
     /// @brief Keep this model resident in host RAM (WARM) when it leaves the
     /// active slot, instead of unloading it (gh#157).
     ///
@@ -236,7 +245,14 @@ struct ModelConfig {
     /// @version 2.3.17
     int n_ubatch = 0;
 
-    int n_threads = 0;                       ///< CPU threads (0 = auto-detect)
+    int n_threads = 0;                       ///< CPU threads (0 = physical cores, v2.14.7)
+    /// @brief Threads for prefill / batch decode (0 = follow n_threads).
+    /// Never reached llama.cpp before v2.14.7 (gh#228), so it was 4.
+    int n_threads_batch = 0;
+    /// @brief GPUResourceProfile applied at activation ("" = none; gh#228).
+    /// Fills n_batch, n_threads and n_threads_batch where the tier leaves
+    /// them at their defaults; an unregistered name refuses the tier.
+    std::string profile;
     std::string tensor_split;                ///< Multi-GPU tensor split ratios (empty = single GPU)
 
     /// @brief Multi-GPU split mode for model load (gh#23 MVP item 6).
@@ -263,8 +279,13 @@ struct ModelConfig {
     /// llama.cpp's default — KQV runs on GPU for max throughput.
     /// Set `false` to keep KQV on the CPU side; saves VRAM at a
     /// throughput cost. Useful for tight-VRAM single-GPU setups.
-    /// @version 2.3.20
+    /// v2.14.7 (gh#235): a tier with `gpu_layers: 0` is CPU-only, so it
+    /// keeps the KV cache and host-tensor ops off the GPU unless the config
+    /// sets offload_kqv explicitly (offload_kqv_explicit records that).
+    /// @version 2.14.7
     bool offload_kqv = true;
+    /// @brief The config named offload_kqv (set by the loader; gh#235).
+    bool offload_kqv_explicit = false;
 
     /// @brief RoPE base frequency override (gh#23 MVP item 9).
     /// llama.cpp's `cparams.rope_freq_base`. `0.0` (default) takes
@@ -533,6 +554,16 @@ struct GenerationParams {
     /// backend renders without a tool grammar).
     /// @version 2.7.0
     std::string tools;
+
+    /// @brief Params keys the caller set explicitly (v2.14.8, gh#255).
+    ///
+    /// Filled from the params JSON. The tier's sampler settings skip any
+    /// field named here, so a per-call value that happens to equal the
+    /// struct default (temperature 0.7, thinking on) still wins over the
+    /// tier. A field not named here keeps the old rule: the tier applies
+    /// while the field is at its default.
+    /// @version 2.14.8
+    std::vector<std::string> caller_set;
 };
 
 /**
@@ -943,6 +974,20 @@ struct BashConfig {
 };
 
 /**
+ * @brief Git MCP server configuration (v2.14.8, gh#140).
+ *
+ * `mcp.git.timeout_seconds` is the wall-clock limit on one git command.
+ * On expiry git's process group is killed and the model is told the limit.
+ * Git had no limit at all, so a hook, a lock, a credential prompt or a
+ * network remote held the turn forever. Must be >= 1, as for bash.
+ *
+ * @version 2.14.8
+ */
+struct GitConfig {
+    int timeout_seconds = 60;  ///< Per-command wall-clock limit (>= 1)
+};
+
+/**
  * @brief Reconnection policy configuration for external MCP servers.
  * @version 1.8.7
  */
@@ -977,6 +1022,7 @@ struct MCPConfig {
     bool enable_web = false;         ///< Web server — placeholder, off by default (v2.14.0, gh#174)
     FilesystemConfig filesystem;     ///< Filesystem server config
     BashConfig bash;                 ///< Bash server config (v2.13.0)
+    GitConfig git;                   ///< Git server config (v2.14.8, gh#140)
     ExternalMCPConfig external;      ///< External MCP server config (Entropic-as-server)
     /// @brief Seconds an external MCP server gets to come up: the initialize
     /// handshake and its tools/list, on first connect and on every reconnect
@@ -1477,17 +1523,24 @@ struct ParsedConfig {
  * @brief Inference parameters for a single identity phase.
  *
  * Each identity has one or more named phases. The engine resolves
- * inference params from the active phase at generation time.
+ * inference params from the active phase at generation time: each field
+ * the phase sets is sent as a per-call value, so it overrides the tier's
+ * own setting; a field it leaves unset falls through to the tier.
  * Lives in types/ so core.so can use it without depending on prompts.so.
  *
- * @version 1.8.1
+ * v2.14.8 (gh#255): the sampler fields are optional. With plain defaults a
+ * phase that set only temperature would also have forced
+ * max_output_tokens 4096 and thinking off over the tier's values.
+ * `bash_commands` is enforced at dispatch since v2.14.8 (gh#257).
+ *
+ * @version 2.14.8
  */
 struct PhaseConfig {
-    float temperature = 0.7f;            ///< Sampling temperature
-    int max_output_tokens = 4096;        ///< Max tokens per generation
-    bool enable_thinking = false;        ///< Enable think-block output
-    float repeat_penalty = 1.1f;         ///< Repetition penalty
-    std::optional<std::vector<std::string>> bash_commands; ///< Phase-specific bash commands
+    std::optional<float> temperature;        ///< Sampling temperature
+    std::optional<int> max_output_tokens;    ///< Max tokens per generation
+    std::optional<bool> enable_thinking;     ///< Enable think-block output
+    std::optional<float> repeat_penalty;     ///< Repetition penalty
+    std::optional<std::vector<std::string>> bash_commands; ///< Phase-specific bash commands; replaces the identity's (gh#257)
 };
 
 } // namespace entropic

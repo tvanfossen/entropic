@@ -65,7 +65,7 @@ public:
 
 TEST_CASE("gh#158: the root lock's owner re-enters and passes through "
           "its own shared side",
-          "[mcp][tool_root_lock][gh158][v2.13.0]") {
+          "[mcp][tool_root_lock][gh158][v2.13.0][REQ-LOOP-009]") {
     ToolRootLock lock;
     lock.lock();
     CHECK(lock.owned_by_this_thread());
@@ -92,7 +92,7 @@ TEST_CASE("gh#158: the root lock's owner re-enters and passes through "
 
 TEST_CASE("gh#158: another thread's dispatch waits while the root lock is "
           "held exclusively",
-          "[mcp][tool_root_lock][gh158][v2.13.0]") {
+          "[mcp][tool_root_lock][gh158][v2.13.0][REQ-LOOP-009]") {
     ToolRootLock lock;
     std::atomic<bool> released{false};
     std::atomic<bool> saw_released{false};
@@ -109,7 +109,7 @@ TEST_CASE("gh#158: another thread's dispatch waits while the root lock is "
 }
 
 TEST_CASE("gh#158: re-rooting waits for an in-flight dispatch",
-          "[mcp][tool_root_lock][gh158][v2.13.0]") {
+          "[mcp][tool_root_lock][gh158][v2.13.0][REQ-LOOP-009]") {
     ToolRootLock lock;
     std::atomic<bool> holding{false};
     std::atomic<bool> done{false};
@@ -130,7 +130,7 @@ TEST_CASE("gh#158: re-rooting waits for an in-flight dispatch",
 }
 
 TEST_CASE("gh#158: leave_working_dir refuses a thread that never entered",
-          "[mcp][server_manager][gh158][gh160][v2.13.0]") {
+          "[mcp][server_manager][gh158][gh160][v2.13.0][REQ-LOOP-009]") {
     // An unbalanced restore from the wrong thread would release a lock it
     // never took (undefined behaviour on the shared_mutex) and move the
     // servers out of a sandbox another thread's child is still using.

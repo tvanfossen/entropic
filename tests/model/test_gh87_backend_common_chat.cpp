@@ -104,7 +104,11 @@ Outcome run_variant(entropic::LlamaCppBackend& backend, const std::string& label
     msgs.push_back(u);
 
     entropic::GenerationParams params;
-    params.max_tokens = 400;       // room for the closing <tool_call|>
+    // v2.14.7 gate (user decision 2026-11-28): 600, not 400. Normal runs use
+    // ~100 tokens, but on the GPU greedy decode sometimes takes an indecisive
+    // route (thinking on) and reaches its call near token 395; the 400 budget
+    // then cut it off. 600 matches test-gh106-qat-thinking.
+    params.max_tokens = 600;
     params.temperature = 0.0f;
     params.enable_thinking = thinking;
 
@@ -130,7 +134,7 @@ Outcome run_variant(entropic::LlamaCppBackend& backend, const std::string& label
 // the raw output, as the failure it is.
 TEST_CASE("gh#87 Increment-2: backend render_with_tools → parse_response "
           "extracts a gemma4 tool call (thinking on, off, and grammar-forced)",
-          "[gh87][model][e2e]") {
+          "[gh87][model][e2e][REQ-INFER-009]") {
     auto path = gemma4_a4b_path();
     if (!std::filesystem::is_regular_file(path)) {
         SKIP("gemma4 a4b GGUF not present at " + path.string());
@@ -163,8 +167,20 @@ TEST_CASE("gh#87 Increment-2: backend render_with_tools → parse_response "
         // lost: parsed, or its text kept in content (parse_response logs ERROR).
         // That a thinking-on turn ends in a REAL call is asserted at the
         // engine level, test-v2146-thinking-tool-call.
+        // v2.14.7 gate (user decision 2026-11-29): the guarantee is about a
+        // call the model EMITTED. Twice in that gate E4B, thinking on, never
+        // emitted a native call: once it wrote read_file(path=...) as plain
+        // text, once it deliberated past the budget. There is no call to lose
+        // then, so the miss is reported (WARN, with the raw output) rather
+        // than failed. A native <|tool_call> that does not parse must still
+        // be kept in content.
         if (o.label == "thinking on, free-form" && o.calls.empty()) {
-            CHECK(o.content.find("<|tool_call>") != std::string::npos);
+            if (o.raw.find("<|tool_call>") != std::string::npos) {
+                CHECK(o.content.find("<|tool_call>") != std::string::npos);
+            } else {
+                WARN("thinking on, free-form: the model emitted no native call "
+                     "this run (model choice, not a lost call). Raw: " << o.raw);
+            }
             continue;
         }
         // CHECK, not REQUIRE: every variant reports, not just the first miss.

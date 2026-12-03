@@ -87,7 +87,7 @@ entropic::ParsedConfig one_tier(const std::filesystem::path& path) {
 }  // namespace
 
 SCENARIO("gh#164: releasing an unknown tier is refused, not silently ignored",
-         "[residency][orchestrator][gh164][2.13.0]") {
+         "[residency][orchestrator][gh164][2.13.0][REQ-INFER-019]") {
     GIVEN("an orchestrator that was never initialized") {
         ModelOrchestrator orch;
 
@@ -103,7 +103,7 @@ SCENARIO("gh#164: releasing an unknown tier is refused, not silently ignored",
 }
 
 SCENARIO("gh#164: release evicts the model and the next use brings it back",
-         "[residency][orchestrator][gh164][realmodel][2.13.0]") {
+         "[residency][orchestrator][gh164][realmodel][2.13.0][REQ-INFER-019]") {
     auto path = small_model();
     if (path.empty() || !std::filesystem::exists(path)) {
         SUCCEED("Qwen3.5-0.8B-Q8_0.gguf absent — skipping release/reload "

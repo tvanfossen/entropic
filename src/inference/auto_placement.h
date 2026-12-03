@@ -79,7 +79,37 @@ struct AutoPlacement {
     /// states the margin so the operator can decide otherwise.
     uint64_t margin_bytes = 0;
     const char* reason = "";  ///< Why this placement, for the operator's log.
+    /// @brief gh#243 (v2.14.8): the shape was read and no placement fits,
+    ///        as distinct from an unreadable shape (known is false for both).
+    bool nothing_fits = false;
 };
+
+/**
+ * @brief What gpu_layers: auto does with a derived placement (gh#243).
+ * @version 2.14.8
+ */
+enum class AutoLayersAction {
+    apply,             ///< Write the placement into the tier's config.
+    keep_config,       ///< Nothing fits: leave the operator's config.
+    weights_estimate,  ///< Shape unreadable: the weights-only fallback.
+};
+
+/**
+ * @brief Map a placement to what auto does with it (gh#243).
+ * @param p Placement from derive_auto_placement.
+ * @return The action.
+ * @req REQ-INFER-019
+ * @version 2.14.8
+ */
+inline AutoLayersAction auto_layers_action(const AutoPlacement& p) {
+    AutoLayersAction a = AutoLayersAction::weights_estimate;
+    if (p.known) {
+        a = AutoLayersAction::apply;
+    } else if (p.nothing_fits) {
+        a = AutoLayersAction::keep_config;
+    }
+    return a;
+}
 
 /// @brief Measured compute scratch for ONE context at a 512-token ubatch
 ///        (vram_footprint.h: 1222 MiB, gemma-4 E4B with an MTP head).
@@ -154,7 +184,7 @@ inline uint64_t compute_allowance_bytes(const FootprintInputs& base,
  * @param[out] used Estimated bytes for this candidate.
  * @return True when the estimate is known and within budget.
  * @utility
- * @version 2.13.1
+ * @version 2.14.7
  */
 inline bool placement_fits(const FootprintInputs& base,
                            const GgufShape& shape,
@@ -171,6 +201,7 @@ inline bool placement_fits(const FootprintInputs& base,
     in.block_count = shape.block_count;
     in.block_bytes = shape.block_bytes;
     in.non_block_bytes = shape.non_block_bytes;
+    if (shape.kv.known) { in.kv = shape.kv; }  // gh#235
     in.host_expert_bytes =
         shape.expert_bytes_per_block() * static_cast<uint64_t>(cpu_moe_layers);
     const FootprintEstimate est = estimate_vram_footprint(in);
@@ -281,7 +312,7 @@ inline bool try_fewer_layers(const GgufShape& shape,
  * @param[out] out Filled in on success, including the chosen n_ubatch.
  * @return True when some reduced ubatch fits everything.
  * @req REQ-INFER-019
- * @version 2.13.2
+ * @version 2.14.7
  */
 inline bool try_smaller_ubatch(const GgufShape& shape,
                                const FootprintInputs& base,
@@ -293,7 +324,9 @@ inline bool try_smaller_ubatch(const GgufShape& shape,
         const uint64_t allowance = compute_allowance_bytes(base, ub);
         const uint64_t budget =
             free_vram_bytes > allowance ? free_vram_bytes - allowance : 0;
-        if (!try_fully_resident(shape, base, budget, out)) { continue; }
+        FootprintInputs at_ub = base;  // gh#235: SWA cells track the ubatch
+        at_ub.n_ubatch = ub;
+        if (!try_fully_resident(shape, at_ub, budget, out)) { continue; }
         out->n_ubatch = ub;
         out->reason = "fully resident at a reduced n_ubatch";
         return true;
@@ -326,7 +359,9 @@ inline bool try_smaller_ubatch(const GgufShape& shape,
  *         or nothing fits, and the caller must then leave the configuration
  *         as the operator wrote it.
  * @req REQ-INFER-019
- * @version 2.13.2
+ *
+ * v2.14.8 (gh#243): nothing fitting sets nothing_fits.
+ * @version 2.14.8
  */
 inline AutoPlacement derive_auto_placement(const GgufShape& shape,
                                            const FootprintInputs& base,
@@ -363,6 +398,7 @@ inline AutoPlacement derive_auto_placement(const GgufShape& shape,
         && !try_expert_offload(shape, base, budget, &out)
         && !try_fewer_layers(shape, base, budget, &out)) {
         out.reason = "nothing fits, even with no layers offloaded";
+        out.nothing_fits = true;  // gh#243: not an unreadable shape
         return out;
     }
     // The budget already has the compute allowance netted out, so this is

@@ -28,6 +28,7 @@
 #include <entropic/inference/sampler.h>
 #include <entropic/inference/tokenizer.h>
 
+#include "llama_cpp_sampler.h"  // ToolCallGrammar (gh#241)
 #include "prompt_cache.h"
 // gh#144 (v2.12.0): per-session KV residency bookkeeping.
 #include "session_residency.h"
@@ -39,7 +40,13 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <deque>
+
+#include "special_text.h"
+#include <unordered_map>
 #include <mutex>
+#include <optional>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -53,8 +60,20 @@ struct mtmd_context;
 struct mtmd_bitmap;
 }
 
+struct common_chat_input;   // llama.cpp common/chat.h (v2.15.0)
+struct common_chat_params;  // llama.cpp common/chat.h (v2.15.0)
+
 namespace entropic {
 
+/// @brief Opaque holder for a captured common_peg_arena (v2.15.0).
+/// llama.cpp f6d944f6d dropped the arena's save/load, so the parser is kept
+/// as an object, not a string. It is defined in llama_cpp_backend.cpp, which
+/// keeps llama.cpp's common types out of this header.
+struct PegArenaHolder;
+
+
+/// gh#263 (v2.15.0): a rendered prompt's parts — (text, is_input) in order.
+using PromptParts = std::vector<std::pair<std::string, bool>>;
 
 /**
  * @brief LlamaCppBackend — common llama.cpp patterns (15% layer).
@@ -443,6 +462,25 @@ public:
     const std::string& active_tools_json() const { return active_tools_json_; }
 
     /**
+     * @brief Log what a tooled render captured, and warn when a REQUIRED
+     *        tier got no grammar (gh#138; extracted for knots, gh#241).
+     * @param n_tools Tools staged for the render.
+     * @utility
+     * @version 2.14.8
+     */
+    void log_tool_render(size_t n_tools) const;
+
+    /**
+     * @brief Keep what a tooled render produced, and return its prompt (v2.15.0).
+     * @param r The tooled render.
+     * @param n_tools Tools staged (for the log line).
+     * @return The rendered prompt string.
+     * @utility
+     * @version 2.15.0
+     */
+    std::string capture_tooled_render(const common_chat_params& r, size_t n_tools);
+
+    /**
      * @brief Render messages through common_chat WITH the active tools.
      *
      * Like `apply_chat_template` but routes the staged tool defs into
@@ -461,6 +499,15 @@ public:
     std::string render_with_tools(
         const std::vector<Message>& messages,
         const GenerationParams& params);
+
+    /**
+     * @brief Text as parser input carrying its token ids (v2.15.0).
+     * @param text Text to wrap.
+     * @return The tokenized input.
+     * @utility
+     * @version 2.15.0
+     */
+    common_chat_input chat_input(const std::string& text) const;
 
     /**
      * @brief Parse a raw model emission via the last captured render params.
@@ -635,6 +682,48 @@ protected:
 
 public:
     /**
+     * @brief How many triggers the last tooled render captured (gh#241).
+     * @return Pattern plus token triggers; 0 when none.
+     * @req REQ-INFER-008
+     * @version 2.14.8
+     */
+    size_t tool_trigger_count() const;
+
+    /**
+     * @brief The staged tool-call grammar, as the samplers take it (gh#241).
+     * @return GBNF ("" when no tools are staged), lazy flag, render prefill
+     *         and triggers.
+     * @req REQ-INFER-008
+     * @version 2.14.8
+     */
+    ToolCallGrammar staged_tool_grammar() const;
+
+    /**
+     * @brief Params with thinking-off enforced (v2.14.7, user decision).
+     *
+     * With enable_thinking false, the vocab's reasoning-open control token
+     * (gemma4 <|channel>, Qwen/Nemotron <think>) is biased to -infinity, so
+     * a tier that turned thinking off cannot open a reasoning block. Every
+     * decode path reads logit_bias, so this one place covers plain,
+     * speculative and MTP decode.
+     *
+     * @param params Generation params.
+     * @return A copy, with the ban added when thinking is off.
+     * @req REQ-INFER-006
+     * @version 2.14.7
+     */
+    GenerationParams with_thinking_guard(const GenerationParams& params) const;
+
+    /**
+     * @brief Tokenize with special tokens parsed (v2.14.7).
+     * @param text Text, which may hold special-token markup.
+     * @return Token ids; empty when no model is loaded.
+     * @utility
+     * @version 2.14.7
+     */
+    std::vector<int32_t> tokenize_special(const std::string& text) const;
+
+    /**
      * @brief The tool-call GBNF captured by the last render (gh#154).
      *
      * v2.14.6: honours its contract. It returned `tool_grammar_` whether or
@@ -785,6 +874,17 @@ protected:
     llama_model* model_ = nullptr;             ///< Loaded model (WARM+)
     llama_context* ctx_ = nullptr;             ///< Inference context (ACTIVE)
     const llama_vocab* vocab_ = nullptr;       ///< Vocabulary (from model_)
+    /// v2.15.0: SWA window for warm-keep reuse (0: none, recurrent or hybrid).
+    int n_swa_reuse_ = 0;
+    /// gh#261 (v2.15.0): when the current generation started (each path's t0).
+    std::chrono::steady_clock::time_point ttft_t0_{};
+    /// gh#263: texts of the vocab's CONTROL and USER_DEFINED tokens, keyed by
+    /// first byte. llama_tokenize matches USER_DEFINED tokens even with
+    /// parse_special=false, so message text is split around them.
+    SpecialTexts special_texts_;
+    /// gh#263: recent rendered prompts' parts, keyed by the rendered string.
+    mutable std::deque<std::pair<std::string, PromptParts>> prompt_parts_;
+    mutable std::mutex prompt_parts_mutex_;  ///< Guards prompt_parts_
     int last_prefill_tokens_ = 0;              ///< gh#96: prompt tokens decoded by last generate()
     int last_gen_decode_calls_ = 0;            ///< gh#98: batched-decode step count of last batch
     int last_input_tokens_ = 0;                ///< gh#97: tokenized prompt size of last generate()
@@ -827,6 +927,8 @@ protected:
     llama_model* mtp_draft_model_ = nullptr;   ///< MTP head GGUF (separate, trunk-sharing)
     llama_context* mtp_draft_ctx_ = nullptr;   ///< MTP context (ctx_type=MTP, ctx_other=ctx_)
     std::string mtp_head_path_;                ///< Path the live mtp_draft_ctx_ was built from
+    /// @brief gh#221: the typed error the last failed MTP setup maps to.
+    entropic_error_t mtp_setup_error_ = ENTROPIC_ERROR_LOAD_FAILED;
     int mtp_n_max_ = 16;                        ///< MTP draft window (n_max) of the live head
     std::mutex mtp_mutex_;                      ///< gh#108: serialises MTP head setup/teardown vs in-flight generate_mtp (no deactivate-during-generate UAF)
 
@@ -865,7 +967,7 @@ protected:
     // params() / tool_call_close_marker() — "what THIS render produced".
     int last_chat_format_ = 0;                 ///< Captured common_chat_format
     std::string last_generation_prompt_;       ///< Captured generation_prompt
-    std::string last_parser_;                  ///< Captured serialized PEG arena
+    std::shared_ptr<const PegArenaHolder> last_parser_;  ///< Captured PEG arena (v2.15.0: object)
     bool have_chat_params_ = false;            ///< True once a tool render captured params
     // gh#105 (v2.8.3): "sticky last-tooled" parse snapshot — written ONLY by a
     // successful render_with_tools, NEVER cleared by a toolless render. The
@@ -875,7 +977,7 @@ protected:
     // zero-tool-call extraction with constitutional validation on.
     int parse_chat_format_ = 0;                ///< Last TOOLED render's format
     std::string parse_generation_prompt_;      ///< Last TOOLED render's gen prompt
-    std::string parse_parser_;                 ///< Last TOOLED render's PEG arena
+    std::shared_ptr<const PegArenaHolder> parse_parser_;  ///< Last TOOLED render's PEG arena
     bool parse_params_valid_ = false;          ///< True once a tooled render snapshotted
 
     /* ── gh#134 (v2.10.4): the render's tool-call grammar ──────────────
@@ -901,22 +1003,55 @@ protected:
 
     std::string tool_grammar_;                 ///< Render-derived tool-call GBNF
     bool tool_grammar_lazy_ = false;           ///< Arm on trigger vs bind eagerly
-    /* Triggers (rendered->grammar_triggers) are NOT stored here: the type
-     * common_grammar_trigger lives in llama.cpp's common.h, and this header
-     * deliberately keeps vendor types out — note parse_parser_ holds the PEG
-     * arena as a serialized std::string for the same reason. Triggers only
-     * matter when grammar_lazy is true; the gh#134 target (tool_choice
-     * REQUIRED) sets lazy=false, so eager binding needs none. Lazy support
-     * must carry them across this boundary in serialized form. */
+    /// @brief gh#241 (v2.14.8): the render's triggers, as regex patterns.
+    /// Stored converted (grammar_triggers.h), not as common_grammar_trigger,
+    /// because this header keeps llama.cpp's common types out, as
+    /// parse_parser_ does for the PEG arena. Same lifetime as tool_grammar_.
+    std::vector<std::string> tool_trigger_patterns_;
+    std::vector<int32_t> tool_trigger_tokens_;  ///< gh#241: token triggers
 
     /* ── Internal helpers ────────────────────────────────── */
 
     /**
+     * @brief Record a rendered prompt's parts for tokenize (gh#263).
+     *
+     * Only prompts with at least one input part are kept, in a bounded
+     * most-recent cache keyed by the exact rendered string.
+     *
+     * @param rendered The rendered prompt string.
+     * @param parts Its parts.
+     * @utility
+     * @version 2.15.0
+     */
+    void remember_prompt_parts(const std::string& rendered,
+                               PromptParts parts) const;
+
+    /**
+     * @brief Tokenize a rendered prompt part by part (gh#263).
+     *
+     * Special tokens are parsed only in template parts; text from
+     * messages (user, tool, assistant content) is tokenized literally.
+     *
+     * @param text The rendered prompt.
+     * @param add_special Add BOS on the first part.
+     * @return The tokens, or nullopt when the text was not rendered here
+     *         or the per-part pieces do not reproduce it.
+     * @utility
+     * @version 2.15.0
+     */
+    std::optional<std::vector<llama_token>> tokenize_by_parts(
+        const std::string& text, bool add_special) const;
+
+    /**
      * @brief Tokenize text using model vocabulary.
+     *
+     * v2.15.0 (gh#263): a prompt this backend rendered tokenizes part by
+     * part, so special tokens typed in messages stay literal text.
+     *
      * @param text Input text.
      * @param add_special Add special tokens (BOS).
      * @return Token vector.
-     * @version 1.8.2
+     * @version 2.15.0
      */
     std::vector<llama_token> tokenize(
         const std::string& text, bool add_special) const;
@@ -1029,6 +1164,7 @@ protected:
         bool active = true;                 ///< Still generating?
         std::vector<llama_token> out;       ///< Generated tokens
         std::string finish = "stop";       ///< Finish reason
+        double ttft_ms = 0.0;               ///< gh#261: time to first token
     };
 
     /**
@@ -1252,6 +1388,32 @@ protected:
     void bind_session_slot(const GenerationParams& params);
 
     /**
+     * @brief Milliseconds since this generation started (gh#261, v2.15.0).
+     * @return Elapsed ms.
+     * @utility
+     * @version 2.15.0
+     */
+    double ttft_elapsed() const;
+
+    /**
+     * @brief The render mtmd tokenizes, typed special tokens defanged (gh#263).
+     * @param prompt Rendered prompt.
+     * @return The text for mtmd.
+     * @utility
+     * @version 2.15.0
+     */
+    std::string defang_for_mtmd(const std::string& prompt) const;
+
+    /**
+     * @brief How many resident tokens a prompt may reuse, SWA-gated (v2.15.0).
+     * @param tokens Incoming prompt.
+     * @return The cut; 0 = cold prefill.
+     * @utility
+     * @version 2.15.0
+     */
+    std::size_t reusable_cut(const std::vector<llama_token>& tokens) const;
+
+    /**
      * @brief How much of an MTP prompt is already resident (gh#144).
      * @param tokens Full incoming prompt.
      * @return Reusable prefix length; 0 when nothing is.
@@ -1412,10 +1574,12 @@ protected:
 
     /**
      * @brief Initialize the libmtmd context if mmproj is configured.
+     * @return true when none is configured or it loaded; false (with
+     *         last_error_ set) when a configured projector fails (gh#240).
      * @utility
-     * @version 2.1.8
+     * @version 2.15.0
      */
-    void init_mmproj_if_configured();
+    bool init_mmproj_if_configured();
 
     /**
      * @brief Load the GGUF model onto the GPU (do_activate step 1).
@@ -1471,6 +1635,14 @@ protected:
     bool finish_activation();
 
     /**
+     * @brief Free a half-finished activation's buffers (gh#244).
+     * @param ok Whether the activation succeeded.
+     * @return ok, unchanged.
+     * @version 2.14.7
+     */
+    bool release_if_failed(bool ok);
+
+    /**
      * @brief Create the llama context + prompt cache (do_activate step 2).
      *
      * Extracted from do_activate. Builds ctx_ from model_ and the
@@ -1497,6 +1669,16 @@ protected:
      * @version 2.9.0
      */
     bool setup_mtp_draft(const std::string& head_path, int n_max);
+
+    /**
+     * @brief Record why MTP setup failed and tear the head down (gh#221).
+     * @param head_path Head GGUF.
+     * @param mismatch The head/trunk mismatch, or "" for a failed load.
+     * @utility
+     * @version 2.14.8
+     */
+    void fail_mtp_setup(const std::string& head_path,
+                        const std::string& mismatch);
 
     /**
      * @brief Load the MTP head GGUF + create its shared-KV context (gh#106).

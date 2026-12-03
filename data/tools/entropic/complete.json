@@ -1,12 +1,12 @@
 {
   "name": "complete",
-  "description": "Signal that the current task is complete.\n\nCall this tool when you have finished the work. Provide a summary of what was accomplished.\n\nIssue #10 (v2.1.4): set `coverage_gap=true` if your answer is incomplete because the work requires sources you cannot access (e.g. a researcher consulted only the docs DB but the answer also requires source-file inspection). When set, the engine SUPPRESSES auto-relay for this completion and instead injects a `[COVERAGE GAP]` message into the lead context so lead can chain to a follow-up specialist (e.g. a reader). YOU MUST also describe the gap concretely in `gap_description` (what's missing and why) so the lead knows what to investigate. List the file paths the lead should inspect in `suggested_files`.",
+  "description": "Signal that the current task is complete.\n\nCall this tool when you have finished the work. `summary` is your reply to whoever gave you this task, and it is usually shown to them word for word: when you are the lead, it is the answer the user reads. Write the reply itself, addressed to them (\"you\"), and include what they asked for (the ideas, the answer, the result). Do not write a report about the work, and do not refer to the reader as \"the user\" or \"the parent\".\n\nIssue #10 (v2.1.4): set `coverage_gap=true` if your answer is incomplete because the work requires sources you cannot access (e.g. a researcher consulted only the docs DB but the answer also requires source-file inspection). When set, the engine SUPPRESSES auto-relay for this completion and instead injects a `[COVERAGE GAP]` message into the lead context so lead can chain to a follow-up specialist (e.g. a reader). YOU MUST also describe the gap concretely in `gap_description` (what's missing and why) so the lead knows what to investigate. List the file paths the lead should inspect in `suggested_files`.",
   "inputSchema": {
     "type": "object",
     "properties": {
       "summary": {
         "type": "string",
-        "description": "Summary of what was accomplished during this delegation"
+        "description": "Your reply to whoever gave you this task, written to them directly (you / your). It is shown to them as your answer, so give them what they asked for; do not describe what you did in the third person."
       },
       "coverage_gap": {
         "type": "boolean",

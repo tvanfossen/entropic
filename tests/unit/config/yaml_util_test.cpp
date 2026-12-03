@@ -134,7 +134,7 @@ SCENARIO("extract bool from YAML node", "[config][yaml_util]") {
 
 // ── extract_path with ~ expansion ────────────────────────
 
-SCENARIO("extract_path expands home directory", "[config][yaml_util]") {
+SCENARIO("extract_path expands home directory", "[config][yaml_util][REQ-CFG-003]") {
     GIVEN("a path starting with ~") {
         auto tree = parse_yaml("dir: ~/models");
         auto root = tree.rootref();
@@ -223,7 +223,7 @@ SCENARIO("extract_string_map from YAML mapping", "[config][yaml_util]") {
 
 // ── expand_home standalone ───────────────────────────────
 
-SCENARIO("expand_home handles edge cases", "[config][yaml_util]") {
+SCENARIO("expand_home handles edge cases", "[config][yaml_util][REQ-CFG-003]") {
     GIVEN("a bare tilde") {
         auto result = expand_home(std::filesystem::path("~"));
         THEN("it resolves to HOME") {
